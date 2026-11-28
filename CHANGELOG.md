@@ -9,6 +9,21 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **A quotation run where it lies: what a review found.** (All in the entry below's change, merged just before.)
+  A word with no locals had a frame made for its quotation's cells where the walk stood - over what the word had
+  put on the return stack: `100 >r [: 3 > ;] count r> +` gave 4, and crashed threaded. No frame is made there now
+  (the quotation is called). In a defining word that frame was still there at `does>`, which returns by the
+  return stack: a crash as the defined word was made - and so it was, before any of this, for a `{:` before
+  `does>`; `does>` leaves the frame now, and the part after it is code of its own. `jump` after such a walk was
+  refused ("not from a word with locals" - it had none): the frame is left first. Every quotation's cells were
+  added to its word's frame, so a word that calls itself overflowed the return stack at depths it had reached:
+  two quotations of a word share their cells. And one from before: `if [: a ;] else [: b ;] then each` laid the
+  walk over the second quotation's literal, where `then` had pointed a branch - it is the word, given whichever.
+  A quotation's machine code is made once the word after its `;]` is known: one run where it lies has no use for
+  it, and was translated twice (loading http, live pages, templates, jsondb and sql: 1,337 definitions
+  translated -> 1,223, 186.9 million instructions -> 175.7 million). To know: `count each-index map-index find-index` are checked through now, as
+  `each` is - a quotation of the wrong shape for one warns where it was silent (an error in strict mode).
+  tests/test_quotations.fs (each failing before).
 - **A quotation is run where it lies.** A walk or a combinator straight after its quotation was laid down as a loop
   that called the quotation for each item - and a quotation with a local of its own made a frame each call, one
   naming its word's locals (a closure: most are) had that word's frame looked for through its own at every local, a
@@ -20,7 +35,7 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   `with-scratch` and `build` (most of the library's quotations are theirs). What can't be - an `exit` in its
   middle, a closure made in it, a frame to make inside an `if` - is called as before, and a closure given to
   another word reads its word's locals in machine code now. `all?` stops at the first item it doesn't hold for
-  (the word too). Nothing to change in a program: the same code, the same warnings, `see` shows it as written.
+  (the word too). Nothing to change in a program's code, and `see` shows it as written.
   Measured, in instructions for a walk of 100 bytes: `each` writing a local of its word's 22,465 -> 4,368, pushing
   each onto a buffer in a local 20,923 -> 7,226 (the `do` loop: 5,446), `all?` 26,970 -> 4,591; with no local,
   `each` 4,360 -> 3,959, `map` 7,763 -> 7,862. The library's words, in nanoseconds: `safe-url?` 975 -> 243,

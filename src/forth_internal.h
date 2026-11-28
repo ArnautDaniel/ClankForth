@@ -129,6 +129,10 @@ struct Forth {
         Cell *exits[16];    /* (a quotation's) its exits' (unqframe)s, plain exits if it has no frame */
         int nexits;
         int jumps;          /* it has a `jump` (not with a frame) */
+        int held;           /* a word of the return stack compiled (>r r> r@ rdrop): no frame is made over what it
+                             * put there but by a {: the writer wrote (forth.c: lay_in_place) */
+        int place_at, place_end;   /* the cells last given a quotation run where it lies: the next one's too, if no
+                                    * cell has been named since (they are never both running) */
         uint64_t bare;      /* (a quotation's) its cells that begin at 0 each time it runs: the locals named after | */
         int all_bare;       /* ... every one: a {: inside its if or loop, whose locals may be read before they are given */
     } locals, locals_saved[4];
@@ -159,6 +163,11 @@ struct Forth {
         int plain;       /* one exit, at its end, and no `jump`: it may be run where it lies (forth.c: lay_in_place) */
     } quoted[3], quoting;   /* (quoting: the one `;]` is ending) */
     Word *w_in_place;    /* (in-place): what begins a combinator laid round its quotation's code */
+    Word *w_rfetch;      /* (r@: with >r r> rdrop, what ForthLocals' `held` notes) */
+    Word *unmade;        /* a quotation whose machine code is not made yet: made when the word after `;]` is not one
+                          * laid round its code (which needs none: forth.c's quotation_made) - NULL: none */
+    const Cell *unmade_end;   /* ... where its threaded code ends */
+    int unmade_seen;     /* ... the word after its `;]` has been read */
     int nquoted;
     Cell task_vars_made;    /* task-variables made (each task has its own cell of each: forth.c's ForthTaskSys) */
     const Vocab *task_var_vocab[FORTH_TASK_VARS];   /* ... each one's vocabulary and name (defined again: the same) */

@@ -410,12 +410,18 @@ The word is laid round the quotation's code - no call, no frame of its own for e
 the word's frame (those named after `|` set to 0 each time, as they were), and the word's locals it names are that
 frame's own, read as the word reads them. So a walk whose quotation names a local costs about what a `do` loop
 does - it was about four times that: a call, a frame, and the word's frame looked for at each local - and the
-clear form is the one to write. Exactly as called, to the eye and to the checker (`see` shows it as written). What is called as
-before: a quotation with an `exit` in its middle, or a `jump`; one that makes a closure of its own (a quotation in
-it, not itself run in place, that names its locals or its word's); one with locals in a word with none, inside that
-word's `if` or loop (the frame is made by the first `{:`, as ever: name one at the word's start); and any quotation
-given to another word (`catch`, a map's `map-each`, a word of yours) - there a local of its word's is one frame
-out, read in machine code too.
+clear form is the one to write. It runs as it did called, and `see` shows it as written; the checker reads its code
+as the word's own - so `count each-index map-index find-index`, words it could not see through, are checked now
+as `each` is (a quotation of the wrong shape for one, silent before, is a warning: an error in strict mode). Two
+quotations of a word are given the same cells (they are never both running), so a word's frame is as large as its
+largest needs. What is called as before: a quotation with an `exit` in its middle, or a `jump`; one that makes a
+closure of its own (a quotation in it, not itself run in place, that names its locals or its word's); one that
+needs cells - its locals; `count` and the walks that give an item's place take one - in a word with no frame,
+inside that word's `if` or loop, or after the word has put something on the return stack (`>r`: the frame would be
+over it - the frame is made by the first `{:`, as ever: name a local at the word's start); and any quotation given
+to another word (`catch`, a map's `map-each`, a word of yours) - there a local of its word's is one frame out,
+read in machine code too. A frame so made is left at a `jump` and at `does>`, as a `{:`'s is at `does>` (the part
+after `does>` is code of its own: the defining part's locals are not its).
 
 Sequences (Factor's protocol): a **list** (cells: `{ 1 2 3 }`, or `list` an empty one), a **string** (bytes - its
 UTF-8 - its length its own: `" text"`, or what `>string` makes) and **bytes** (that grow: `<bytes>`) take the same
