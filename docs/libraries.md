@@ -12,6 +12,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `checksums`, `checksums.sha1`, `checksums.crc32` | hex, SHA-1, CRC-32 | below |
 | `compression` (built in, C; zlib's work where the build has it) | DEFLATE both ways, gzip - what HTTP's pages and WebSockets' messages go in | below |
 | `crypto` (built in, C), `crypto.passwords`, `crypto.tokens`, `crypto.jwt` | SHA-256, HMAC, PBKDF2, secure random bytes; password hashes; tokens, UUIDs, signed values | below |
+| `zip`, `xml` | a zip file made (an .xlsx's, a .docx's); text escaped for XML | below |
 | `calendar` | dates from the clock's seconds, HTTP's and ISO 8601's forms of them | below |
 | `logging` | a log file that is an actor: lines from anywhere, their times, rotated; JSON lines to stdout (needs `system`) | below |
 | `supervisor` | an errors actor by default: a handler's failure logged, its actor on; one failing too often killed | docs/actors.md |
@@ -162,6 +163,17 @@ in one step (two sign-ins with one code at once: the second must see the first's
   300-byte message took 37 us; with one of 512 bytes, 7), and zlib works at level 3, not its default 6: a page is
   deflated each time it is asked for. Measured, gzip of a 2.5 KB page: 18 us; a 62 KB JSON text 87.
 - `max` bounds what a stream may make (a small stream that would inflate to gigabytes is refused, not followed).
+
+## zip, xml
+
+`<zip> ( -- z )`, `zip-add ( a n name n z -- )` (a file of those bytes under that name - `xl/workbook.xml`: `/`
+between folders; deflated, or stored if that is no smaller; the name UTF-8), `zip-done ( z -- b )` - the zip's
+bytes, a byte buffer (z let go). Every file is dated 1980-01-01: the same files make the same zip. No ZIP64 (65,535
+files, 4 GB). What an .xlsx or a .docx is: a zip of XML files.
+
+`xml-escaped ( a n -- s len )`: `&` `<` `>` `"` `'` as entities, and the control bytes XML 1.0 has no place for (below
+32 but tab, LF, CR) left out - one in a cell and Excel calls the whole file broken. `%xml ( a n -- )` the same onto
+what is being built (`build`'s). `xml-declaration ( -- a n )` what an XML file begins with.
 
 ## calendar
 

@@ -51,6 +51,8 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   `shared@`, `shared-with` - a node's replaceable value, never freed under a reader (N22-26).
 - docs/actors.md: `objects-collected` counts the node's own collections (R20).
 - `unused-words ( -- )`: the program's words nothing refers to - no definition's code, variable or object (N22-9).
+- **zip**, **xml** (new): a zip file made - `<zip>`, `zip-add`, `zip-done` (an .xlsx's, a .docx's); `xml-escaped`,
+  `%xml` (N22-22).
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not
