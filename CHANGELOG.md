@@ -22,6 +22,18 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   http.test); `request-ids ( router -- )` for the id and the numbers without the line (R21-1).
 - **http: routes passed over** by their number of segments and plain first segment before their segments are
   compared: 60 routes ahead of `/ping` were 124 000 instructions a request, now 32 000 (R21-2).
+- **http.live**:
+  - `event$:` / `event#:` / `event-form:` - an event's value of one kind, given so (another kind refused) (N22-18);
+  - `needs: word` on an event, `needs-all` - a view whose every event must say who may send it (N22-23);
+  - `live-refuse ( status msg n -- )` - a mount that answers 403/404, no page left behind (N22-23);
+  - `after-do ( xt ms -- timer )` - a timer that runs its own word (N22-6);
+  - `name-with` (state-map:, state-list:), `map-with`, `list-with` - the state's own map changed in place (N22-17);
+  - `live-parts ... end-live-parts` and `uses:` - events and `changed:` words shared by views; several `changed:`
+    a view (N22-24);
+  - live.js: a region swapped keeps every field the user changed (where it is drawn as before) and each `<details
+    id>` open or shut; a waiting change sent before a click or submit; `live-form` - a click with its form's fields
+    (N22-3, N22-4);
+  - http.live.test waits by the clock (`live-test-ms`), the network polled meanwhile; `live-refused` (N22-29).
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not

@@ -20,10 +20,13 @@ USING: actors net http http.websocket html json jsondb crypto crypto.tokens acce
 10000 value live-mount-ms  \ a page that hasn't rendered in this long: its request answered 500
 
 \ ---- views ----
-\ a view: its name, its words (mount ( params -- ), render ( -- ), changed ( c id rev json -- ), info ( x -- ),
-\ layout ( content-xt -- ); 0 for those not given), and its events (a list of live-event)
-TUPLE: view-record  name mount render changed info layout events request timer guard ;
-TUPLE: live-event  name xt ;
+\ a view: its name, its words (mount ( params -- ), render ( -- ), info ( x -- ), layout ( content-xt -- ); 0 for
+\ those not given), its events (a list of live-event), its changed: words (a list of xts ( c id rev json -- ));
+\ strict: every event must say who may send it (needs-all)
+TUPLE: view-record  name mount render changed info layout events request timer guard strict ;
+\ an event: its name, its word, the kind of value it takes (any, text, number, a form's map), its needs: ( -- ok? )
+TUPLE: live-event  name xt kind needs ;
+0 constant any-value   1 constant text-value   2 constant number-value   3 constant form-value
 
 <PRIVATE
 variable defining   \ the view being declared
@@ -36,12 +39,13 @@ PRIVATE>
 \ a view declared: its words named on the lines up to end-live-view; the constant `name` it is
 : live-view ( "name" -- )
     parse-name {: a n :}
-    a n >string drop 0 0 0 0 0 list 0 0 0 <view-record> rescue-all {: v :}
+    a n >string drop 0 0 list 0 0 list 0 0 0 false <view-record> rescue-all {: v :}
     v a n s" constant {s}" format evaluate
     v defining ! ;
 : mount: ( "word" -- )  ?defining word-named >>mount drop ;        \ ( params -- ): the page opened
 : render: ( "word" -- )  ?defining word-named >>render drop ;      \ ( -- ): its HTML, from state
-: changed: ( "word" -- )  ?defining word-named >>changed drop ;    \ ( c id rev json -- ): a watched collection changed
+: changed: ( "word" -- )   \ ( c id rev json -- ): a watched collection changed (several: each, in turn)
+    ?defining {: v :}  word-named v changed>> push ;
 : info: ( "word" -- )  ?defining word-named >>info drop ;          \ ( x -- ): live-info from another actor
 : layout: ( "word" -- )  ?defining word-named >>layout drop ;      \ ( content-xt -- ): the document round it
 \ ( req params -- continue? ): the GET's, before the page is made - what it needs of its request put in its params
@@ -51,16 +55,46 @@ PRIVATE>
 \ ( name n -- ok? ): every event asked of first - its name - a false one refused, not run (an event is an endpoint: a
 \ role checked here as a route's is - the user's roles in the page's state, put there by its mount)
 : guard: ( "word" -- )  ?defining word-named >>guard drop ;        \ ( timer -- ): a timer the page started (net's after)
-: event: ( "name" "word" -- )   \ an event of that name (live-click="name" ...) to the word ( value -- )
-    ?defining {: v :}  parse-name >string drop  word-named  <live-event> rescue-all  v events>> push ;
+: add-event ( kind "name" "word" -- )
+    ?defining {: k v :}  parse-name >string drop  word-named  k 0 <live-event> rescue-all  v events>> push ;
+\ an event of that name (live-click="name" ...) to the word ( value -- ): its value as it came (a string, a map, null)
+: event: ( "name" "word" -- )  any-value add-event ;
+\ ... of a kind, the word given it so - any other refused (said, not run): `event$:` text ( a n -- ), `event#:` a whole
+\ number ( n -- ) (a number, or text of one: a live-value's), `event-form:` a form's fields ( m -- )
+: event$: ( "name" "word" -- )  text-value add-event ;
+: event#: ( "name" "word" -- )  number-value add-event ;
+: event-form: ( "name" "word" -- )  form-value add-event ;
+\ the event declared last is refused unless word ( -- ok? ) says true (a role the page's state holds, from its mount)
+: needs: ( "word" -- )
+    ?defining events>> {: l :}  l length 0= abort" live: needs: after an event"
+    word-named  l length 1- l nth  swap >>needs drop ;
+\ every event of the view must say who may send it (needs:) - one that doesn't is an error as the view is declared,
+\ not an endpoint open to everyone till someone remembers (`needs: anyone` for one that is)
+: needs-all ( -- )  ?defining true >>strict drop ;
+: anyone ( -- ok? )  true ;
+\ a part of views, declared as a view is - its events, changed: words, info:, timer: - for views to take (uses:)
+: live-parts ( "name" -- )  live-view ;
+: end-live-parts ( -- )  ?defining drop  0 defining ! ;
+\ what the parts declared taken into this view: their events and changed: words added to its own; their info:,
+\ timer: and guard: words where it has none of its own
+: uses: ( "parts" -- )
+    ?defining {: v :}  word-named execute {: p :}
+    p events>> [: v events>> push ;] each
+    p changed>> [: v changed>> push ;] each
+    v info>> 0= if  p info>> v swap >>info drop  then
+    v timer>> 0= if  p timer>> v swap >>timer drop  then
+    v guard>> 0= if  p guard>> v swap >>guard drop  then ;
 : end-live-view ( -- )
     ?defining {: v :}
     v render>> 0= abort" live: a view needs render:"
+    v strict>> if  v events>> [: {: e :}  e needs>> 0= if
+        true  e name>> string  s" live: event {s} has no needs: (the view says needs-all)" format (abort")  then ;] each
+    then
     0 defining ! ;
 
 \ ---- the page actor ----
 message live-start ( params view -- )   \ to a new page: mount, render; live-html to the sender
-message live-html ( s -- )              \ its first render: the whole page
+message live-html ( s status -- )       \ its first render: the whole page, 200 (or what live-refuse said, and why)
 message live-check ( secret asker -- )  \ to an actor a socket names as its page: is this your secret?
 message live-checked ( ok -- )          \ ... its answer (only a live page gives one)
 quiet-message live-check   quiet-message live-checked
@@ -84,6 +118,9 @@ state: live-state
     cell field lp-changed    \ (a render's) the regions that changed, as JSON (bytes); 0: none to send
     cell field lp-regions    \ (a render's) how many regions it had
     cell field lp-redirect   \ where the browser is to go (a string), 0 none
+    cell field lp-timers     \ the timers after-do started: a map, timer -> its xt
+    cell field lp-refused    \ (its mount's) the status live-refuse answers with, 0 none ...
+    cell field lp-refusal    \ ... and why (a string)
 end-state
 
 \ the running actor is a live page (a word a view's code and the code under it share - a log line's, a helper's - may
@@ -126,14 +163,26 @@ PRIVATE>
 \ ... a row or a list: `state-map: row` - `row@ ( -- m | 0 )` the map, 0 till set (or set to what isn't one);
 \ `state-list: items` - `items@ ( -- l )` the list, an empty one till set. Each `name! ( v -- )` keeps a copy of what
 \ it is given (json-copy): a message's, a query's, the handler's own - no copy needed before, nothing of it kept after
+<PRIVATE
+: kept-with ( xt key n empty-xt kind-xt -- )   \ xt given the state's own map or list (made, an empty one, if none)
+    {: xt ka kn new kind? | v :}
+    ka kn lp-state @ s-at if  dup kind? execute 0= if  drop 0  then  else  0  then  to v
+    v 0= if  new execute ka kn state!  ka kn lp-state @ s-at drop to v  then
+    v xt execute  v rescue-actor drop ;   \ (what xt put in it kept with it)
+PRIVATE>
+\ xt ( m -- ) given the page's own map under that key - changed in place, not copied out and in again
+: map-with ( xt key n -- )  {: xt ka kn :}  ?page  xt ka kn ['] <map> ['] map? kept-with ;
+: list-with ( xt key n -- )  {: xt ka kn :}  ?page  xt ka kn ['] list ['] list? kept-with ;
 : state-map: ( "name" -- )
     parse-name {: a n :}
     a n a n s\" : {s}@ ( -- m )  s\" {s}\" state s-at if  dup map? 0= if  drop 0  then  else  0  then ;" format evaluate
-    a n a n s\" : {s}! ( v -- )  dup if  json-copy  else  drop json-null  then  s\" {s}\" state! ;" format evaluate ;
+    a n a n s\" : {s}! ( v -- )  dup if  json-copy  else  drop json-null  then  s\" {s}\" state! ;" format evaluate
+    a n a n s\" : {s}-with ( xt -- )  s\" {s}\" map-with ;" format evaluate ;
 : state-list: ( "name" -- )
     parse-name {: a n :}
     a n a n s\" : {s}@ ( -- l )  s\" {s}\" state s-at if  dup list? 0= if  drop list  then  else  list  then ;" format evaluate
-    a n a n s\" : {s}! ( v -- )  dup if  json-copy  else  drop json-null  then  s\" {s}\" state! ;" format evaluate ;
+    a n a n s\" : {s}! ( v -- )  dup if  json-copy  else  drop json-null  then  s\" {s}\" state! ;" format evaluate
+    a n a n s\" : {s}-with ( xt -- )  s\" {s}\" list-with ;" format evaluate ;
 : state-flag: ( "name" -- )
     parse-name {: a n :}
     a n a n s\" : {s}@ ( -- flag )  s\" {s}\" state json-bool@ 0= if  false  then ;" format evaluate
@@ -147,6 +196,15 @@ PRIVATE>
     a n s" https://" s-starts? or  a n s" http://" s-starts? or  a n plain-url? and
     0= abort" live-redirect: a path of the site (/...) or an http(s) URL"
     a n >string drop rescue-actor lp-redirect ! ;
+\ the page's request answered status (a 403, a 404) with that text, no page: from its mount (a row not the user's) -
+\ the page actor goes, so no guard, changed: or timer: needs to ask whether it was refused
+: live-refuse ( status msg n -- )
+    {: st a n :}  ?page  st lp-refused !  a n >string drop rescue-actor lp-refusal ! ;
+\ xt ( -- ) run by the page in ms, then it renders again: a timer that knows its word (a toast's, a check's), not one
+\ timer: word telling them apart. cancel-timer the timer it gives to stop it.
+: after-do ( xt ms -- timer )
+    {: xt ms :}  ?page  ms after {: t :}  xt t lp-timers @ at!  t ;
+
 \ a message to a page (from any actor): its view's info: word given x, then it renders again
 : live-tell ( x page -- )  send live-info ;
 
@@ -255,27 +313,39 @@ task-variable answering
 : start ( params view -- )   \ mounted, rendered: the whole page to whoever asked
     {: p v | asker :}
     sender to asker   \ (now: after mount awaits anything, sender is whoever answered it)
-    v lp-view !  <map> rescue-actor lp-state !  <map> rescue-actor lp-sent !
+    v lp-view !  <map> rescue-actor lp-state !  <map> rescue-actor lp-sent !  <map> rescue-actor lp-timers !
     random-token >string drop rescue-actor lp-secret !
     v mount>> ?dup if  p swap execute  then
+    lp-refused @ if  lp-refusal @ string >string drop  lp-refused @  asker send live-html  self kill  exit  then
     0 lp-changed !
     rendered {: body :}   \ (once: its regions, and its frame, kept as sent)
     body frame-changed? drop
     body whole {: s :}
-    s string >string drop asker send live-html
+    s string >string drop 200 asker send live-html
     live-join-ms after lp-timer !
     self subscribe live-redraw ;
 \ a name a browser sent, said: its first bytes, none of them a line's end or an escape (it is whatever was sent - a
 \ line of the log forged, written as it came)
 64 constant said-most
 : say-name ( a n -- )  said-most min type-shown ;
-: run-event ( name n value -- )   \ an event to its word (its view's guard asked first)
+: refused ( name n why n -- )   \ (said, nothing run)
+    {: na nn wa wn :}  ." live: event "  na nn say-name  ."  refused in "  lp-view @ name>> string type  ." : " wa wn type cr ;
+: whole-number? ( v -- flag )  {: v :}  v object? 0=  v json-null <> and  v json-true <> and  v json-false <> and ;
+: given ( v event -- )   \ the event's word given its value, as the kind it takes (or refused)
+    {: v e :}  e kind>> {: k :}
+    k any-value = if  v e xt>> execute  exit  then
+    k text-value = if  v string? if  v string e xt>> execute  else  e name>> string s" not text" refused  then  exit  then
+    k form-value = if  v map? if  v e xt>> execute  else  e name>> string s" not a form" refused  then  exit  then
+    v whole-number? if  v e xt>> execute  exit  then
+    v string? if  v string string>int? if  e xt>> execute  exit  then  then
+    e name>> string s" not a whole number" refused ;
+: run-event ( name n value -- )   \ an event to its word (its view's guard asked first, then its needs:)
     {: na nn v | found :}
-    lp-view @ guard>> ?dup if  na nn rot execute 0= if   \ (refused: said, nothing run)
-        ." live: event "  na nn say-name  ."  refused by "  lp-view @ name>> string type  ." 's guard" cr  exit
-    then then
+    lp-view @ guard>> ?dup if  na nn rot execute 0= if  na nn s" its guard said no" refused  exit  then  then
     lp-view @ events>> [: {: e :}  found 0=  e name>> string na nn s= and if  e to found  then ;] each
-    found if  v found xt>> execute  else  ." live: no event " na nn say-name ."  in " lp-view @ name>> string type cr  then ;
+    found 0= if  ." live: no event " na nn say-name ."  in " lp-view @ name>> string type cr  exit  then
+    found needs>> ?dup if  execute 0= if  na nn s" its needs: said no" refused  exit  then  then
+    v found given ;
 \ (http.live.test's) the page drawn now, told to the asker as JSON: its body's HTML, each region's, its state, where
 \ it was told to go - a page tested needs no socket: its wait for one stopped
 : test-seen ( asker -- )
@@ -316,7 +386,8 @@ behaviour live-page
     on ws-closed ( ws -- )  lp-ws @ = if  self kill  then ;
     on live-unjoined ( -- )  lp-ws @ 0= if  lp-timer @ ?dup if  cancel-timer  0 lp-timer !  then  self kill  then ;
     on db-changed ( c id rev json -- )
-        lp-view @ changed>> ?dup if  execute  refresh  else  2drop 2drop  then ;
+        {: c id rev json :}  lp-view @ changed>> {: l :}
+        l length if  l [: {: xt :}  c id rev json xt execute ;] each  refresh  then ;
     on live-info ( x -- )  lp-view @ info>> ?dup if  execute  refresh  else  drop  then ;
     on live-redraw ( -- )  forget-sent  refresh ;   \ (its words defined again: the whole body, rendered by them)
     on live-test-event ( name value asker -- )  {: s v asker :}  s string v run-event  asker test-seen ;
@@ -324,7 +395,9 @@ behaviour live-page
     on timer-fired ( timer -- )
         dup lp-timer @ = if   \ (its join's wait over)
             drop  0 lp-timer !  lp-ws @ 0= if  self kill  then
-        else  lp-view @ timer>> ?dup if  execute  refresh  else  drop  then  then ;
+        else  dup lp-timers @ at if   \ (after-do's: its word)
+            swap lp-timers @ delete-at  execute  refresh
+        else  lp-view @ timer>> ?dup if  execute  refresh  else  drop  then  then  then ;
 end-behaviour
 
 \ ---- routes ----
@@ -366,7 +439,8 @@ list rescue-all constant opened-pages   shared-variable opened-at
     ms-now to t0
     begin
         render-piece-ms await-within-ms live-html if
-            {: s :}  s" no-store" s" Cache-Control" r header!  s string 200 r respond-html  exit
+            {: s st :}  st 200 <> if  s string st r respond  exit  then   \ (its mount refused it: live-refuse)
+            s" no-store" s" Cache-Control" r header!  s string 200 r respond-html  exit
         then
         page alive? 0=  ms-now t0 - live-mount-ms >  or if
             page alive? if  page kill  then
@@ -404,7 +478,7 @@ PRIVATE>
   function leave() { leaving = true; setTimeout(function () { leaving = false; }, 10000); }   /* (a download: stayed) */
   if (!root || !window.WebSocket) return;
   var page = root.getAttribute('data-live-page'), secret = root.getAttribute('data-live-secret');
-  var ws, timers = {};
+  var ws, timers = {}, pending = {};   /* a form's change waiting its 200 ms, by its event's name: the form */
   function send(e, v) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({e: e, v: v})); }
   function formValue(form) {
     var o = Object.create(null);
@@ -427,16 +501,28 @@ PRIVATE>
     return o;
   }
 " %
-" document.addEventListener('click', function (ev) {
+" function sendChange(name) { var f = pending[name]; delete pending[name]; remember(f); send(name, formValue(f)); }
+  function flush() {   /* changes still waiting sent first: a click straight after typing sees the last keys */
+    Object.keys(pending).forEach(function (name) { clearTimeout(timers[name]); sendChange(name); });
+  }
+  function formOf(el) {   /* live-form: the form whose fields go with a click - its id, or empty for the one round it */
+    var id = el.getAttribute('live-form');
+    if (id === null) return null;
+    return id ? document.getElementById(id) : el.closest('form');
+  }
+  document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[live-click]');
     if (!el || !root.contains(el)) return;
     ev.preventDefault();
-    send(el.getAttribute('live-click'), valueOf(el));
+    flush();
+    var f = formOf(el), v = valueOf(el);
+    send(el.getAttribute('live-click'), f ? {value: v, form: formValue(f)} : v);
   });
   document.addEventListener('submit', function (ev) {
     var f = ev.target.closest('form[live-submit]');
     if (!f || !root.contains(f)) return;
     ev.preventDefault();
+    flush();
     send(f.getAttribute('live-submit'), formValue(f));
   });
   function changed(ev) {
@@ -444,7 +530,8 @@ PRIVATE>
     if (!f || !root.contains(f)) return;
     var name = f.getAttribute('live-change');
     clearTimeout(timers[name]);
-    timers[name] = setTimeout(function () { remember(f); send(name, formValue(f)); }, 200);
+    pending[name] = f;
+    timers[name] = setTimeout(function () { sendChange(name); }, 200);
   }
   var sent = {};   /* what each field has sent (by its name, else id): the server drawing one of these is an echo */
   function fieldKey(x) { return x.name || x.id || null; }
@@ -477,13 +564,51 @@ PRIVATE>
     for (var i = 0; i < k.path.length && n; i++) n = n.children[k.path[i]];
     return n && n !== el ? n : null;
   }
-  function swap(el, html) {
+" %
+" function drawnOption(x) {
+    for (var i = 0; i < x.options.length; i++) if (x.options[i].defaultSelected) return x.options[i].value;
+    return x.options.length ? x.options[0].value : '';
+  }
+  function placeOf(el, x) { return x.id ? '#' + x.id : x.name ? x.name + '@' + named(el, x.name).indexOf(x) : null; }
+  function typedIn(el, focus) {   /* each field changed from what was drawn (not the focused one): what it holds, what was drawn */
+    var o = Object.create(null);
+    el.querySelectorAll('input,textarea,select').forEach(function (x) {
+      var k = placeOf(el, x);
+      if (!k || x === focus) return;
+      if (x.type === 'checkbox' || x.type === 'radio') {
+        if (x.checked !== x.defaultChecked) o[k] = {checked: x.checked, drawn: x.defaultChecked};
+      } else if (x.tagName === 'SELECT') {
+        if (!x.multiple && x.value !== drawnOption(x)) o[k] = {value: x.value, drawn: drawnOption(x)};
+      } else if ('defaultValue' in x && x.value !== x.defaultValue) o[k] = {value: x.value, drawn: x.defaultValue};
+    });
+    return o;
+  }
+  function keepTyped(el, o) {   /* ... kept where the new drawing draws it as before (else what the server drew wins) */
+    el.querySelectorAll('input,textarea,select').forEach(function (x) {
+      var k = placeOf(el, x), t = k && o[k];
+      if (!t) return;
+      if ('checked' in t) { if (x.defaultChecked === t.drawn) x.checked = t.checked; }
+      else if (x.tagName === 'SELECT') { if (drawnOption(x) === t.drawn) x.value = t.value; }
+      else if (x.defaultValue === t.drawn || x.defaultValue === t.value) x.value = t.value;
+    });
+  }
+  function openIn(el) {   /* each details with an id: open or not (kept as the user left it) */
+    var o = Object.create(null);
+    el.querySelectorAll('details[id]').forEach(function (d) { o[d.id] = d.open; });
+    return o;
+  }
+  function keepOpen(el, o) { el.querySelectorAll('details[id]').forEach(function (d) { if (d.id in o) d.open = o[d.id]; }); }
+" %
+" function swap(el, html) {
     var focus = document.activeElement, inside = focus && focus !== el && el.contains(focus);
+    var typed = typedIn(el, inside ? focus : null), opened = openIn(el);
     var key = inside ? keyOf(focus, el) : null, value = inside && 'value' in focus ? focus.value : null;
     var drawn = inside && 'defaultValue' in focus ? focus.defaultValue : null;
     var start = null, end = null;
     if (inside) { try { start = focus.selectionStart; end = focus.selectionEnd; } catch (e) {} }
     el.innerHTML = html;
+    keepTyped(el, typed);
+    keepOpen(el, opened);
     if (key) {
       var again = findAgain(el, key);
       if (again) {
