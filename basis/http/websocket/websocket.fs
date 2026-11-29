@@ -18,6 +18,8 @@ USING: actors net http accessors base64 checksums.sha1 compression ;
 true value ws-deflate            \ messages compressed (permessage-deflate, RFC 7692) with a client that offers it
 128 value ws-deflate-min         \ ... a message this long or more (a shorter one goes as it is)
 30000 value ws-ping-ms           \ a socket pinged this often; one that sent nothing since the last ping closed (1001)
+262144 value ws-owner-ahead      \ what a socket's owner may have waiting, handed it and not yet handled, about: past
+                                 \ it no more frames are read till it catches up (the client held back by TCP)
 
 \ A browser opens a socket to any site with that site's cookies, whatever page asks it to (WebSockets have no CORS):
 \ a handshake whose Origin is another site's is refused (403) - unless allowed here, its whole origin as the
@@ -50,7 +52,7 @@ s" 258EAFA5-E914-47DA-95CA-C5AB0DC85B11" >string drop constant handshake-guid
 \ the socket's record (the connection actor's hc-extra): its owner, a message in frames so far and its opcode,
 \ whether the owner has been told it closed, whether it is closing, whether its messages may be compressed
 \ (permessage-deflate agreed) and whether the one in frames so far is
-TUPLE: ws-link  owner frag frag-op told closing deflate frag-deflated heard ;
+TUPLE: ws-link  owner frag frag-op told closing deflate frag-deflated heard handed handed-n asked ;
 : rec ( -- r )  hc-extra @ ;
 : done? ( -- flag )  hc-extra @ 0= ;   \ its last words have run (a `self kill` runs them there and then)
 
@@ -136,6 +138,19 @@ task-variable rsv1   task-variable frame-in
 
 \ a whole message to the owner (compressed: inflated first - not DEFLATE, or longer than ws-message-max, closes it):
 \ text that isn't UTF-8 closes the socket (1007)
+\ The owner may be slower than the client (a chat room writing each message to a database): what is handed it waits
+\ in its mail, and a socket read as fast as frames come would fill memory without end. So every so many messages or
+\ bytes the socket asks the owner for a receipt (the kernel's: answered once what was sent before it is handled), and
+\ while two are outstanding - about ws-owner-ahead not yet handled - it reads no more frames: what comes waits in
+\ the connection, past its limit unread, and TCP holds the client back.
+32 constant receipt-every   \ messages handed between receipts asked, at most
+: handed ( n -- )   \ a message of n bytes handed to the owner: a receipt asked every so many
+    {: n :}  rec dup handed>> n + >>handed  dup handed-n>> 1+ >>handed-n drop
+    rec handed>> ws-owner-ahead 2/ >=  rec handed-n>> receipt-every >=  or if
+        rec owner>> send ask-receipt
+        rec dup asked>> 1+ >>asked  0 >>handed  0 >>handed-n drop
+    then ;
+: owner-behind? ( -- flag )  rec asked>> 2 >= ;
 : hand-message ( a n op deflated? -- )
     {: a0 n0 op deflated? | a n :}
     a0 to a  n0 to n
@@ -151,7 +166,7 @@ task-variable rsv1   task-variable frame-in
     a n >string drop {: s :}
     op op-text = if  s self address rec owner>> send ws-text
     else  s self address rec owner>> send ws-binary  then
-    s dispose ;
+    s dispose  n handed ;
 
 : frag-length ( -- n )  rec frag>> ?dup if  b-length  else  0  then ;
 
@@ -197,6 +212,7 @@ task-variable rsv1   task-variable frame-in
     {: | used :}
     begin
         done? if  exit  then  rec closing>> if  exit  then
+        owner-behind? if  exit  then   \ (read on as its receipt comes)
         hc-conn @ net-view frame-at to used
         used 0< if  used negate close-with  exit  then
         used 0= if  exit  then
@@ -235,6 +251,8 @@ behaviour ws-connection
             bin if  s string op-binary  else  s string 2dup utf8-valid? 0= if  utf8-clean  then  op-text  then  send-message
         then ;
     on ws-shut ( code -- )  close-with ;
+    on receipt ( addr -- )   \ (the owner has handled what was handed it before the receipt was asked)
+        drop  done? if  exit  then  rec dup asked>> 1- 0 max >>asked drop  read-frames ;
     on died ( id reason -- )  2drop  close-going close-with ;   \ (its owner gone)
     on timer-fired ( timer -- )   \ (a ping: answered with a pong by any browser - nothing since the last one: gone)
         drop  done? if  exit  then  rec closing>> if  exit  then
@@ -288,7 +306,7 @@ end-behaviour
     101 r answer-head {: b :}  s\" \r\n" b b-append  b b-data r req-conn net-write  b dispose
     r take-connection
     ws-message-max frame-head-max + control-max +  hc-conn @ net-input-max!   \ (a whole frame fits what is read)
-    owner 0 0 0 0 deflate? 0 true <ws-link> rescue-all hc-extra !
+    owner 0 0 0 0 deflate? 0 true 0 0 0 <ws-link> rescue-all hc-extra !
     ping-later
     owner monitor
     ws-connection become

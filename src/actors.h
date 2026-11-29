@@ -35,6 +35,8 @@ enum {
                                * it died of, 0 if it was killed, FORTH_NO_ACTOR if there was none or its node ended) */
     FORTH_KIND_PLACED,        /* ( addr -- ) to one that asked spawn-on / spawn-anywhere: the actor made there */
     FORTH_KIND_ACTOR_SLOW,    /* ( id kind ms -- ) to the errors actor: a handler held its node that long (slow:) */
+    FORTH_KIND_ASK_RECEIPT,   /* ( -- ) answered by the kernel as its turn comes - what was sent before it handled */
+    FORTH_KIND_RECEIPT,       /* ( addr -- ) that answer, to the one that asked: addr the actor that got there */
     FORTH_KERNEL_KINDS
 };
 

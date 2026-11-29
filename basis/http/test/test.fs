@@ -17,8 +17,7 @@ message ht-run ( text router -- )
 shared-variable answered   \ the last answer as it was written (a string), kept till the next
 variable done
 2000 constant turns-max    \ (deliveries to wait for an answer, at most)
-16 constant keep-bytes     \ (two cells: a body in chunks read so far, and how far - http's request-at's)
-
+24 constant keep-bytes     \ (three cells: a body in chunks read so far, how far, the length needed - request-at's)
 : keep-answer ( a n -- )  answered @ ?dup if  dispose  then  >string drop rescue-all answered ! ;
 : zeros ( n -- b )  <bytes> {: b :}  0 ?do  0 b b-push  loop  b ;
 \ the request in text put through the router, its answer kept: as a connection does it (http's next-request)

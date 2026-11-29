@@ -11,6 +11,11 @@ must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
+## Unreleased: actors.h's kernel kinds - `ask-receipt`, `receipt` (rebuild)
+
+- `FORTH_KIND_ASK_RECEIPT` and `FORTH_KIND_RECEIPT` are new kernel kinds, before `FORTH_KERNEL_KINDS`: a host that
+  numbers kinds of its own from `FORTH_KERNEL_KINDS` rebuilds (its numbers move by two); one that names them, nothing.
+
 ## Unreleased: one build - OpenSSL, zlib, mimalloc required (rebuild; check); objects are references (a host's scripts: check); nodes as processes (nothing to do; a choice); long work gives way (a choice; check)
 
 - **What an actor no longer names is let go** as a handler ends (docs/actors.md): an object it rescued that no

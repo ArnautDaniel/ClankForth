@@ -9,6 +9,22 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **A security and bug sweep.**
+  - A WebSocket's owner slower than its client could be handed messages without end: the socket read frames as fast
+    as they came, each one a message in the owner's mail - one client sending as fast as it could took a server from
+    10 MB to 800 MB in ten seconds. Now the socket asks the owner for a receipt every 32 messages (or
+    `ws-owner-ahead`/2 bytes) and reads no more while two are outstanding: the same client, 12 MB, held back by TCP.
+    The kernel's receipt is new: `id send ask-receipt`, answered `receipt ( addr -- )` as its turn comes, no handler
+    run (docs/actors.md; actors.h's kinds, docs/hosts.md).
+  - `sql`: a list parameter's items were named `@ids0`, `@ids1` ... - and written over a parameter already of that
+    name. Through `sql.model`'s `in` (its parameters `p1`, `p2` ...), a client's list could replace the values of
+    a program's own filter beside it (`p10`, `p11`). Now `@ids__0` ..., and a name already a parameter's is an
+    error, as is a list inside the list.
+  - HTTP: a request whose head was read and whose body was still coming was parsed again at every packet - a long
+    head and a body a byte a packet cost a third of a node's thread for one client; now the length needed is kept
+    and nothing is read till it has come (6%). A 1.0 request with a Transfer-Encoding is a 400 (RFC 9112).
+  - docs/sql.md: `sql-forbid` reads the SQL's text - a guardrail, not a boundary (dynamic SQL gets past it).
+
 - **Web niceties.**
   - `http.test`: a router's requests answered without a socket - `s" /users/42" site test-get`, then
     `tested-status`, `tested-header`, `tested-body`. The real reading of the head, hooks and route; the handler in an

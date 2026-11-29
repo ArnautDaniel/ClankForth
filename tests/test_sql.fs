@@ -20,20 +20,26 @@ T{ [: s" UPDATE t SET x = 1" 0 db sql-exec ;] run -> 3 }T
 testing a list as a parameter: IN (@ids) sent as a parameter for each item (a name in quotes left); none as NULL
 : in-sql ( -- a n )  s" SELECT name FROM t WHERE Id IN (@ids) AND Note = '@ids' AND n = @n" ;
 T{ [: in-sql s\" {\"ids\":[3,5,8],\"n\":1}" json> db sql-query length ;] run -> 1 }T
-: in-sent ( -- a n )  s" SELECT name FROM t WHERE Id IN (@ids0, @ids1, @ids2) AND Note = '@ids' AND n = @n|@n bigint, @ids0 bigint, @ids1 bigint, @ids2 bigint" ;
+: in-sent ( -- a n )  s" SELECT name FROM t WHERE Id IN (@ids__0, @ids__1, @ids__2) AND Note = '@ids' AND n = @n|@n bigint, @ids__0 bigint, @ids__1 bigint, @ids__2 bigint" ;
 T{ asked last string in-sent s= -> true }T
 T{ [: in-sql s\" {\"ids\":[],\"n\":1}" json> db sql-query length ;] run -> 1 }T
 T{ asked last string s" SELECT name FROM t WHERE Id IN (SELECT NULL WHERE 1 = 0) AND Note = '@ids' AND n = @n|@n bigint" s= -> true }T   \ (NOT IN: every row)
 : odd-sql ( -- a n )  s\" SELECT [@ids], \"@ids\", 'it''s @ids' FROM t -- @ids\n WHERE x IN (@ids) /* @ids */" ;
 T{ [: odd-sql s\" {\"ids\":[1]}" json> db sql-query length ;] run -> 1 }T
-: odd-sent ( -- a n )  s\" SELECT [@ids], \"@ids\", 'it''s @ids' FROM t -- @ids\n WHERE x IN (@ids0) /* @ids */|@ids0 bigint" ;
+: odd-sent ( -- a n )  s\" SELECT [@ids], \"@ids\", 'it''s @ids' FROM t -- @ids\n WHERE x IN (@ids__0) /* @ids */|@ids__0 bigint" ;
 T{ asked last string odd-sent s= -> true }T   \ (in brackets, quotes and comments: left)
 : too-many ( -- m )  <map> {: m :}  list {: l :}  2101 0 do  i l push  loop  l s" ids" m s-at!  m ;
 T{ [: s" SELECT 1 WHERE 1 IN (@ids)" too-many db sql-query ;] run  s" 2101 parameters, more than SQL Server takes (2100)" failed-with? -> -1 true }T
 T{ [: s" SELECT 42 AS answer" 0 db sql-query length ;] run -> 1 }T   \ (the connection goes on)
 : typed-in ( -- a n )  s" SELECT name FROM t WHERE Code IN (@c)" ;
 T{ [: typed-in s\" {\"c\":[\"a\",\"b\"]}" json> s\" {\"c\":\"varchar(20)\"}" json> db sql-reply-typed drop 0 ;] run -> 0 }T
-T{ asked last string s" SELECT name FROM t WHERE Code IN (@c0, @c1)|@c0 varchar(20), @c1 varchar(20)" s= -> true }T
+T{ asked last string s" SELECT name FROM t WHERE Code IN (@c__0, @c__1)|@c__0 varchar(20), @c__1 varchar(20)" s= -> true }T
+testing a list's items never take another parameter's place (a client's list beside the program's own filter): an
+testing  error, nothing sent; nor a list inside the list
+: clash-sql ( -- a n )  s" SELECT name FROM t WHERE Status IN (@s) AND Owner = @s__0" ;
+T{ [: clash-sql s\" {\"s\":[\"x\",\"y\"],\"s__0\":\"me\"}" json> db sql-query ;] run  s" named as another parameter" failed-with? -> -1 true }T
+T{ [: typed-in s\" {\"c\":[[\"a\",\"b\"]]}" json> db sql-query ;] run  s" a list inside a list parameter" failed-with? -> -1 true }T
+T{ [: s" SELECT 42 AS answer" 0 db sql-query length ;] run -> 1 }T   \ (the connection goes on)
 
 testing a SQL error: thrown, its text the server's (the connection goes on)
 T{ [: s" SELECT * FROM fail" 0 db sql-query ;] run  s" Invalid object name 'nope'. (208, line 1)" failed-with? -> -1 true }T

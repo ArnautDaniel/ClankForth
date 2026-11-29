@@ -208,9 +208,11 @@ create transient-errors  40613 , 40197 , 40501 , 49918 , 49919 , 49920 , 40540 ,
     self sc-pool @ send sql-ready ;
 
 \ ---- requests ----
-\ a list as a parameter: `IN (@ids)` with ids [3, 5, 8] sent as `IN (@ids0, @ids1, @ids2)`, each item a parameter of
-\ its own (declared as `types` says of ids); an empty list as `SELECT NULL WHERE 1 = 0` - IN finds no row, NOT IN
-\ every row. Names in quotes, brackets and comments are left.
+\ a list as a parameter: `IN (@ids)` with ids [3, 5, 8] sent as `IN (@ids__0, @ids__1, @ids__2)`, each item a
+\ parameter of its own (declared as `types` says of ids); an empty list as `SELECT NULL WHERE 1 = 0` - IN finds no
+\ row, NOT IN every row. Names in quotes, brackets and comments are left. An item's name that is another parameter's
+\ already is an error, never that one's value replaced (a filter of the program's own, beside a client's list); so is
+\ a list inside the list.
 10 constant newline
 : name-char? ( c -- flag )
     {: c :}  c [char] a [char] z 1+ within  c [char] A [char] Z 1+ within or  c [char] 0 [char] 9 1+ within or
@@ -264,7 +266,9 @@ s" */" >string drop permanent constant comment-end
                         {: l :}  l empty? if  s" SELECT NULL WHERE 1 = 0" %s  then
                         l [: {: x i :}
                             i if  s" , " %s  then
-                            na nn i s" {s}{}" format {: pa pn :}
+                            na nn i s" {s}__{}" format {: pa pn :}
+                            x list? if  true s" sql: a list inside a list parameter" (abort")  then
+                            pa pn p2 s-at  if  drop  true s" sql: a list's item named as another parameter" (abort")  then
                             [char] @ %c  pa pn %s
                             x pa pn p2 s-at!
                             t2 if  na nn types s-at if  pa pn t2 s-at!  then  then

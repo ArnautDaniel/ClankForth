@@ -679,4 +679,19 @@ end-behaviour
     [: .actors ;] with-output  deliver  a kill  deliver ;
 T{ actors-said s" sw-holder        sw-holding       1 handled, 1 queued, 4 objects (1 KB)" said-in? -> true }T
 
+testing a receipt: ask-receipt answered by the kernel as its turn comes - what was sent before it handled - on any
+testing  behaviour (none handles it), the answer `receipt ( addr -- )` naming who got there
+message rc-job ( -- )   message rc-go ( target -- )
+variable rc-done   variable rc-seen-done   variable rc-from
+behaviour rc-slow  on rc-job ( -- )  3 0 do  yield  loop  1 rc-done +! ;  end-behaviour
+behaviour rc-asker
+    on rc-go ( target -- )
+        {: t :}  t send rc-job  t send rc-job  t send rc-job  t send ask-receipt
+        await receipt rc-from !  rc-done @ rc-seen-done ! ;
+end-behaviour
+rc-slow -1 s" rc-slow" spawn constant rc-target
+rc-asker -1 s" rc-asker" spawn constant rc-asking
+: rc-run ( -- )  0 rc-done !  -1 rc-seen-done !  rc-target rc-asking send rc-go  200 0 do  round drop  loop ;
+T{ rc-run  rc-seen-done @  rc-from @ rc-target address = -> 3 true }T
+
 test-summary

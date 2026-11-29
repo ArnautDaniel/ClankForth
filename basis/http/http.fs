@@ -538,7 +538,8 @@ PRIVATE>
     h used + ;
 
 \ the request at the start of in (what has come: a slice): its length if it is all there, 0 if not yet, or minus the
-\ status of what is wrong (keep: where a body in chunks read so far is kept - chunked-at's)
+\ status of what is wrong (keep: where a body in chunks read so far is kept - chunked-at's - and, its third cell, the
+\ whole length once its head is read and its body's length known: not looked at again till that much has come)
 : request-at ( in req keep -- used | 0 | -status )
     {: in r k | h cl n :}  in length to n
     in blank-line subseq-index to h
@@ -546,6 +547,7 @@ PRIVATE>
     h http-headers-max > if  -431 exit  then
     in h r parse-head 0= if  -400 exit  then
     s" transfer-encoding" r req-header if   \ (chunked alone: another coding isn't read)
+        r req-version s" HTTP/1.0" s= if  2drop -400 exit  then   \ (1.0 has none: RFC 9112 - faulty, read no further)
         s-lower s" chunked" s= 0= if  -501 exit  then   \ (the value as it is: no blank of any kind before it)
         in h blank-line-bytes + r k chunked-at exit
     then
@@ -555,7 +557,7 @@ PRIVATE>
         cl http-body-max > if  -413 exit  then
     then
     h blank-line-bytes + cl + {: total :}
-    n total < if  0 exit  then
+    n total < if  total k 2 cells + !  0 exit  then
     r  in  h blank-line-bytes +  total  subseq  >>body drop   \ (its own: what came is taken as the handler begins)
     total ;
 
@@ -580,7 +582,8 @@ state: http-conn-state
     cell field hc-continued \ the request being read has been told 100 Continue
     cell field hc-running   \ its request's handler is running (counted in http-in-flight)
     cell field hc-chunks    \ the body in chunks of the request coming, read so far (bytes), 0 none ...
-    cell field hc-chunk-at  \ ... and how far into it that goes (chunked-at's keep: these two, in this order)
+    cell field hc-chunk-at  \ ... and how far into it that goes (chunked-at's keep: these two, in this order) ...
+    cell field hc-need      \ ... and the bytes the request coming needs, once its head said (0: not known)
     cell field hc-pump      \ the timer to answer on once what waits to go has gone (0 none)
     cell field hc-unsent    \ what waited to go when last fewer bytes did (0: not being watched), and when
     cell field hc-unsent-ms
@@ -613,6 +616,9 @@ s\" HTTP/1.1 100 Continue\r\n\r\n" >string drop constant continue-answer
 : next-request ( conn -- code )
     {: c :}
     c net-input nip 0= if  0 exit  then   \ (nothing there: no request made to find that out - after every answer)
+    c net-input nip hc-need @ < if  0 exit  then   \ (its head read, its body not all come: not read again till it has
+                                                  \  - a long head and a body a byte a packet was parsed each byte)
+    0 hc-need !
     [:  c blank-request rescue-actor fill-request {: r :}  r hc-request !
         c net-view r hc-chunks request-at {: used :}
         used 0< if  used negate r refuse  code-close

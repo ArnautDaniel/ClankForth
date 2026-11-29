@@ -88,7 +88,9 @@ staging it is tested on) has these locks:
   away mid-request goes back to the pool of itself.
 - `sql-forbid ( name n config -- config )`: SQL whose text names that database (in any case) is refused before it is
   sent - `prodCRSql1.dbo.Orders` can't be reached by a three-part name. (Azure SQL Database refuses those itself;
-  Managed Instance and SQL Server don't.)
+  Managed Instance and SQL Server don't.) A guardrail against a mistake, not a boundary: it reads the SQL's text, so
+  dynamic SQL that puts the name together (`EXEC('SELECT * FROM pr' + 'od.dbo.t')`) gets past it - the login's own
+  rights in the other database are the boundary (below).
 - `sql-dry-run ( config -- config )`: every request runs in a transaction rolled back after it - what it would do,
   done and undone; a COMMIT or a ROLLBACK in its text refused (either ends the dry run's own transaction, and what
   follows it in the text is kept). (A transaction's own end is a rollback too.)
@@ -113,9 +115,11 @@ Inside an actor (a handler: the answer is a message):
   if none were counted); `sql-reply ( ... -- reply )` all of it (sql.tds's `tds-reply`: every result set, counts,
   the server's messages, output parameters).
 - **Parameters**: `params` is a map of names (without `@`) to values, or 0 - sent with sp_executesql, never put into
-  the SQL's text. A list is several: `WHERE Id IN (@ids)` with `ids` [3, 5, 8] is sent as `IN (@ids0, @ids1,
-  @ids2)`, each item a parameter (declared as `types` says of `ids`); an empty list as `SELECT NULL WHERE 1 = 0` (IN
-  finds no row, NOT IN every row). An `@ids` in quotes, brackets or a comment is left. A request has at most 2100
+  the SQL's text. A list is several: `WHERE Id IN (@ids)` with `ids` [3, 5, 8] is sent as `IN (@ids__0, @ids__1,
+  @ids__2)`, each item a parameter (declared as `types` says of `ids`); an empty list as `SELECT NULL WHERE 1 = 0` (IN
+  finds no row, NOT IN every row). An `@ids` in quotes, brackets or a comment is left. An item's name that is
+  another parameter's already (`ids__0` given too) is an error - never that parameter's value replaced, as a filter of
+  the program's own beside a client's list would be - and so is a list inside the list. A request has at most 2100
   parameters (SQL Server's limit; more is an error saying so): a list longer than that belongs in a table. A whole number goes as bigint, a json-float as float, json-true / json-false as bit, json-null as
   NULL, a string as nvarchar, a bytes object as varbinary - its bytes as they are (varbinary(8000), longer in
   pieces as varbinary(max)): a file into a varbinary column, no base64 between. `sql-reply-typed ( sql n params types db -- reply )` declares them as `types` says (a

@@ -330,6 +330,11 @@ s" /echo" ' new-echo site on-websocket
   closed (1001): a socket whose other end went without a word doesn't stay. A node's sockets are pinged together, a
   thirty-second of them at a time (net's `after-together`): thousands held wake the node some once a second for
   their pings, not once for each.
+- **An owner slower than its client** (a chat room writing each message to a database): the socket asks it for a
+  receipt every 32 messages or so many bytes (the kernel's `ask-receipt`: docs/actors.md), and while two are
+  outstanding - about `ws-owner-ahead` (256 KiB) handed and not yet handled - reads no more frames: what the client
+  sends waits in the connection, then in the system's buffers, and TCP holds the client back. (Read as fast as frames
+  came, one client could fill the server's memory with messages its owner hadn't got to.)
 - The socket answers pings, puts a message's frames together, and closes for what is wrong (a frame not masked:
   1002; text that isn't UTF-8: 1007; a message over `ws-message-max`, 1 MiB: 1009). It watches its owner: the owner
   gone, it closes (1001).

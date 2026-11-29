@@ -82,6 +82,11 @@ end-behaviour
 - `await kind ( -- args )`: the handler waits for a message of that kind (others kept meanwhile) and goes on with
   its arguments - one that came earlier, while the handler ran, and was kept, is taken at once; `sender` is its sender then. `ms await-within-ms kind ( -- args true | false )` gives up after so many milliseconds. With no room on its stack for what it awaited, the handler fails there (as by any error of its own).
   Inside a `catch` too: `[: await reply  ... ;] catch` - an error after the answer comes is the `catch`'s.
+- **A receipt**: `id send ask-receipt` - the kernel answers it as its turn comes, once everything sent the actor
+  before it has been handled: `receipt ( addr -- )` to the asker (`await receipt`, or a handler `on receipt`), addr
+  the actor that got there. No handler of its runs for it, whatever its behaviour; on any node. What a sender faster
+  than its receiver asks every so often, holding back while its receipts are outstanding - a WebSocket's frames to a
+  slow owner are (docs/http.md).
 - `yield` lets what else can run have its turn; the handler goes on at the loop's next round (`serve`'s, a node's,
   `deliver`'s). One that yields over and over keeps its node awake: to wait for a time, `sleep-ms`.
 - Killed while busy, an actor's last words run and the waiting handler is let go. Last words can't wait.
