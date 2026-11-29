@@ -96,7 +96,8 @@ jobs:
 
   # tsan: what crosses threads - the worker pool, nodes and their messages, placement, the load table - under
   # ThreadSanitizer: a script that raises no errors (TSan can't follow an error's longjmp across the tasks' stacks),
-  # run threaded. The runner's address randomisation turned down first: TSan's shadow memory can't map past it.
+  # run threaded; OpenSSL's own locking, which TSan can't see, suppressed (tests/tsan.supp). The runner's address
+  # randomisation turned down first: TSan's shadow memory can't map past it.
   tsan:
     runs-on: ubuntu-latest
     steps:
@@ -108,7 +109,7 @@ jobs:
       - name: The stress script
         env:
           CLANKFORTH_THREADED: 1
-          TSAN_OPTIONS: halt_on_error=1 exitcode=66
+          TSAN_OPTIONS: halt_on_error=1 exitcode=66 suppressions=../tests/tsan.supp
         run: |
           cd build-tsan
           ./clankforth ../tests/tsan_stress.fs | tee out.txt

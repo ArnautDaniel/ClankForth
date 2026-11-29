@@ -1,0 +1,5 @@
+# ThreadSanitizer's suppressions for the tsan job (.github/workflows/ci.yml). Only libcrypto's: OpenSSL keeps caches
+# (its method store, read while another thread fills it under its own locks) through atomics and locks of its own,
+# in a library not built with -fsanitize=thread - TSan sees the accesses but not what orders them. A race with a
+# frame of ours in neither stack but jobs.c's worker loop is OpenSSL's to answer for, not ours.
+race:libcrypto.so

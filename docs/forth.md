@@ -665,7 +665,7 @@ error's longjmp across the tasks' stacks), and runs threaded for the same reason
 
 ```sh
 cmake -S . -B build-tsan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_C_FLAGS="-fsanitize=thread -g" && ninja -C build-tsan
-cd build-tsan && CLANKFORTH_THREADED=1 ./clankforth ../tests/tsan_stress.fs   # "tsan stress: done", no WARNING
+cd build-tsan && CLANKFORTH_THREADED=1 TSAN_OPTIONS=suppressions=../tests/tsan.supp ./clankforth ../tests/tsan_stress.fs   # "tsan stress: done", no WARNING
 ```
 
 A second (`tests/fuzz_http.c`) is for what a server reads from the internet: an HTTP request's head and body
