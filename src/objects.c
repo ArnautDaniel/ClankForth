@@ -4438,6 +4438,8 @@ PRIM(p_map_each) {
         PUSH(m->e[i].key);
         PUSH(m->e[i].value);
         forth_execute(f, xt);
+        forth_give_way(f, 0);   /* (a slice that ended in xt: the way given here, between two entries - a map of a
+                                 *  hundred thousand walked held its node for all of them. The map is looked up again) */
     }
 }
 
@@ -4799,13 +4801,19 @@ typedef struct Sorting {
     Forth *f;
     Word *xt;           /* (sort-by's) */
     int kind;           /* SORT_* */
+    size_t compared;    /* (numbers' and strings') comparisons so far ... */
+    long long since;    /* ... and when their time was last counted (forth_work_steps') */
 } Sorting;
 
 enum { SORT_NUMBERS, SORT_STRINGS, SORT_BY };
 
+#define SORT_BREATH 4096   /* comparisons of C's between looks at the clock (a sort of numbers or strings) */
 static int sort_before(Sorting *s, Cell a, Cell b) {   /* does a go before b? */
     Forth *f = s->f;
 
+    if (s->kind != SORT_BY && ++s->compared % SORT_BREATH == 0) {   /* (its time counted; the slice spent, given way) */
+        forth_give_way(f, forth_work_steps(&s->since));
+    }
     if (s->kind == SORT_NUMBERS) {
         return a < b;
     }
@@ -4824,7 +4832,12 @@ static int sort_before(Sorting *s, Cell a, Cell b) {   /* does a go before b? */
     PUSH(a);
     PUSH(b);
     forth_execute(f, s->xt);
-    return POP() != 0;
+    {
+        int before = POP() != 0;
+
+        forth_give_way(f, 0);   /* (a slice that ended in xt: given here, between two comparisons) */
+        return before;
+    }
 }
 
 static void merge_sort(Sorting *s, Cell *a, Cell *tmp, Cell n) {
@@ -4854,45 +4867,36 @@ static NOT_IN_LINE List *list_as_was(Forth *f, Cell x, Cell n) {
 
     return sl != NULL && sl->kind == OBJ_LIST && ((List *)sl->at)->n == n ? (List *)sl->at : NULL;
 }
-/* the items sorted as a copy (sort-by's code may do anything meanwhile), then put back if the list is as it was */
+/* the items sorted as a copy (sort-by's code may do anything meanwhile), then put back if the list is as it was. The
+ * copy is a byte buffer of the task's region, not a block of C's: the sort gives way in its middle (a long one's
+ * time counted by the clock, sort-by's in its comparisons), and a task killed meanwhile lets it go with the rest */
 static void sort_list(Forth *f, Cell x, int kind, Word *xt, const char *word) {
     List *l = object_arg(f, x, OBJ_LIST, word);
     Cell n = l->n;
-    Cell *volatile items = malloc((size_t)(n > 0 ? n : 1) * 2 * sizeof(Cell));
-    jmp_buf jb, *prev = f->catch;
-    Sorting s = {f, xt, kind};
+    Cell copy = forth_new_bytes(f, NULL, 0);
+    Bytes *b = bytes_arg(f, copy, word);
+    Cell *items;
+    Sorting s = {f, xt, kind, 0, 0};
 
-    if (items == NULL) {
-        forth_error(f, "%s: out of memory for %ld items", word, (long)n);
-    }
-    if (setjmp(jb) != 0) {   /* (an error in xt, or an item not a string: the copy let go, the error passed on) */
-        free(items);
-        f->catch = prev;
-        longjmp(*prev, 1);
-    }
-    f->catch = &jb;
+    bytes_room(f, b, (Cell)((size_t)(n > 0 ? n : 1) * 2 * sizeof(Cell)));
+    items = (Cell *)b->p;   /* (its block stays where it is: nothing grows it) */
+    l = object_arg(f, x, OBJ_LIST, word);
     if (n > 0) {   /* (none: no address to copy from) */
         memcpy(items, l->items, (size_t)n * sizeof(Cell));
     }
-    {   /* (n items sorted: each compared with another about log2 n times - a step each) */
-        size_t compared = 0, k;
-
-        for (k = (size_t)n; k > 1; k /= 2) {
-            compared += (size_t)n;
-        }
-        forth_worked(f, compared, 1);
+    (void)forth_work_steps(&s.since);
+    merge_sort(&s, items, items + n, n);   /* (an error in xt, or an item not a string: the copy is the region's) */
+    if (kind != SORT_BY) {
+        forth_slice_charge(f, forth_work_steps(&s.since));
     }
-    merge_sort(&s, items, items + n, n);
-    f->catch = prev;
     l = list_as_was(f, x, n);
     if (l == NULL) {
-        free(items);
         forth_error(f, "%s: the list changed as it was sorted", word);
     }
     if (n > 0) {   /* (... nor one to copy back to) */
         memcpy(l->items, items, (size_t)n * sizeof(Cell));
     }
-    free(items);
+    object_free(f, object_of(f, copy));
 }
 PRIM(p_sort) { sort_list(f, POP(), SORT_NUMBERS, NULL, "sort"); }   /* ( l -- ) */
 PRIM(p_sort_strings) { sort_list(f, POP(), SORT_STRINGS, NULL, "sort-strings"); }   /* ( l -- ) */
