@@ -79,14 +79,15 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
 - **A `Forth` is a handle**: the system's state is `src/forth_internal.h` (the system's own files'); what an embedder
   needs gets a function in `forth.h`, not a field made public.
 - **The sources**: `src/forth.c` the core (interpreter, dictionary, compiler, tasks), `src/objects.c` (strings,
-  lists, maps, tuples), `src/effects.c` (the stack checker; `CLANKFORTH_CHECKER=OFF` puts `src/effects_none.c` in
-  its place - a checker test goes after `checker-tests`), `src/actors.c` (the actor kernel), `src/native.c` (machine
+  lists, maps, tuples), `src/effects.c` (the stack checker), `src/actors.c` (the actor kernel), `src/native.c` (machine
   code, tasks as coroutines), `src/jobs.c` (the worker pool), `src/nodes.c` (Forths on threads), `src/system.c`
   (files, arguments, the clock), `src/foreign.c` (C libraries loaded and called: the `c` vocabulary - the one place
-  a script's mistake is a crash), `src/crypto.c`, `src/compress.c` (zlib's work inside `#ifdef CLANKFORTH_ZLIB`,
-  its own code otherwise: both stay tested), `src/net.c` (sockets and timers on actors; TLS with OpenSSL, every
-  TLS line inside `#ifdef CLANKFORTH_TLS`). What one file has of another is declared in `forth_internal.h` and
-  named `forth_...`; the rest is `static`.
+  a script's mistake is a crash), `src/crypto.c` (OpenSSL's work), `src/compress.c` (zlib's), `src/net.c` (sockets
+  and timers on actors - epoll on Linux, a completion port on Windows; TLS with OpenSSL). What one file has of
+  another is declared in `forth_internal.h` and named `forth_...`; the rest is `static`.
+- **One build**: Linux (x86-64, ARM64) and Windows (MinGW); OpenSSL, zlib and - the `clankforth` program's, on Linux -
+  mimalloc are required. No build options that leave a part out, and no fallback copies of what a library does: a
+  new dependency is required, or not taken.
 - **Defined behaviour in C**: arithmetic wraps through unsigned casts (no signed overflow); every address the
   scripts reach goes through `addr_n`.
 - **The library's Forth is built in** (cmake/embed.cmake): `core/prelude.fs`, and `basis/<a>/<a>.fs` the vocabulary
@@ -98,6 +99,6 @@ cmake -S . -B build -G Ninja && ninja -C build && (cd build && ctest)   # tests 
 cd build && ./clankforth ../tests/test_json.fs                         # one suite
 ```
 
-CI is the full check - gcc and clang with warnings as errors, sanitizers, the minimal build, Windows, ARM64
+CI is the full check - gcc and clang with warnings as errors, sanitizers, Windows, ARM64
 (threaded throughout), a fuzzer, ThreadSanitizer (`tests/tsan_stress.fs`), SQL Server. Locally, run the suites a
 change touches; push, and read CI.

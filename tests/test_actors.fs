@@ -310,8 +310,6 @@ T{ test-actors-other:counting counting =  test-actors-other:counter-state counte
 counting counter-state s" a2" spawn constant a2
 T{ 3 a2 send ping  deliver  a2 enter  count @ last @  leave-actor -> 1 3 }T
 
-\ (from here: the stack checker's - a system built without it ends the file here)
-checker-tests
 
 testing a handler's effect is its message's: a comment that doesn't say so is a warning
 : warns ( addr len -- n )  warnings {: before :}  evaluate  warnings before - ;

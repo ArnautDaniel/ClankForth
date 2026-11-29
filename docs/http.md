@@ -342,7 +342,7 @@ HTTPS (`http.tls`, a build with OpenSSL): `https-listen ( router port cert n key
 (its chain, PEM) and its key from those files.
 
 On a node per core (`cores ( -- n )`, `start-node`), each listening on the same port, the connections are spread
-over them: by the system where it can (Linux, the BSDs), else (Windows) by the node that bound the port, which
+over them: by the system where it can (Linux), else (Windows) by the node that bound the port, which
 hands them round in turn. A connection stays with the node that took it; its handlers reach the others by messages.
 The program's `args` are every node's.
 

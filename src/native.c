@@ -14,7 +14,7 @@
  * middle of a word and go on: its frames stay on the task's stack until its next turn. The interpreter's own task
  * runs on the host's stack, where nothing waits.
  *
- * Built for x86-64: with the System V calling convention (Linux, the BSDs: ELF), or Windows' (built with gcc or clang
+ * Built for x86-64: with the System V calling convention (Linux: ELF), or Windows' (built with gcc or clang
  * - MinGW - for the GNU assembler; a task's stack is a fiber there). Elsewhere (MSVC, another machine), or with the
  * environment variable CLANKFORTH_THREADED set, every word stays threaded and these functions do nothing. */
 #include "forth_internal.h"

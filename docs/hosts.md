@@ -11,7 +11,7 @@ must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
-## Unreleased: objects are references (a host's scripts: check); nodes as processes (nothing to do; a choice); zlib linked where it is found (check); long work gives way (a choice; check)
+## Unreleased: one build - OpenSSL, zlib, mimalloc required (rebuild; check); objects are references (a host's scripts: check); nodes as processes (nothing to do; a choice); long work gives way (a choice; check)
 
 - **What an actor no longer names is let go** as a handler ends (docs/actors.md): an object it rescued that no
   field of its state leads to. A script that kept an actor's object only in a `variable` (or only in a list made at
@@ -46,13 +46,18 @@ and may read its `body`; a host that leaves the stacks as it found them reads `f
   calls it once, with its `main`'s arguments, before they run; `forth_tool_main` does. A host that doesn't: `as-nodes`
   is an error saying so, and nothing else changes. The process started again is the host's own program: it must come
   to the same script by the same command line (the node is told which it is by its environment, `CLANKFORTH_NODE`).
-- **zlib**: where the build finds zlib (`CLANKFORTH_ZLIB`, on by default: CMake says "compression by zlib ..."),
-  the `compression` vocabulary's work is zlib's and the library links it (`ZLIB::ZLIB`, public: a host's link gets
-  it) - as OpenSSL is linked for TLS. A host built by CMake on a system with zlib has one library more to run with
-  (`libz.so.1`; on Windows `zlib1.dll` beside the program, unless zlib was linked statically). One that wants
-  nothing more to link or ship configures with `-DCLANKFORTH_ZLIB=OFF`: the system's own code, as before - the same
-  words, the same streams, a half to a third as fast. A host that compiles the sources itself has the system's own
-  unless it defines `CLANKFORTH_ZLIB` and links zlib. Nothing in `forth.h` changes.
+- **One build**: Linux (x86-64, ARM64) and Windows (MinGW) only, and no options that leave a part out:
+  `CLANKFORTH_TLS`, `CLANKFORTH_ZLIB`, `CLANKFORTH_CHECKER`, `CLANKFORTH_EPOLL` and `CLANKFORTH_IOCP` are gone. The
+  library links OpenSSL (`OpenSSL::SSL`, `OpenSSL::Crypto`) and zlib (`ZLIB::ZLIB`), public - CMake fails without
+  them; `crypto`'s work is OpenSSL's, `compression`'s zlib's (their own code is gone). Net waits with epoll on Linux,
+  a completion port on Windows. The stack checker is always there (`src/effects_none.c`, `effects-checked?`,
+  `checker-tests` are gone; `compressed-by` too). A host that compiles the sources itself links OpenSSL and zlib,
+  and defines `CLANKFORTH_EPOLL` (Linux) or `CLANKFORTH_IOCP` (Windows) as the CMake build does.
+- **mimalloc**: on Linux the `clankforth` program (not the library) links mimalloc, required - the work queue's
+  pages 6% fewer instructions, 8% less memory at its peak. Not with the sanitizers or the fuzzers. A host linking
+  the library keeps its own allocator; one that wants mimalloc links it (and `forth_memory_steady()` then sets its
+  pages to be handed back as they are freed, and the idle trim collects). A container that runs the program ships
+  `libmimalloc2.0` (the Dockerfile does).
 - **`forth_memory_steady()`** (forth.h, new): the process's allocator set so that a great many objects let go at
   once don't stop the program for milliseconds (glibc: `M_MXFAST` 0 - small freed blocks joined as they are freed,
   not all at once later - and the heap's top left to the idle loop's trim; elsewhere it does nothing). It is the
@@ -278,7 +283,7 @@ a long-running world leaked whatever wasn't disposed. Now a handler runs in a sc
 
 ## Machine code and tasks' stacks
 
-Built for x86-64 - ELF (Linux, the BSDs), or Windows with gcc or clang (MinGW) - the system translates colon
+Built for x86-64 - ELF (Linux), or Windows with gcc or clang (MinGW) - the system translates colon
 definitions to machine code
 (`CLANKFORTH_NATIVE`, on by default; docs/forth.md, "The model") and runs every task - each actor's too - as a
 coroutine on a native stack of its own: 1 MiB reserved, its pages taken as they are touched, a guard page below (on
@@ -339,9 +344,8 @@ yours - a game's mods from strangers - need a process of their own, with the ope
 (docs/net.md). A host with a loop of its own waits in `forth_net_poll(f, ms)` - for the sockets, the timers and
 other nodes' messages - then runs its round (`forth_round`, which says how long to wait) or its frame. On Windows the library links Winsock (`ws2_32`).
 
-Where the build finds OpenSSL (`CLANKFORTH_TLS`, on by default), `net` has TLS too (`tls-listen`, `tls-connect`,
-`tls-ca!`: docs/net.md) and the library links OpenSSL (`OpenSSL::SSL`, public: a host's link gets it). A host that
-doesn't want it configures with `-DCLANKFORTH_TLS=OFF`. A TLS context made ignores `SIGPIPE` for the process.
+`net` has TLS too (`tls-listen`, `tls-connect`, `tls-ca!`: docs/net.md); the library links OpenSSL (`OpenSSL::SSL`,
+public: a host's link gets it). A TLS context made ignores `SIGPIPE` for the process.
 
 With `net` and `system`, the built-in `http` vocabulary and its parts (docs/http.md) work: a web server of actors.
 The library's Forth is laid out as Factor's - `core/prelude.fs`, and `basis/<name>/` a library each
@@ -502,19 +506,6 @@ grep -rnE "\] (each|map|filter|reduce|find)([^a-z-]|$)" --include='*.fs' .
 `src/effects.c`, beside `src/actors.c`. A host that builds ClankForth with `add_subdirectory` changes nothing. One
 that lists the sources itself adds the two files. `forth.h` and `actors.h` are as they were, and nothing behaves
 otherwise.
-
-### A build without the stack checker
-
-`CLANKFORTH_CHECKER` (a CMake option, ON as ever) set OFF leaves `src/effects.c` out: `set(CLANKFORTH_CHECKER OFF
-CACHE BOOL "" FORCE)` before `add_subdirectory`, or `-DCLANKFORTH_CHECKER=OFF`. What a host has then:
-
-- The same scripts load: a stack comment is a comment, `holds: ( ... )` is read and let go, `is` stores.
-  `forth_set_effect` and `forth_declare_effect` are there and do nothing, so the host's C needs no `#if`.
-- No stack-effect warning is given, so nothing the checker would have caught is caught: build with it where the
-  scripts are written and tested, without it (if at all) where they are only run.
-- `effect.`, `stack-effect` and `.checked` are unknown words. A test file's checker tests go after `checker-tests`
-  (the tester's: the file ends there in such a system); `effects-checked? ( -- flag )` tells a script which it is in.
-- A little smaller, and scripts load faster (no code is followed at `;`).
 
 ### The checker and tokens kept in slots: what a host does, and may meet
 

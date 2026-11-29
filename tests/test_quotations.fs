@@ -208,7 +208,6 @@ testing ... see shows it as it was written
 : shown ( l -- n )  {: | t :}  [: t + to t ;] each  t ;
 T{ s" see shown" [: evaluate ;] with-output dup string s" [: local0 + to local0 ;] each" s-find 0>= swap dispose -> true }T
 
-\ (from here: the stack checker's - a system built without it ends the file here)
 testing a program's own word named branch: quotations still go round their code by the system's
 : branch ( n -- n' )  1+ ;
 : zero-or-other ( n -- flag )  [: 0= if  true  else  false  then ;] execute ;
@@ -226,8 +225,6 @@ T{ s" [: {: a b :} a no-such-word-here ;]" tried  3 4 [: + ;] execute -> true 7 
 T{ s" : half-made ( -- ) [: {: q :} q no-such-word-here ;] ;" tried  1 2 [: {: x y :} x y - ;] execute -> true -1 }T
 : locals-after ( -- n )  [: {: | q :} q 5 + ;] execute ;
 T{ locals-after -> 5 }T
-
-checker-tests
 
 testing ... and their code is the quotation's, called where it stands
 T{ ' d1 stack-effect -> 2 2 0 0 1 }T

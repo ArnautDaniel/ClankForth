@@ -40,7 +40,7 @@ OpenMizzurna are two.
   numbers again for the same x (a replay, a test).
 - **Words** are indirect threaded: each has a code field (a C function) and a body. `see word`
   decompiles a colon definition.
-- **Machine code** (the native backend, `src/native.c`; x86-64: Linux, the BSDs, Windows with MinGW): a colon definition, once
+- **Machine code** (the native backend, `src/native.c`; x86-64: Linux, Windows with MinGW): a colon definition, once
   finished, is translated to machine code too - subroutine threading: each word a call, the branches and loops
   jumps. Its threaded code stays what it means: `see`, the stack checker and the call chain read that, and errors,
   the return stack, `catch` are as they were. One with `does>` or `jump` stays threaded; the two call each other.
@@ -192,10 +192,6 @@ made; the warning names the file and line.
   address. A word with locals is spared: its frame is dropped as it leaves, and what was put over it. A quotation
   is checked at its `;]`. (`r>` with nothing of the word's own there - its caller's return address - is not
   warned of.)
-- **A system built without the checker** (`CLANKFORTH_CHECKER=OFF`: `src/effects_none.c` in `src/effects.c`'s
-  place) checks none of this: a stack comment is a comment, `holds: ( ... )` is read and let go, and `effect.`,
-  `stack-effect` and `.checked` aren't there. `effects-checked? ( -- flag )` says which a script is in. The other
-  warnings (a word hiding another, one defined again) are the compiler's, and stay.
 - `warnings ( -- n )` counts the warnings given (a test can say a file loads without any).
 - `.checked` says how much of what is loaded was followed through - by vocabulary where much isn't known (a host's C
   words with no effect given, mostly) - and how much runs a token or varies.
@@ -584,7 +580,7 @@ a worker thread while the handler waits (docs/actors.md, Work that blocks).
   error saying why (`catch` it): `s" a.txt" ' read-file catch`.
 - files held open, made to last: `file-open-append ( path n -- file )` (made if it isn't there; 64 open at once),
   `file-write ( a n file -- )` at its end, `file-sync ( file -- )` - on the disk itself before it returns (fsync:
-  fdatasync on Linux, F_FULLFSYNC on macOS, `_commit` on Windows) - and `file-close ( file -- )`; `dir-sync ( path
+  fdatasync on Linux, `_commit` on Windows) - and `file-close ( file -- )`; `dir-sync ( path
   n -- )` a folder's names made to last (a file made or renamed in it: POSIX; nothing on Windows). A log's words
   (docs/jsondb.md).
   `file-lock ( file -- flag )`: the open file taken as this process's alone if no other open of it has it (false:
@@ -647,8 +643,7 @@ Each of these has cost someone time:
 results; `testing name` labels what follows; `test-summary` prints the totals and sets the exit status (the tool's
 `exit-status`). `full-suite` divides a file into a quick run and a full one: with `quick-tests` set (the host
 sets it, `-1 quick-tests !`) the file ends there, its summary given - the tests after it (long ones: a host's
-frames simulated, waits) only in a full run. `checker-tests` divides one likewise: what follows it tests the stack
-checker, and a system built without it ends the file there. `skip-file ( -- )` skips the rest of the source being read (the
+frames simulated, waits) only in a full run. `skip-file ( -- )` skips the rest of the source being read (the
 file, or the string `evaluate`d); `source-dir ( -- s len )` is the folder of the file being read (a new string; "."
 for none), for a script's own files beside it. `tests/test_*.fs` are the language's, run by `ctest` with the `clankforth` tool; a host runs its
 own with its own tool (`forth_tool_main` with its words bound). `tests/host_call.c` tests the host's side, from C.
@@ -670,7 +665,7 @@ error's longjmp across the tasks' stacks), and runs threaded for the same reason
 
 ```sh
 cmake -S . -B build-tsan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_C_FLAGS="-fsanitize=thread -g" && ninja -C build-tsan
-cd build-tsan && CLANKFORTH_THREADED=1 ./clankforth ../tests/tsan_stress.fs   # "tsan stress: done", no WARNING
+cd build-tsan && CLANKFORTH_THREADED=1 TSAN_OPTIONS=suppressions=../tests/tsan.supp ./clankforth ../tests/tsan_stress.fs   # "tsan stress: done", no WARNING
 ```
 
 A second (`tests/fuzz_http.c`) is for what a server reads from the internet: an HTTP request's head and body
@@ -691,6 +686,5 @@ threaded code (`CLANKFORTH_THREADED`) - and what each leaves compared (after an 
 the fast paths runs it; CI does, ten seeds:
 
 ```sh
-cmake -S . -B build-min -G Ninja -DCLANKFORTH_CHECKER=OFF && ninja -C build-min
-cd build-min && python3 ../tools/native-diff.py ./clankforth 1 50     # first seed, seeds (each 400 definitions)
+cd build && python3 ../tools/native-diff.py ./clankforth 1 50     # first seed, seeds (each 400 definitions)
 ```

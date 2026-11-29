@@ -84,8 +84,9 @@ crc' )` carried on over another piece (start at 0): that bytes came back as they
 
 ## crypto, crypto.passwords, crypto.tokens
 
-What a web server's secrets need. `crypto` is built in (`src/crypto.c`: a password's hash is a million SHA-256
-blocks - in C); the other two are Forth on it.
+What a web server's secrets need. `crypto` is built in (`src/crypto.c`, its work OpenSSL's: the machine's SHA
+instructions where there are - a 600,000-iteration password hash an eighth of a second - and a constant-time power
+for an RSA signature); the other two are Forth on it.
 
 - `sha256 ( a n -- s len )` the 32-byte digest (FIPS 180-4); `hmac-sha256 ( key n msg n -- s len )` (RFC 2104);
   `pbkdf2-sha256 ( password n salt n iterations length -- s len )` (RFC 8018) - each a new string of bytes (`>hex`,
@@ -123,9 +124,7 @@ the key's: a value given out (a cookie) that can't be changed unseen. Signed, no
 
 ## compression
 
-`USING: compression ;` - built in (C, `src/compress.c`), as `crypto` is. The work is zlib's where the build found
-zlib (`CLANKFORTH_ZLIB`, on by default: the build says which); without, the system's own code - the same words, the
-same streams. `compressed-by ( -- s len )` says whose: `zlib 1.3.1`, or `clankforth`.
+`USING: compression ;` - built in (C, `src/compress.c`), as `crypto` is. The work is zlib's.
 
 - `gzip ( a n -- s len )`: gzip's form (a `.gz` file's, `Content-Encoding: gzip`'s); `gunzip ( a n max -- s len true
   | false )` back - false for what isn't gzip, a CRC or a length that doesn't match, or more than max bytes. A file
@@ -135,9 +134,8 @@ same streams. `compressed-by ( -- s len )` says whose: `zlib 1.3.1`, or `clankfo
   end at a block's end, unfinished: a WebSocket message's). `deflate-sync ( a n -- s len )`: ended as a sync flush,
   its last `00 00 FF FF` left off - permessage-deflate's form.
 - A call is whole: bytes in, a new string out, nothing kept after it and nothing shared with another call - any
-  actor's, on any node, at the same time (zlib is given a stream of its own each call; the system's own code has
-  none to share).
-- **In a handler the node's other actors don't wait for it.** Up to 8 KB (4 KB by the system's own code) is done
+  actor's, on any node, at the same time (zlib is given a stream of its own each call).
+- **In a handler the node's other actors don't wait for it.** Up to 8 KB is done
   where the word stands - under a slice's tenth of a millisecond - and counted against the handler's slice, so a
   handler compressing page after page gives way as any long handler does. More is done on a worker thread while
   the handler waits (docs/actors.md, Work that blocks): its node goes on. Inflating, what will be made isn't known
@@ -148,11 +146,8 @@ same streams. `compressed-by ( -- s len )` says whose: `zlib 1.3.1`, or `clankfo
   megabyte 40 times: 611 ms before (15 at a call), 0.7 ms now.
 - What a call works in is as big as its input calls for - zlib's window sized to it (with zlib's usual 32 KB one a
   300-byte message took 37 us; with one of 512 bytes, 7), and zlib works at level 3, not its default 6: a page is
-  deflated each time it is asked for. Measured, gzip of a 2.5 KB page: 53 us by the system's own code, 18 by zlib;
-  a 62 KB JSON text 600 and 87; what zlib makes 2 to 10% longer than the system's own.
-- The system's own: LZ77 over a 32 KB window, each block in codes of its own or the fixed ones, whichever is
-  shorter. Either way inflating checks every length and distance, and `max` bounds what a stream may make (a small
-  stream that would inflate to gigabytes is refused, not followed).
+  deflated each time it is asked for. Measured, gzip of a 2.5 KB page: 18 us; a 62 KB JSON text 87.
+- `max` bounds what a stream may make (a small stream that would inflate to gigabytes is refused, not followed).
 
 ## calendar
 

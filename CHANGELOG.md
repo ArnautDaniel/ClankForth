@@ -9,6 +9,22 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **One build.** OpenSSL, zlib and - the `clankforth` program's, on Linux - mimalloc are required; the options that
+  left a part out are gone (`CLANKFORTH_TLS`, `CLANKFORTH_ZLIB`, `CLANKFORTH_CHECKER`, `CLANKFORTH_EPOLL`,
+  `CLANKFORTH_IOCP`), with the code they kept: the system's own SHA, HMAC, PBKDF2, RSA power and DEFLATE, the
+  `poll()` wait, `src/effects_none.c`. It builds on Linux (x86-64, ARM64: epoll) and Windows (MinGW: a completion
+  port); macOS and the BSDs no more. Words gone: `compressed-by`, `effects-checked?`, `tester`'s `checker-tests`.
+  CI: the minimal and small-board jobs gone; Windows built with MSYS2's UCRT64 (OpenSSL and zlib).
+  - `crypto`'s SHA-256, SHA-1, HMAC and PBKDF2 are OpenSSL's - the machine's SHA instructions: a 600,000-iteration
+    password hash 294 ms -> 124 on a worker - and `rsa-sha256-sign`'s power is OpenSSL's constant-time one (the
+    system's own took longer for a private key's 1 bit than for a 0). The same answers, the same words.
+  - mimalloc is the `clankforth` program's malloc (not the library's - a host keeps its own; not with the
+    sanitizers or the fuzzers; not on Windows, where linking it doesn't replace MinGW's): the work queue's pages
+    139.0 -> 130.6 million instructions (-6%), a new connection a request about +7% requests a second (wrk), peak
+    memory -8%. Freed pages go back to the system as they are freed (its purge delay 0: `forth_memory_steady`);
+    the idle trim is `mi_collect`. The Dockerfile installs it.
+  - `file-sync` is fdatasync (`_commit` on Windows). docs/hosts.md, README.
+
 - **A performance and bug sweep.** Measured with callgrind on the work-queue example's pages (a list page, a task's
   page, the stylesheet, signed in; 100 rounds): 166.6 million instructions -> 138.6 million (-17%); the bench's two
   requests (`bench/http`) 213,045 -> 177,987 a pair (-16%).
