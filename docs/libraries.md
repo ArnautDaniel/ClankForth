@@ -128,7 +128,9 @@ bytes as base32: keep it in the user's record); `totp-uri ( secret n account n i
 `otpauth://totp/...` URI to show as a QR code; `totp-verify ( code n secret n last -- step true | false )` a code
 typed (spaces passed over) against this step, the one before or the one after - the step it matched, kept in the
 user's record and given as `last` next time, so a code seen once can't be used again (false for a step not after
-`last`). `totp-code ( secret n -- s len )` the code now; `totp-at ( secret n seconds -- code )` at a time (tests);
+`last`). A secret shorter than 10 bytes (an empty one: not enrolled) matches nothing. The program's part: so many
+tries a user (`http.limits`' `<rate-limit>` by account - each guess is 3 in a million), and `last` read and written
+in one step (two sign-ins with one code at once: the second must see the first's). `totp-code ( secret n -- s len )` the code now; `totp-at ( secret n seconds -- code )` at a time (tests);
 `>base32 ( a n -- s len )`, `base32> ( a n -- s len true | false )`.
 
 ## compression
