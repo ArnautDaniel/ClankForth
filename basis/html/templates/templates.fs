@@ -78,7 +78,8 @@ variable tpl-name   variable tpl-file   variable tpl-text   \ (what is being com
 variable html-state   variable raw-script   \ (in-raw: true inside <script>, false inside <style>)
 <bytes> constant tag-name   16 constant tag-max     \ (the tag's name, its first 16 bytes, lower case)
 <bytes> constant attr       32 constant attr-max    \ (the attribute's, its first 32)
-variable value-start   variable prev1   variable prev2   \ (no byte of the value yet but spaces; the bytes before)
+variable value-start   variable prev1   variable prev2   variable prev3   \ (no byte of the value yet but what a
+variable in-entity                                       \ browser drops before a URL; the bytes before; in an &...;)
 : space? ( c -- flag )  {: c :}  c 32 =  c 9 = or  c 10 = or  c 13 = or  c 12 = or ;
 : letter? ( c -- flag )  32 or [char] a [char] z 1+ within ;
 : lower ( c -- c' )  dup [char] A [char] Z 1+ within if  32 or  then ;
@@ -92,6 +93,25 @@ variable value-start   variable prev1   variable prev2   \ (no byte of the value
 : ahead? ( a n i s sn -- flag )   \ s at i of the text (case ignored)
     {: a n i sa sn :}  i sn + n > if  false exit  then
     a n i sn s-slice s-lower {: l ln :}  l ln sa sn s=  l dispose ;
+\ a byte of a quoted value: is the value still at its start - where a hole is a URL's beginning, and checked? A
+\ browser drops the spaces and control characters before a URL, and reads &#9; as one of them: a character
+\ reference there is passed over (one that is no blank only has the hole checked that needn't have been)
+: entity-char? ( c -- flag )  {: c :}  c letter?  c [char] 0 [char] 9 1+ within or  c [char] # = or ;
+: value-byte ( c -- )
+    {: c :}  value-start @ 0= if  exit  then
+    in-entity @ if
+        c entity-char? if  exit  then
+        false in-entity !  c [char] ; = if  exit  then
+    then
+    c [char] & = if  true in-entity !  exit  then
+    c 32 > if  false value-start !  then ;
+\ raw text's end tag at i (the < before it read): its name whole - </scriptx> is no </script>, and what follows it
+\ is script still
+: raw-ends? ( a n i -- flag )
+    {: a n i :}  raw-script @ if  s" /script"  else  s" /style"  then {: ta tn :}
+    a n i ta tn ahead? 0= if  false exit  then
+    i tn + n >= if  true exit  then
+    s\" >/ \t\n\r\x0c"  a n i tn + 1 s-slice  s-find 0>= ;
 : step ( a n c i -- )   \ the text's byte c, at i, read
     {: a n c i :}
     html-state @ case
@@ -111,21 +131,24 @@ variable value-start   variable prev1   variable prev2   \ (no byte of the value
             c [char] = = if  before-value html-state !  else  c [char] > = if  tag-ends  else
             c space? 0= if  c start-attr  then then then  endof
         before-value of
-            true value-start !
+            true value-start !  false in-entity !
             c [char] " = if  in-double html-state !  else  c [char] ' = if  in-single html-state !  else
             c [char] > = if  tag-ends  else  c space? 0= if  unquoted html-state !  then then then then  endof
-        in-double of  c [char] " = if  in-tag html-state !  else  c space? 0= if  false value-start !  then  then  endof
-        in-single of  c [char] ' = if  in-tag html-state !  else  c space? 0= if  false value-start !  then  then  endof
+        in-double of  c [char] " = if  in-tag html-state !  else  c value-byte  then  endof
+        in-single of  c [char] ' = if  in-tag html-state !  else  c value-byte  then  endof
         unquoted of  c space? if  in-tag html-state !  else  c [char] > = if  tag-ends  then  then  endof
         end-tag of  c [char] > = if  in-text html-state !  then  endof
         in-decl of
             c [char] - =  prev1 @ [char] - = and  prev2 @ [char] ! = and if  in-comment html-state !  else
             c [char] > = if  in-text html-state !  then  then  endof
-        in-comment of  c [char] > =  prev1 @ [char] - = and  prev2 @ [char] - = and if  in-text html-state !  then  endof
-        in-raw of  c [char] < = if
-            a n i 1+  raw-script @ if  s" /script"  else  s" /style"  then  ahead? if  end-tag html-state !  then  then  endof
+        in-comment of   \ (ended by --> and, as a browser has it, by --!> too)
+            c [char] > = if
+                prev1 @ [char] - =  prev2 @ [char] - = and
+                prev1 @ [char] ! =  prev2 @ [char] - = and  prev3 @ [char] - = and  or if  in-text html-state !  then
+            then  endof
+        in-raw of  c [char] < = if  a n i 1+ raw-ends? if  end-tag html-state !  then  then  endof
     endcase
-    prev1 @ prev2 !  c prev1 ! ;
+    prev2 @ prev3 !  prev1 @ prev2 !  c prev1 ! ;
 : scan ( a n -- )  {: a n :}  a n >seq [: {: c i :}  a n c i step ;] each-index ;
 : attr-is? ( a n -- flag )  attr b-data 2swap s= ;
 : url-attr? ( -- flag )   \ an attribute whose value is a URL a browser follows or loads
@@ -237,7 +260,7 @@ create blocks 64 cells allot   create block-at 64 cells allot   variable nblocks
 : ordinary? ( c -- flag )  {: c :}  c [char] { =  c [char] } = or  c [char] < = or  0= ;   ' ordinary? byte-class ordinary
 : body ( a n -- )
     {: a n | in i from :}  a n >seq to in
-    0 nblocks !  0 nesting !  in-text html-state !  0 prev1 !  0 prev2 !
+    0 nblocks !  0 nesting !  in-text html-state !  0 prev1 !  0 prev2 !  0 prev3 !  false in-entity !
     begin  in ordinary i span to i   i n <  while   \ (at the next { } or <: the text up to it is as it is)
         i in nth {: c :}
         c [char] { =  if

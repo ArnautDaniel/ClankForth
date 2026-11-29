@@ -95,7 +95,8 @@ typedef struct Actor {
     int dying;              /* its `killed` handler (its last words) is running */
     int placing;            /* (spawn-anywhere's) asked another node to make an actor: the answer to come */
     long long handler_us;   /* its handler's time on the node so far, its turns together (.handler-times) */
-    struct { Behaviour *beh; int type; char name[FORTH_ACTOR_NAME_MAX + 1]; } place;   /* ... made here if it can't */
+    struct { Behaviour *beh; int type, node; char name[FORTH_ACTOR_NAME_MAX + 1]; } place;   /* ... made here if it
+                                                                                             * can't (node: asked) */
     int doomed;             /* killed while a handler of its ran: gone when the handler returns */
     int running;            /* a handler of its is running */
     Task *task;             /* its handler's stacks, while one runs or waits (task_take); NULL: idle */
@@ -409,6 +410,7 @@ static void actor_tidy(Forth *f, const Actor *a, int breathing);
 /* ---- the queue ---- */
 
 static void enqueue(Forth *f, Cell from, int to, int kind, const Cell *args, int n) {
+    Cell posted[FORTH_MSG_ARGS];
     Message *m;
 
     if (K->queue_n == K->queue_cap) {
@@ -421,14 +423,19 @@ static void enqueue(Forth *f, Cell from, int to, int kind, const Cell *args, int
         K->queue = q;
         K->queue_cap = cap;
     }
+    if (n > 0) {   /* (none: args may be NULL) */
+        memcpy(posted, args, (size_t)n * sizeof(Cell));
+        forth_objects_post(f, posted, n);   /* (an object made in a scratch region: the message's now. One that
+                                             * can't be copied is an error here, before the message is in the
+                                             * queue: a send that failed is not delivered) */
+    }
     m = &K->queue[K->queue_n++];
     m->kind = kind;
     m->from = from;
     m->to = to;
     m->n = n;
-    if (n > 0) {   /* (none: args may be NULL) */
-        memcpy(m->a, args, (size_t)n * sizeof(Cell));
-        forth_objects_post(f, m->a, n);   /* (an object made in a scratch region: the message's now) */
+    if (n > 0) {
+        memcpy(m->a, posted, (size_t)n * sizeof(Cell));
     }
 }
 
@@ -790,8 +797,10 @@ static void handler_turn(Forth *f, int id) {
                          a->task->sp, a->task->fp);
         }
     }
-    if (a->doomed && a->running == 0) {   /* (killed meanwhile: a handler waiting is let go) */
-        destroy(f, id);
+    if (a->doomed && a->running == 0 && !(r == FORTH_TURN_WAITING && forth_task_gave_way(a->task))) {
+        destroy(f, id);   /* (killed meanwhile - by itself, `self kill`: a handler waiting is let go. One whose slice
+                           * only ended goes on: its code can't see that, and what followed the kill was cut short
+                           * wherever the slice happened to end) */
     } else if (!a->busy && a->running == 0) {   /* (its handler over: its task the next handler's, whoever's) */
         task_give(f, a);
     }
@@ -1084,6 +1093,12 @@ int forth_actor_handler_task(Forth *f) {
     const Actor *a = K != NULL ? actor_at(f, K->self) : NULL;
 
     return a != NULL && f->t == a->task;
+}
+/* ... the region what it makes is in when no scratch region of its is open: its actor's (0: no handler's task) */
+int forth_actor_handler_region(Forth *f) {
+    const Actor *a = K != NULL ? actor_at(f, K->self) : NULL;
+
+    return a != NULL && f->t == a->task ? a->region : 0;
 }
 /* Who drives decides when a handler that yielded goes on. A round (forth_round, `deliver`: nothing counts frames):
  * every one that can - one that yielded is ready at once. A host's frame (forth_actors_frame): the same, and the
@@ -1459,6 +1474,13 @@ PRIM(p_message) {
     if (nargs > FORTH_MSG_ARGS) {
         forth_error(f, "message %.*s: at most %d arguments", (int)len, name, FORTH_MSG_ARGS);
     }
+    k = kind_find(f, name, len);
+    if (k >= 0 && K->kinds[k].nargs != nargs) {   /* (one name is one message, whichever vocabulary declares it: the
+                                                   * sends compiled already take the new number of arguments) */
+        forth_warn(f, "message %.*s ( %d arguments ) was declared with %d: one name is one message, in every "
+                   "vocabulary - the sends and handlers there are now take the new number",
+                   (int)len, name, nargs, K->kinds[k].nargs);
+    }
     k = kind_new(f, name, len, nargs);
     if (k < 0) {
         forth_error(f, "message: too many message kinds");
@@ -1570,7 +1592,7 @@ static int await_kept(Forth *f, Actor *a, int kind, int flagged) {
         t->ds[t->sp++] = -1;
     }
     forth_objects_take(f, t, m.a, m.n);   /* (into the region it runs in) */
-    a->from = m.from;
+    a->from = K->sender = m.from;         /* (`sender` is who sent what it awaited, as when it waited for it) */
     return 1;
 }
 
@@ -1606,7 +1628,7 @@ PRIM(p_await_within_ms_rt) {   /* (await-within-ms) ( ms kind -- ) the clock's, 
     int kind = kind_arg(f, POP(), "await-within-ms");
     Cell ms = POP();
 
-    await_now(f, kind, -1, wall_ms() + (ms > 0 ? ms : 0) + 1);   /* (+1: never 0, which is none) */
+    await_now(f, kind, -1, forth_ms_after(wall_ms() + 1, ms));   /* (+1: never 0, which is none) */
 }
 PRIM(p_await) { parsing(f, "await", "actors:(await)"); }
 PRIM(p_await_within) { parsing(f, "await-within", "actors:(await-within)"); }
@@ -1707,7 +1729,7 @@ PRIM(p_on) {
     }
     k = parse_kind(f, "on");
     PUSH(k);
-    forth_execute(f, forth_find(f, ":noname", 7));
+    forth_execute(f, forth_in_vocab(f->core, ":noname", 7));
     /* its name, for the call chain (its length kept 0: no word is found by it) */
     snprintf(name, sizeof(name), "%s:on %s", K->defining->name, K->kinds[k].name);
     memcpy(f->latest->name, name, WORD_NAME_MAX);   /* (a long one cut short) */
@@ -2115,6 +2137,7 @@ static void place(Forth *f, const Word *w, Behaviour *b, int type, const char *n
     a->placing = anywhere ? 2 : 1;
     a->place.beh = b;
     a->place.type = type;
+    a->place.node = node;
     snprintf(a->place.name, sizeof(a->place.name), "%.*s", (int)(name_len < sizeof(a->place.name) ? name_len
                                                                  : sizeof(a->place.name) - 1), name);
     if (!forth_node_control(f, FORTH_NODE_SPAWN, forth_node_address(f, K->self), (Cell)((UCell)node << FORTH_NODE_SHIFT),
@@ -2282,6 +2305,9 @@ static void kill_actor(Forth *f, int id) {
         return;
     }
     a->dying = 1;
+    if (a->running == 0 && a->task != NULL) {   /* (a handler of its waited - for a job, the clock: it won't go on) */
+        forth_task_wait_over(a->task);
+    }
     if ((h = handler_of(a, FORTH_KIND_KILLED)) != NULL) {
         Message m = {.kind = FORTH_KIND_KILLED, .from = K->self, .to = id, .n = 0};
 
@@ -2579,7 +2605,8 @@ PRIM(p_kind_name) {
 /* actor-type ( id -- type ) the state type it was spawned with (-1 none; nobody's, or one gone: -2) - what its fields
  * are, before a word reads one of a type's */
 PRIM(p_actor_type) {
-    Actor *a = actor_at(f, POP());
+    Cell id = POP();
+    Actor *a = id >= 0 && id <= INT_MAX ? actor_at(f, (int)id) : NULL;   /* (one on another node: not this node's) */
 
     PUSH(a != NULL ? a->type : -2);
 }
@@ -2734,22 +2761,35 @@ PRIM(p_trace_on) { K->trace = 1; }
 PRIM(p_trace_off) { K->trace = 0; }
 PRIM(p_queued) { PUSH(K->queue_n); }
 PRIM(p_actor_frame) { PUSH(K->frame); }
+/* .actors ( -- ) every actor: what it is, what it has handled, what waits for it, what it keeps. The objects and
+ * the queue are each walked once for all of them, not once for each actor. */
 PRIM(p_dot_actors) {
-    int slot, k, n;
+    int *queued = calloc((size_t)K->nslots + 1, sizeof(int));
+    long *objects = NULL;
+    size_t *bytes = NULL;
+    int slot, k, regions = 0;
 
+    if (queued == NULL || !forth_regions_tally(f, &objects, &bytes, &regions)) {
+        free(queued);
+        forth_error(f, ".actors: out of memory");
+    }
+    for (k = 0; k < K->queue_n; k++) {
+        const Actor *to = actor_at(f, K->queue[k].to);
+
+        if (to != NULL) {
+            queued[slot_of(to->id)]++;
+        }
+    }
     for (slot = 0; slot < K->nslots; slot++) {
         Actor *a = K->actors[slot];
-        int id = a->id;
+        int in = a->region > 0 && a->region < regions;
 
         if (!a->used) {
             continue;
         }
-        for (n = 0, k = 0; k < K->queue_n; k++) {
-            n += K->queue[k].to == id;
-        }
-        forth_printf(f, "%3d %-20s %-16s %-16s %ld handled, %d queued, %ld objects (%lu KB)", id, a->name,
-                     a->beh ? a->beh->name : "-", a->type >= 0 ? K->types[a->type].name : "-", a->handled, n,
-                     forth_region_objects(f, a->region), (unsigned long)((forth_region_bytes(f, a->region) + 1023) / 1024));
+        forth_printf(f, "%3d %-20s %-16s %-16s %ld handled, %d queued, %ld objects (%lu KB)", a->id, a->name,
+                     a->beh ? a->beh->name : "-", a->type >= 0 ? K->types[a->type].name : "-", a->handled, queued[slot],
+                     in ? objects[a->region] : 0, (unsigned long)(((in ? bytes[a->region] : 0) + 1023) / 1024));
         if (a->busy) {
             forth_printf(f, ", busy in `on %s`%s%s, %d kept", K->kinds[a->kind].name, a->awaiting >= 0 ? " awaiting " : "",
                          a->awaiting >= 0 ? K->kinds[a->awaiting].name : "", a->mail_n);
@@ -2757,6 +2797,9 @@ PRIM(p_dot_actors) {
         forth_printf(f, "\n");
     }
     forth_printf(f, "%ld dead letters\n", K->dead_letters);
+    free(queued);
+    free(objects);
+    free(bytes);
 }
 PRIM(p_dot_state) {   /* ( id -- ) every field of its state, by name */
     Actor *a = live(f, POP(), ".state");
@@ -3094,6 +3137,18 @@ void forth_actors_control(Forth *f, int what, Cell from, int to, Cell reason, co
                 if (remote(there) && (there >> FORTH_NODE_SHIFT) == reason) {
                     forth_actors_control(f, FORTH_NODE_EXIT, there, id, FORTH_NO_ACTOR, NULL, 0);   /* (kills it) */
                     break;
+                }
+            }
+            if ((x = actor_at(f, id)) != NULL && x->placing != 0 && x->place.node == reason
+                && x->awaiting == FORTH_KIND_PLACED) {   /* (it asked that node for an actor, and awaits its answer:
+                                                          * nobody - unless the answer came before the node went) */
+                Cell nobody = NOBODY;
+                int k;
+
+                for (k = 0; k < K->queue_n && (K->queue[k].kind != FORTH_KIND_PLACED || K->queue[k].to != id); k++) {
+                }
+                if (k == K->queue_n) {
+                    enqueue(f, (Cell)((UCell)reason << FORTH_NODE_SHIFT), id, FORTH_KIND_PLACED, &nobody, 1);
                 }
             }
         }

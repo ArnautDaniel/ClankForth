@@ -10,6 +10,13 @@ behaviour echo
   on carry-map ( m b -- )  {: m b :}
       s" n" m s-at drop  7 m at drop +  b b-length +  sender send carried ;
   on count-objects ( -- )  objects sender send carried ;
+  on tell-object ( x -- )  object? sender send carried ;
+  on bounce ( p -- )  sender send bounced ;
   on halt ( -- )  bye ;
 end-behaviour
+\ (objects of this node's own, in its table's first slots: a cell that names one of the test's there names one here,
+\ by its slot - and must not by what else a reference has)
+list rescue-all constant kept-here
+: keep-some ( -- )  300 0 do  s" one of the echo node's own" >string drop rescue-all kept-here push  loop ;
+keep-some
 echo -1 s" echo" spawn  s" echo" rot register-name

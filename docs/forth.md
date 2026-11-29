@@ -410,12 +410,18 @@ The word is laid round the quotation's code - no call, no frame of its own for e
 the word's frame (those named after `|` set to 0 each time, as they were), and the word's locals it names are that
 frame's own, read as the word reads them. So a walk whose quotation names a local costs about what a `do` loop
 does - it was about four times that: a call, a frame, and the word's frame looked for at each local - and the
-clear form is the one to write. Exactly as called, to the eye and to the checker (`see` shows it as written). What is called as
-before: a quotation with an `exit` in its middle, or a `jump`; one that makes a closure of its own (a quotation in
-it, not itself run in place, that names its locals or its word's); one with locals in a word with none, inside that
-word's `if` or loop (the frame is made by the first `{:`, as ever: name one at the word's start); and any quotation
-given to another word (`catch`, a map's `map-each`, a word of yours) - there a local of its word's is one frame
-out, read in machine code too.
+clear form is the one to write. It runs as it did called, and `see` shows it as written; the checker reads its code
+as the word's own - so `count each-index map-index find-index`, words it could not see through, are checked now
+as `each` is (a quotation of the wrong shape for one, silent before, is a warning: an error in strict mode). Two
+quotations of a word are given the same cells (they are never both running), so a word's frame is as large as its
+largest needs. What is called as before: a quotation with an `exit` in its middle, or a `jump`; one that makes a
+closure of its own (a quotation in it, not itself run in place, that names its locals or its word's); one that
+needs cells - its locals; `count` and the walks that give an item's place take one - in a word with no frame,
+inside that word's `if` or loop, or after the word has put something on the return stack (`>r`: the frame would be
+over it - the frame is made by the first `{:`, as ever: name a local at the word's start); and any quotation given
+to another word (`catch`, a map's `map-each`, a word of yours) - there a local of its word's is one frame out,
+read in machine code too. A frame so made is left at a `jump` and at `does>`, as a `{:`'s is at `does>` (the part
+after `does>` is code of its own: the defining part's locals are not its).
 
 Sequences (Factor's protocol): a **list** (cells: `{ 1 2 3 }`, or `list` an empty one), a **string** (bytes - its
 UTF-8 - its length its own: `" text"`, or what `>string` makes) and **bytes** (that grow: `<bytes>`) take the same
@@ -462,7 +468,8 @@ words, and what one makes is **of the kind it was given** - `map` over a string 
   table from -- i )` where the run of bytes of a class, begun at `from`, ends. A class is a table of 256 bytes, not
   0 at each of its bytes, made of its test as the file loads: `: digit? ( c -- flag ) ... ;  ' digit? byte-class
   digits`, or of a quotation, `[: digit? 0= ;] byte-class others` (`s-marked`, below, takes one too); `digits>number ( seq from to base -- u true | false )` nothing but digits of the base, 2 to
-  16 (false for none, a sign, a space, a number past a cell); `be> le> ( seq from to -- u )` up to eight bytes as one
+  16 (false for none, a sign, a space, a number past a cell - or one that would be taken for a reference: `reference?
+  ( x -- flag )` says whether a cell has a reference's mark, which a number read from bytes may); `be> le> ( seq from to -- u )` up to eight bytes as one
   number, the first the most or the least; `subseq-index-from` and `seq-at?` (above); `b-append-seq ( seq from to b -- )` those
   bytes onto a buffer, `%part ( seq from to -- )` onto what is being built; `seq-xor ( seq key -- seq' )` each byte xor the key's, the key gone round (a WebSocket
   frame unmasked).
@@ -509,7 +516,8 @@ it, a name said again both values joined by `, `. False if there are more than `
 name holds what a header's may not (a space before the colon above all). It is http's reading of every request, in C.
 
 `at ( key m -- value true | false )`, `at! ( value key m -- )`, `key? ( key m -- flag )`, `delete-at ( key m -- )`
-(none there: nothing), the same with `s-` for `addr len` keys, `map-size`, `map-clear`, `keys ( m -- l )`, `values
+(none there: nothing), the same with `s-` for `addr len` keys, `map-size`, `map-clear`, `s-place ( a n m -- i | -1 )` (where the key is among the map's, in the order `keys` gives:
+a number to compare with another key's), `keys ( m -- l )`, `values
 ( m -- l )` (new lists), `map-each ( m xt -- )` with xt ( key value -- ) - which may change values as it walks, not
 add or take away entries (an error). `clone` copies one. An entry's place: `s-key-after ( a n m -- s true | false )`,
 the key that comes after that one (a new string; false after the last), and `s-move-before ( a n a2 n2 m -- )`, the

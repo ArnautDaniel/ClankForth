@@ -296,4 +296,18 @@ testing byte-class: a class of bytes by its test - a table for span and s-marked
 T{ s" rhythm" vowels s-marked  s" strength" vowels s-marked -> 6 3 }T
 T{ objects  vowels 256 + drop  objects = -> true }T   \ (what its test made as the table was filled: freed)
 
+testing >seq of a byte buffer by its reference: a copy (the buffer grows, and moves), not a view of where it was
+: grown-under ( -- n c )
+    [: <bytes> {: b :}  65 b push 66 b push 67 b push
+       b 3 >seq {: v :}  2000 0 do  68 b push  loop
+       v length  0 v nth ;] with-scratch ;
+T{ grown-under -> 3 65 }T
+
+testing digits>number and be> / le>: a number that would be taken for a reference isn't given as one
+: digits-of ( a n -- u true | false )  {: a n | r ok :}  [: a n >seq 0 n 10 digits>number dup to ok if  to r  then ;] with-scratch  ok if  r true  else  false  then ;
+T{ s" 4611686018427387904" digits-of -> false }T      \ (2^62: the mark's own bits)
+T{ s" 4611686018427387903" digits-of -> 4611686018427387903 true }T
+T{ 4611686018427387904 reference?  4611686018427387903 reference?  -1 reference?  0 reference? -> true false false false }T
+T{ s" x" >string drop dup reference?  swap dispose -> true }T
+
 test-summary

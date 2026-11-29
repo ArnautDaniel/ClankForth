@@ -181,13 +181,19 @@ PRIVATE>
     typed>> ?dup 0= if  true exit  then  string s-lower {: t tn :}
     t tn s" text/" s-starts?  t tn s" json" s-find 0>= or  t tn s" javascript" s-find 0>= or  t tn s" xml" s-find 0>= or
     t dispose ;
-: zero-q? ( seq -- flag )   \ an encoding's parameters say q=0 (0, 0.0, 0.000): not wanted
-    " q=" split1 nip {: q :}  q 0= if  false exit  then
-    q [: {: c :}  c [char] 0 =  c [char] . = or  c 32 = or ;] all? ;
+\ one parameter of an encoding (" q=0.0") says it isn't wanted: named q, its value nothing but 0s and a point
+: zero-q? ( seq -- flag )
+    " =" split1 {: name value :}  value 0= if  false exit  then
+    name trim-slice " q" seq= 0= if  false exit  then
+    value trim-slice {: v :}  v empty? 0=  v [: {: c :}  c [char] 0 =  c [char] . = or ;] all?  and ;
+\ one of Accept-Encoding's ("gzip", " gzip ; q=0.5"): gzip by its whole name (not xgzip, nor gzipped), and none of
+\ its parameters a q of 0 (x=q=1 after it is a parameter x, and says nothing of q)
+: gzip-wanted? ( seq -- flag )
+    " ;" split {: parts :}  parts empty? if  false exit  then
+    parts first trim-slice " gzip" seq=  parts [: zero-q? ;] any? 0=  and ;
 : takes-gzip? ( req -- flag )   \ its Accept-Encoding names gzip (not with q=0: gzip;q=0.8 takes it)
     {: r | yes :}  s" accept-encoding" r req-header 0= if  false exit  then  {: ha hn :}
-    [: ha hn s-lower >seq " ," split [: " gzip" subseq-index 0>= ;] find   \ the encoding that is gzip, if one is
-       if  " gzip" split1 nip zero-q? 0=  else  false  then  to yes ;] with-scratch
+    [: ha hn s-lower >seq " ," split [: gzip-wanted? ;] any? to yes ;] with-scratch
     yes ;
 : encoded? ( req -- flag )   \ (one the handler said, in any case: as it is)
     out>> b-data s-lower {: o on :}  o on s" content-encoding:" s-find 0>=  o dispose ;
@@ -245,9 +251,15 @@ PRIVATE>
     n s\" Content-Length: {}\r\n\r\n" b b-format  b b-data r send-out  b dispose
     status r log ;
 \ the handler waits here while more than http-stream-ahead bytes of its answer are still to go (a client slower
-\ than what is read for it: what waits is bounded, not the file's size) - not for one that has gone
+\ than what is read for it: what waits is bounded, not the file's size) - not for one that has gone, nor for one
+\ that takes none of it in http-idle-ms: that one's connection is closed (it kept its handler waiting for ever)
 : respond-drained ( req -- )
-    {: r :}  begin  r conn>> net-pending http-stream-ahead >  r req-gone? 0= and  while  pump-ms sleep-ms  repeat ;
+    {: r | n was since :}
+    begin  r conn>> net-pending to n  n http-stream-ahead >  r req-gone? 0= and  while
+        was 0=  n was <  or if  n to was  ms-now to since
+        else  ms-now since - http-idle-ms >= if  r conn>> net-close  exit  then  then
+        pump-ms sleep-ms
+    repeat ;
 : respond-chunk ( a n req -- )   \ a piece of the body (none for a HEAD request)
     {: a n r :}
     r streaming>> 0= abort" respond-chunk: no respond-start"
@@ -486,7 +498,8 @@ PRIVATE>
     in e s"  " s-split to parts
     parts length 3 <> if  false exit  then
     r 0 parts nth >>method drop
-    2 parts nth  r over >>version drop  string s" HTTP/1." s-starts? 0= if  false exit  then
+    2 parts nth  r over >>version drop  string {: va vn :}   \ (1.1 or 1.0, whole: not HTTP/1.1junk)
+    va vn s" HTTP/1.1" s=  va vn s" HTTP/1.0" s=  or 0= if  false exit  then
     1 parts nth to t
     t length 0= if  false exit  then
     0 t nth [char] / <> if  false exit  then
@@ -519,7 +532,7 @@ PRIVATE>
     h http-headers-max > if  -431 exit  then
     in h r parse-head 0= if  -400 exit  then
     s" transfer-encoding" r req-header if   \ (chunked alone: another coding isn't read)
-        s-lower s-trim s" chunked" s= 0= if  -501 exit  then
+        s-lower s" chunked" s= 0= if  -501 exit  then   \ (the value as it is: no blank of any kind before it)
         in h blank-line-bytes + r k chunked-at exit
     then
     s" content-length" r req-header if
@@ -555,6 +568,9 @@ state: http-conn-state
     cell field hc-chunks    \ the body in chunks of the request coming, read so far (bytes), 0 none ...
     cell field hc-chunk-at  \ ... and how far into it that goes (chunked-at's keep: these two, in this order)
     cell field hc-pump      \ the timer to answer on once what waits to go has gone (0 none)
+    cell field hc-unsent    \ what waited to go when last fewer bytes did (0: not being watched), and when
+    cell field hc-unsent-ms
+    cell field hc-leaving   \ its last answer is written: closed once it has gone
 end-state
 
 variable running            \ requests whose handlers are running, on this node
@@ -610,18 +626,40 @@ s\" HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close
         hc-request @ dispose  0 hc-request !
     then ;
 
+\ What waits to go to a client is watched while it is more than http-pending-max: true once no fewer bytes wait
+\ than did http-idle-ms ago - the client isn't reading. (One that asked and never read kept its connection, its
+\ place among http-connections-max and its megabytes for as long as it kept its socket.)
+: unsent-stuck? ( -- flag )
+    hc-conn @ net-pending {: n :}
+    hc-unsent @ 0=  n hc-unsent @ <  or if  n hc-unsent !  ms-now hc-unsent-ms !  false exit  then
+    ms-now hc-unsent-ms @ -  http-idle-ms >= ;
+: pump-later ( -- )  hc-pump @ 0= if  pump-ms after hc-pump !  then ;
+: gone-now ( -- )  hc-conn @ net-close  self kill ;
+\ its last answer written, the connection to be closed: at once where little waits to go (the system sends it, and
+\ lets go of one whose other end takes none); where much does, looked at again till it has gone - this actor, and
+\ its place among the connections, kept meanwhile
+: leave-when-sent ( -- )
+    hc-conn @ net-gone? if  self kill  exit  then
+    hc-conn @ net-pending http-pending-max > if
+        unsent-stuck? 0= if  true hc-leaving !  pump-later  exit  then
+    then
+    gone-now ;
+
 \ every request there answered in turn - while what waits to go isn't more than http-pending-max (a client that
-\ asks and doesn't read: answered as it reads); then the connection closed, or the idle timer started
+\ asks and doesn't read: answered as it reads, and let go if it never does); then the connection closed, or the idle
+\ timer started
 : answer-all ( -- )
+    hc-leaving @ if  leave-when-sent  exit  then
     begin
         hc-conn @ net-gone? if  self kill  exit  then   \ (gone as its last request was answered: no more to ask)
         hc-conn @ net-pending http-pending-max > if   \ (looked at again soon: its answers going meanwhile)
-            hc-pump @ 0= if  pump-ms after hc-pump !  then  exit
+            unsent-stuck? if  gone-now  else  pump-later  then  exit
         then
+        0 hc-unsent !
         hc-conn @ next-request  dup code-kept =
     while  drop  repeat
     dup code-taken = if  drop exit  then
-    code-close = if  hc-conn @ net-close  self kill  exit  then
+    code-close = if  leave-when-sent  exit  then
     hc-timer @ 0= if  http-idle-ms after hc-timer !  then ;
 PRIVATE>
 

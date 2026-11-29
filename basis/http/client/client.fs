@@ -136,7 +136,7 @@ end-state
 : parse-status ( in h -- res true | false )   \ (the head: in's first h bytes)
     {: in h :}  in h line-end-in {: e :}  in e {: la ln :}
     ln 12 <  la ln s" HTTP/1." s-starts? 0= or if  false exit  then
-    la ln 9 3 s-slice string>number 0= if  drop false exit  then {: st :}
+    in 9 12 10 digits>number 0= if  false exit  then {: st :}   \ (three digits: not $c8, which is 200 to string>number)
     st 100 1000 within 0= if  false exit  then
     st <map> empty-string 0 <response> {: res :}
     in e h lines-after res headers>> parse-headers 0= if  false exit  then
@@ -157,7 +157,7 @@ end-state
     then
     res no-body? if  res h exit  then
     s" transfer-encoding" res res-header if
-        s-lower s" chunked" s-ends? 0= if  s" http: a body in a coding not read" fail -1 exit  then
+        s-lower s" chunked" s= 0= if  s" http: a body in a coding not read" fail -1 exit  then   \ (not xchunked)
         cl-chunks @ 0= if  <bytes> rescue-actor cl-chunks !  0 cl-chunk-at !  then
         cl-chunks @ to b
         in h tail-slice http-response-max b cl-chunk-at dechunk to used

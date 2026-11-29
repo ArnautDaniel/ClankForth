@@ -73,4 +73,69 @@ T{ sends-too-deep -> true 0 }T
 
 g kill  t2 kill  deliver  ours dispose
 T{ objects -> objects-before 1+ }T   \ (the permanent one: for good)
+testing a send that fails (what it carries can't be copied) is not delivered
+objects constant sweep-before
+message got-list ( l -- )
+message send-deep ( depth to -- )
+variable got-any
+: chain-of ( depth -- l )  list {: d l :}  d 0 ?do  list {: o :}  l o push  o to l  loop  l ;
+behaviour got-taker
+    on got-list ( l -- )  drop  true got-any ! ;
+end-behaviour
+behaviour deep-sender
+    on send-deep ( depth to -- )  {: d dst :}  [: d chain-of dst send got-list ;] catch drop ;   \ (the error its own: caught)
+end-behaviour
+got-taker -1 s" got-taker" spawn constant gt
+deep-sender -1 s" deep-sender" spawn constant ds
+: deep-sent ( depth -- delivered? )  false got-any !  gt ds send send-deep  20 0 do  deliver  loop  got-any @ ;
+T{ 10 deep-sent  70 deep-sent -> true false }T
+
+testing a map's keys sent: copies, as any string of the sender's (they were the map's own, and went as they were)
+message key-list ( l -- )
+message one-key ( s -- )
+message send-keys ( to -- )
+shared-variable keys-ok   \ (how many of the two came as objects of the receiver's, their text right)
+: alpha? ( x -- flag )  dup object? if  string s" alpha" s=  else  drop false  then ;
+behaviour key-taker
+    on key-list ( l -- )  0 swap nth alpha? if  1 keys-ok +!  then ;
+    on one-key ( s -- )  alpha? if  1 keys-ok +!  then ;
+end-behaviour
+behaviour key-giver
+    on send-keys ( to -- )  {: dst :}  <map> {: m :}  1 s" alpha" m s-at!  2 s" beta" m s-at!
+        m keys dst send key-list   0 m keys nth dst send one-key ;
+end-behaviour
+key-taker -1 s" key-taker" spawn constant kt
+key-giver -1 s" key-giver" spawn constant kg
+: keys-sent ( -- n )  0 keys-ok !  kt kg send send-keys  20 0 do  deliver  loop  keys-ok @ ;
+T{ keys-sent -> 2 }T
+
+testing an object the actor keeps, rescued again: the actor's still (it was the program's then, and never let go)
+message put-fresh ( n -- )
+state: fresh-state  cell field fresh-cur  end-state
+: fresh-value ( n -- s )  s" value {}" format drop rescue ;      \ a helper that gives its result to the actor ...
+behaviour fresh-keeper
+    on put-fresh ( n -- )  fresh-value rescue fresh-cur ! ;       \ ... and a caller that does so too
+end-behaviour
+: rescued-twice ( -- left )
+    objects {: before | k :}  true collect-always!
+    fresh-keeper fresh-state s" fresh-keeper" spawn to k
+    200 0 do  i k send put-fresh  loop  30 0 do  deliver  loop
+    k kill  deliver  false collect-always!  objects before - ;
+T{ rescued-twice -> 0 }T
+
+testing a message whose objects are deep by way of a map's key and its value: delivered (the copy and its move agree)
+variable deep-seen
+message take-shape ( x -- )
+behaviour shape-taker
+    on take-shape ( x -- )  drop  1 deep-seen +! ;
+end-behaviour
+shape-taker -1 s" shape-taker" spawn constant sht
+: in-lists ( x n -- l )  {: x n | o :}  n 0 ?do  list to o  x o push  o to x  loop  x ;
+: shape ( -- m )  list 60 in-lists {: s :}  s 1 in-lists {: v :}  s 60 in-lists {: k :}  <map> {: m :}  v k m at!  m ;
+: shape-sent ( -- error? seen )  0 deep-seen !  [: [: shape sht send take-shape ;] catch drop ;] with-scratch
+    [: 20 0 do  deliver  loop ;] catch 0<>  deep-seen @ ;
+T{ shape-sent -> false 1 }T
+gt kill  ds kill  kt kill  kg kill  sht kill  deliver
+T{ objects -> sweep-before }T
+
 test-summary

@@ -165,8 +165,12 @@ end-behaviour
   naming it; so as a handler ends, once the actor's region has grown to twice what was last found in use (and 256
   objects), it is looked through: what the state record names - its cells that are references, what those objects
   hold, on through the program's own tables too - is kept, and the rest of the region let go. Nothing to `dispose`
-  in an actor that replaces what it keeps. It is done by the handler's own task as it ends, giving way as it goes
-  (the actor is at its handler till it is over; threaded, in one step). The rule it rests on: **what an actor keeps
+  in an actor that replaces what it keeps. It is done by the handler's own task as it ends. What is kept is found in
+  one step - no other actor's turn in its middle: the program's own tables are every actor's, and a look that gave
+  way in them missed what another moved meanwhile, or lost its marks to another's look. That step is as long as what
+  the actor's state reaches: about 33 ns an object, so 3 ms for 100,000 kept and 45 ms for a million (timed; its
+  steps are counted against the slice) - an actor that keeps a million objects is better several. Letting go of the
+  rest gives way as it goes. The rule it rests on: **what an actor keeps
   is named from its state.** One named only by a `variable`, or only inside one of the program's own objects no
   field leads to, is not the actor's to keep - `rescue-all` it (the program's own, kept till `dispose`).
   `collect-always! ( flag -- )` (or `CLANKFORTH_COLLECT_ALWAYS` in the environment) looks through at every
@@ -198,7 +202,9 @@ compiled before that, using a field the state no longer has room for, is an erro
 listening listener-state  s" Debilitas" spawn  ( -- id )   \ its first message: `spawned`
 id subscribe heard         \ (or inside a handler: self subscribe heard)
 id kill                    \ its `killed` handler (its last words) first; killing itself, it goes after the handler
-                           \ (its last words run there and then: what follows `self kill` finds them done)
+                           \ (its last words run there and then: what follows `self kill` finds them done, and
+                           \ runs to the handler's end or its first wait - an await, a sleep, a file - whichever
+                           \ comes first: one killed doesn't go on from a wait)
 self  ( -- id )            \ the actor being run
 sender  ( -- id )          \ who sent the message being handled (-1: the engine)
 id monitor                 \ this actor told `died ( id reason -- )` when that one is gone (unmonitor)
@@ -352,7 +358,7 @@ on ping ( n -- )  1+ sender send pong ;  \ `sender` of a message from another no
 
 - **Placement**: `spawn-on ( behaviour type addr len node -- addr )` makes the actor on that node - its behaviour and
   state type found there by name (the vocabulary loaded there too), its address given; nobody if that node hasn't
-  them, or is gone. `spawn-anywhere ( behaviour type addr len -- addr )` makes it on the least busy node - this one
+  them, or is gone - or ends before it has answered. `spawn-anywhere ( behaviour type addr len -- addr )` makes it on the least busy node - this one
   unless another is a tenth of its time less busy (an actor elsewhere costs a copy each message) - and here if it
   can't be made there. Another node's: in a handler (the other's answer awaited). `node-load ( node -- n )`: how busy
   its handlers keep it, thousandths of its time (worked out each quarter second by `serve` and the nodes' loops; -1

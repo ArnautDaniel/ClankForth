@@ -69,4 +69,62 @@ T{ 200 put-times  k2 actor-objects 256 < -> true }T         \ (grown past it: al
 k kill  k2 kill  w kill  deliver
 shared list-free   \ (what it held was the keeper's: gone with it)
 T{ objects -> objects-before }T
+testing two actors' regions looked through in turns, one table the program's own in both: what each keeps there stays
+\ (the marks were the objects' own, one bit for every region looked through: a long look gave way in its middle, a
+\ short one of another actor's began and ended meanwhile - and took its marks away, or let go what the long one had
+\ marked)
+true collect-always!
+list rescue-all constant both-keep
+message fill-big ( n -- )
+message add-small ( n -- )
+state: big-state  cell field big-own  end-state
+state: small-state  cell field small-table  end-state
+variable big-done
+behaviour big-keeper
+    on fill-big ( n -- )  {: n | l :}  list rescue to l  l big-own !
+        n 0 do  s" a string of the big actor's" >string drop rescue l push  loop
+        both-keep l push  true big-done ! ;
+end-behaviour
+behaviour small-keeper
+    on spawned ( -- )  both-keep small-table ! ;
+    on add-small ( n -- )  0 do  s" one of the small actor's, kept" >string drop rescue-actor both-keep push  loop ;
+end-behaviour
+big-keeper big-state s" big" spawn constant big
+small-keeper small-state s" small" spawn constant small
+: lost-of ( l -- n )  0 swap [: object? 0= if  1+  then ;] each ;
+: until-big ( -- )  begin  deliver  big-done @ until ;
+: raced ( -- kept lost )
+    false big-done !  100000 big send fill-big  until-big   \ (its handler over: its region looked through from here)
+    300 small send add-small  2000 0 do  deliver  loop
+    both-keep length  both-keep lost-of ;
+T{ raced -> 300 0 }T
+
+testing an actor killed while its region was being looked through leaves no mark on the program's own objects
+\ (left marked, they were taken as reached by the next actor's look - and what that one no longer named was kept; or
+\ one it had just made there, in a slot with an old mark, was)
+message hold-table ( -- )   message kill-it ( id -- )   message put-kept ( -- )   message look-kept ( -- )
+state: holding-state  cell field held-table  cell field held-junk  end-state
+variable kept-ok
+behaviour table-holder
+    on hold-table ( -- )  both-keep held-table !  300 0 do  list rescue held-junk !  loop ;
+end-behaviour
+behaviour killer
+    on kill-it ( id -- )  kill ;
+end-behaviour
+behaviour table-keeper
+    on put-kept ( -- )  both-keep held-table !  s" kept by the keeper" >string drop rescue both-keep push ;
+    on look-kept ( -- )  -1 both-keep nth  dup object? if  string s" kept by the keeper" s=  else  drop false  then  kept-ok ! ;
+end-behaviour
+: killed-in-its-look ( -- flag )
+    table-holder holding-state s" holder" spawn {: h :}  killer -1 s" killer" spawn {: w :}
+    h send hold-table  h w send kill-it  400 0 do  deliver  loop
+    table-keeper holding-state s" keeper" spawn {: k2 :}  false kept-ok !
+    k2 send put-kept  400 0 do  deliver  loop  k2 send look-kept  400 0 do  deliver  loop
+    k2 kill  w kill  deliver  kept-ok @ ;
+T{ killed-in-its-look -> true }T
+big kill  small kill  deliver
+both-keep [: dup object? if  dispose  else  drop  then ;] each  both-keep dispose
+false collect-always!
+T{ objects -> objects-before }T
+
 test-summary

@@ -145,4 +145,11 @@ T{ after-letters-kept -> 0 0 0 true }T
     l [: dispose ;] each  l list-free ;
 T{ objects  many  swap objects = -> true true }T
 
+testing build: the text being built added to itself (its bytes move as it grows), and its buffer let go inside it
+: twice-itself ( -- s )  [: s" hello world, a piece of text long enough to grow its buffer" %s  build-at %s  build-at %s ;] build ;
+: itself-twice ( -- n flag )  twice-itself {: s :}  s length  s string 59 59 s-slice s" hello world, a piece" s-starts?  s dispose ;
+T{ itself-twice -> 236 true }T
+: build-let-go ( -- )  [: s" abc" %s  build-at drop dispose  s" def" %s ;] build drop ;
+T{ objects  ' build-let-go catch 0<>  error-message s" let go" s-find 0>=  rot objects = -> true true true }T
+
 test-summary

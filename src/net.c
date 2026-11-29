@@ -114,6 +114,8 @@ static void share_forget(int entry);
 #define OUT_MAX_DEFAULT ((size_t)64 << 20)   /* what is still to go, at most: past it, the connection ended */
 #define LINGER_MS 2000                  /* a connection closed with bytes still coming: read and let go so long, at most */
 #define LINGER_READ 4096                /* ... in reads of this many bytes */
+#define CLOSE_STALL_MS 20000            /* a connection closed with bytes still to go, none of them taken in so long:
+                                         * let go, what waited dropped (the other end isn't reading) */
 #define REPL_LINE_MAX 65536             /* a repl session's line, at most (a longer one is refused) */
 
 enum { SHUT_OUT_ASKED = 1, SHUT_OUT_DONE };          /* a connection's shut_out (net-shut) */
@@ -145,6 +147,11 @@ typedef struct Conn {
     int lingering;      /* closed by the program, its sending shut: what still comes read and let go till the other end
                          * closes (or linger_until) - a close with bytes unread would be a reset, the answer lost */
     long long linger_until;
+    int hung;              /* its socket said an error or a hang-up while its input was held (full, or its owner in
+                            * the middle of it): not asked about again till that is read - a poll says such a thing
+                            * whether asked or not, every time, and the loop span on it */
+    long long unsent_by;   /* closing with bytes still to go: let go at this time if no fewer wait then (0: not set) */
+    size_t unsent_was;     /* ... the bytes that waited when it was set */
     int repl;           /* REPL_*: a repl's listener or session, no actor's (owner NOBODY) */
     Task *task;         /* a session's: its lines run on it (their stack its own) */
     int attached;       /* a session's actor `attach`ed (-1: none) */
@@ -452,6 +459,8 @@ static int conn_new(Forth *f, Sock s, int state, int owner) {
     c->in_n = c->out_n = c->out_at = 0;
     c->view = 0;
     c->closing = c->ended = 0;
+    c->unsent_by = 0;
+    c->hung = 0;
     c->peer[0] = 0;
     c->why[0] = 0;
     c->shared = -1;
@@ -1293,7 +1302,7 @@ static void p_after(Forth *f, Word *w) {
     Cell ms = forth_pop(f);
 
     (void)w;
-    forth_push(f, timer_set(f, now_ms() + (ms > 0 ? (long long)ms : 0), "after"));
+    forth_push(f, timer_set(f, forth_ms_after(now_ms(), ms), "after"));
 }
 
 /* after-together ( ms step -- timer ) as after, at the clock's next multiple of `step` ms once ms have gone by: timers
@@ -1301,10 +1310,10 @@ static void p_after(Forth *f, Word *w) {
  * not a thousand times (a websocket's ping) */
 static void p_after_together(Forth *f, Word *w) {
     Cell step = forth_pop(f), ms = forth_pop(f);
-    long long due = now_ms() + (ms > 0 ? (long long)ms : 0);
+    long long due = forth_ms_after(now_ms(), ms);
 
     (void)w;
-    if (step > 1) {
+    if (step > 1 && (long long)step <= LLONG_MAX - due) {   /* (past the last time there is: as it is) */
         due = (due / step + 1) * step;
     }
     forth_push(f, timer_set(f, due, "after-together"));
@@ -1351,7 +1360,7 @@ static int polled(struct ForthNet *net, int slot) {
     struct epoll_event e;
     short ev;
 
-    if (c->state == CONN_FREE || c->sock == BAD_SOCK) {
+    if (c->state == CONN_FREE || c->sock == BAD_SOCK || c->hung) {
         unpolled(net, c);
         return 1;
     }
@@ -1522,7 +1531,7 @@ static VOID CALLBACK edge_seen(PVOID ctx, BOOLEAN timed_out) {
 static int polled(struct ForthNet *net, int slot) {
     Conn *c = &net->conns[slot];
 
-    if (c->state == CONN_FREE || c->sock == BAD_SOCK) {
+    if (c->state == CONN_FREE || c->sock == BAD_SOCK || c->hung) {
         unpolled(net, c);
         return 1;
     }
@@ -2073,6 +2082,10 @@ static void conn_ready(Forth *f, int slot, short ev) {
         }
         if ((ev & (POLLIN | POLLHUP | POLLERR)) && !N->conns[slot].shut && !N->conns[slot].ended) {
             read_all(f, slot);
+            if ((ev & (POLLHUP | POLLERR)) && N->conns[slot].held && !N->conns[slot].ended) {
+                N->conns[slot].hung = 1;   /* (not read: its input held. Seen when it is - forth_net_poll) */
+                unpolled(N, &N->conns[slot]);
+            }
         }
 #ifdef CLANKFORTH_TLS
         else if ((ev & POLLOUT) && N->conns[slot].ssl != NULL && N->conns[slot].tls_want_write) {
@@ -2165,6 +2178,22 @@ int forth_net_poll(Forth *f, long ms) {
             conn_free(f, c);
             continue;
         }
+        if (c->closing && !c->lingering && c->out_at < c->out_n) {
+            /* (closed by its program, what it wrote still to go: sent as the other end takes it - one that takes
+             *  none in CLOSE_STALL_MS isn't reading, and its megabytes were kept as long as it kept the socket) */
+            size_t left = c->out_n - c->out_at;
+
+            if (c->unsent_by == 0 || left < c->unsent_was) {
+                c->unsent_was = left;
+                c->unsent_by = now + CLOSE_STALL_MS;
+            } else if (now >= c->unsent_by) {
+                conn_free(f, c);
+                continue;
+            }
+            if (c->unsent_by - now < ms) {
+                ms = (long)(c->unsent_by - now);
+            }
+        }
         if (c->lingering && c->linger_until - now < ms) {
             ms = c->linger_until - now > 0 ? (long)(c->linger_until - now) : 0;
         }
@@ -2177,7 +2206,7 @@ int forth_net_poll(Forth *f, long ms) {
         }
         if (c->state == CONN_OPEN && c->held && c->in_n < c->in_max && !c->lingering) {   /* (one held at its limit,
                                                 * with room now: read - what TLS decrypted and kept wakes no poll) */
-            c->held = 0;
+            c->held = c->hung = 0;
             read_all(f, slot);
             any = 1;
             ms = 0;

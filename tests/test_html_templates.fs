@@ -77,4 +77,13 @@ testing a template's code its own: words of the loading file's of the same names
 s\" <b>{#each}<i>{.}</i>{/each}</b>" s" late-list" template-text
 T{ [: s" [1,2]" json> late-list ;] html  s" <b><i>1</i><i>2</i></b>" is -> true }T
 
+testing where a hole is, read as a browser reads it: a comment ended by --!>, &#9; before a URL, </scriptx> no end
+s\" <!-- note --!><a href=\"{u}\">x</a>" s" after-bang" template-text
+s\" <a href=\"&#9;{u}\">x</a>" s" after-entity" template-text
+: url-in ( xt -- a n )  {: xt | m :}  <map> to m  s" javascript:alert(1)" >string drop s" u" m s-at!  [: m xt execute ;] html string ;
+T{ ' after-bang url-in s" javascript" s-find  ' after-entity url-in s" javascript" s-find -> -1 -1 }T
+T{ s\" <script>var a = '</scriptx>';</script><a href=\"{u}\">y</a>" compiles? -> true }T
+T{ s\" <script>f('</scriptx>', \"{u}\")</script>" compiles? -> false }T   \ (script still: a hole there is refused)
+T{ s\" <script>f()</script ><b>{u}</b>" compiles? -> true }T
+
 test-summary

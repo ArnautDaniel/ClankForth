@@ -44,6 +44,11 @@ testing  of dynamic SQL may) dropped, its session closed
 T{ [: s" USE prodCRSql1" 0 db sql-exec ;] run  s" a USE statement" failed-with? -> -1 true }T
 T{ [: s\" select 1;\n  use [prodCRSql1]" 0 db sql-exec ;] run  s" a USE statement" failed-with? -> -1 true }T
 T{ [: s" SELECT 1 AS reused, 2 AS user_count" 0 db sql-query length ;] run -> 1 }T   \ (use as part of a word: fine)
+T{ [: s" USE/**/prodCRSql1" 0 db sql-exec ;] run  s" a USE statement" failed-with? -> -1 true }T
+T{ [: s\" USE\"prodCRSql1\"" 0 db sql-exec ;] run  s" a USE statement" failed-with? -> -1 true }T
+T{ [: s\" select 1 -- then\nUSE--x\nprodCRSql1" 0 db sql-exec ;] run  s" a USE statement" failed-with? -> -1 true }T
+T{ [: s" SELECT 'do not use this' AS note" 0 db sql-query length ;] run -> 1 }T   \ (use in a text: none)
+T{ [: s" SELECT 1 /* use prodCRSql1 */" 0 db sql-query length ;] run -> 1 }T        \ (... nor in a comment)
 T{ [: s" SELECT 1 /* STRAY-AND-BACK */" 0 db sql-exec ;] run  s" database changed to prodCRSql1" failed-with? -> -1 true }T
 T{ [: s" SELECT 42 AS answer" 0 db sql-query length ;] run -> 1 }T   \ (a new connection, in the right database)
 testing a login to another database than the one configured: refused, never used
@@ -70,6 +75,7 @@ asked list-clear
 T{ [: s" UPDATE t SET x = 1" 0 dry sql-exec ;] run -> 3 }T
 T{ asked length  0 asked nth string s" BEGIN TRANSACTION" s=  2 asked nth string s" ROLLBACK" s-find 0>= -> 3 true true }T
 T{ [: s" UPDATE t SET x = 1; COMMIT" 0 dry sql-exec ;] run  s" COMMIT in a dry run" failed-with? -> -1 true }T
+T{ [: s" ROLLBACK; UPDATE t SET x = 1" 0 dry sql-exec ;] run  s" ROLLBACK in a dry run" failed-with? -> -1 true }T   \ (it would end the dry run's own transaction: what follows kept)
 
 testing a transaction: begun, its requests on its connection, committed; one that throws rolled back
 asked list-clear

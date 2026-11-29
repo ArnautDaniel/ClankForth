@@ -311,10 +311,11 @@ s" /echo" ' new-echo site on-websocket
   (WebSockets have no CORS), so a handshake whose `Origin` is another site's is refused (403) before xt runs.
   `ws-allow-origin ( a n -- )` allows one, whole as the browser says it (`s" https://app.example.org"
   ws-allow-origin`, each node). A handshake with no `Origin` - no browser's - is let through.
-- The owner hears `ws-opened ( ws -- )`, `ws-text ( s ws -- )` and `ws-binary ( s ws -- )` - s a new string, the
-  owner's to `dispose` - and `ws-closed ( ws -- )`. `ws` is the socket's address.
+- The owner hears `ws-opened ( ws -- )`, `ws-text ( s ws -- )` and `ws-binary ( s ws -- )` - s a string of the
+  handler's own, as anything a message carries (freed as the handler ends; `dispose` lets it go sooner; kept by
+  `rescue-actor`) - and `ws-closed ( ws -- )`. `ws` is the socket's address.
 - `ws-send ( a n ws -- )`, `ws-send-binary`, `ws-close ( ws -- )`, `ws-close-with ( code ws -- )`: from any actor, on
-  any node (a socket gone: nothing).
+  any node (a socket gone: nothing - what was on its way to it is let go with it).
 - The socket is pinged every `ws-ping-ms` (30000); one that has sent nothing - not even the pong - by the next ping is
   closed (1001): a socket whose other end went without a word doesn't stay. A node's sockets are pinged together, a
   thirty-second of them at a time (net's `after-together`): thousands held wake the node some once a second for
@@ -344,7 +345,8 @@ Limits, each a `value` (`to` sets it): `http-headers-max` (64 KiB: a request's l
 `http-body-max` (1 MiB; more is a 413), `http-idle-ms` (30000: a connection with no whole request in this long is
 closed - kept-alive or slow, alike), `http-header-lines-max` (100 header lines; more is a 400), `http-pending-max`
 (1 MiB: a connection's answers waiting to go - past it the requests after wait till the client has read them: one
-that pipelines and doesn't read holds no more), `http-connections-max` (10000 on a node at once: one more is answered
+that pipelines and doesn't read holds no more, and is closed once it has taken none of it in `http-idle-ms`; so is
+one a streamed answer waits for, and one whose last answer - megabytes, `Connection: close` - it never reads), `http-connections-max` (10000 on a node at once: one more is answered
 503 and closed). What a connection has come and not been read is bounded too: a request's head and body, at most.
 `-1 http-log !` prints each request answered.
 

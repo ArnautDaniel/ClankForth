@@ -160,12 +160,13 @@ Dates from the clock's seconds (`system`'s `time-now`), UTC, the proleptic Grego
 
 - `seconds>date ( s -- year month day hour minute second weekday )` (weekday 0 for Sunday), `date>seconds ( year
   month day hour minute second -- s )`; `days>date ( days -- year month day )` and `date>days` for days since
-  1970-01-01. Before 1970 too.
+  1970-01-01. Before 1970 too, and before the year 0. `days-in-month ( year month -- n )`, `leap-year? ( year --
+  flag )`.
 - `>http-date ( s -- s len )`: `Sun, 06 Nov 1994 08:49:37 GMT` (RFC 9110's IMF-fixdate), a new string;
-  `http-date> ( a n -- s true | false )` reads one.
+  `http-date> ( a n -- s true | false )` reads one (false for a date there isn't: the 30th of February, 24:00).
 - `>iso-date ( s -- s len )`: `2026-11-22T09:05:00Z` (ISO 8601 / RFC 3339, UTC: JSON's dates, a log's), a new
   string; `iso-date> ( a n -- s true | false )` reads one - a date alone, a time (`T` or a space), a fraction of a
-  second (dropped), `Z` or an offset (`+01:00`, `-0500`; none: UTC).
+  second (dropped), `Z` or an offset (`+01:00`, `-0500`; none: UTC); false for a date or a time there isn't.
 - `seconds-per-day`, `seconds-per-hour`, `seconds-per-minute`.
 
 ## logging

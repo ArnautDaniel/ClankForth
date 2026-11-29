@@ -86,4 +86,31 @@ testing ... and where a host runs frames, they are counted as ever (its words as
 T{ false waited !  ' frame-waiter start-task drop  1 frames:tick-tasks  waited @  2 frames:tick-tasks  waited @ -> false true }T
 
 p kill  y kill  n kill
+testing a delay of the largest number is a long wait, not one over already (the sum of it and the clock wrapped)
+message sw-answer ( n -- )
+message sw-wait ( kind -- )
+shared-variable sw-woke
+behaviour sw-waiter
+    on sw-wait ( kind -- )
+        case
+            0 of  9223372036854775807 await-within-ms sw-answer  if  drop  then  endof
+            1 of  9223372036854775807 sleep-ms  endof
+        endcase  true sw-woke ! ;
+end-behaviour
+: waits-long ( kind -- woke? busy? )
+    false sw-woke !  sw-waiter -1 s" sw-waiter" spawn {: kind a :}  kind a send sw-wait
+    5 0 do  round drop  loop  sw-woke @  a busy?  a kill  deliver ;
+T{ 0 waits-long  1 waits-long -> false true false true }T
+
+
+testing an actor killed while its handler sleeps: its last words' own sleep is slept (not taken for the handler's, over)
+message sw-nap ( -- )
+shared-variable sw-took
+behaviour sw-napper
+    on sw-nap ( -- )  20 sleep-ms ;
+    on killed ( -- )  ms-now  60 sleep-ms  ms-now swap - sw-took ! ;
+end-behaviour
+: last-nap ( -- ms )  -1 sw-took !  sw-napper -1 s" sw-napper" spawn {: a :}  a send sw-nap  deliver  40 sleep-ms  a kill  deliver  sw-took @ ;
+T{ last-nap 50 5000 within -> true }T
+
 test-summary

@@ -129,6 +129,9 @@ typedef struct Region {
     int kept_after;     /* (an actor's) the objects it had after it was last looked through for those it no longer names */
     ObjectSlot **marks; /* ... and, as it is looked through, those reached, in the order they were (let go with it) */
     int nmarks, marks_cap, marks_failed;
+    Cell *gone;         /* ... then those found to be let go, as they are (a collection that gave way goes on
+                         * with them) */
+    int ngone;
     Cell build;         /* the bytes `build` is gathering in it (`%` adds to the innermost), 0 none */
     Cell build_mark;    /* a cell kept with them, for the words that build (html's: an element's start tag open) */
 } Region;
@@ -155,6 +158,8 @@ struct ForthObjects {
     int nregions, regions_made;   /* room for them, how many have been used (from 1: the system's is [0]) */
     int free_region;    /* the region let go last (each the next before it); 0 none */
     int post;           /* the post's region (0: not made yet) */
+    uint32_t salt;      /* its generations begin at a number of this table's own: a reference let go here, sent to
+                         * another node - the same program, the same slots - is not, by its number, an object there */
     long made[OBJ_GONE];   /* each kind made, all told (for `.objects`) */
     long freed;            /* the objects freed, all told (forth_objects_freed) */
     long collected;        /* ... those of them an actor no longer named (region_collect) */
@@ -174,6 +179,10 @@ struct ForthObjects {
 #define OBJECT_STEPS 20       /* an object made (and, later, let go) counts as this many steps of its handler's slice */
 #define OBJECT_DEPTH_MAX 64   /* objects within objects moved with one (a list holding itself stops sooner: moved) */
 
+#define SALT_BY_TABLE 0x9E3779u   /* a table's salt: by which of the process's it is, and by the process's node */
+#define SALT_BY_POOL 0x7F4A7Du
+static uint32_t sTables;   /* object tables made in this process (one a Forth: a node's) */
+
 /* (the first object asked for: the table made) */
 static struct ForthObjects *objects_first(Forth *f) {
     if (f->objects == NULL) {
@@ -184,6 +193,8 @@ static struct ForthObjects *objects_first(Forth *f) {
             forth_error(f, "objects: out of memory");
         }
         o->roomy = -1;
+        o->salt = (__atomic_fetch_add(&sTables, 1, __ATOMIC_RELAXED) * SALT_BY_TABLE
+                   + (uint32_t)forth_pool_number() * SALT_BY_POOL) & REF_GEN_MAX;
         o->collect_always = getenv("CLANKFORTH_COLLECT_ALWAYS") != NULL;
         f->objects = o;
         forth_secure_random(f, (uint8_t *)key, sizeof(key));   /* (it fails: an error, the key zeros till asked again) */
@@ -520,11 +531,12 @@ static void *object_make(Forth *f, int kind, size_t bytes, size_t size, int zero
     }
     sl->at = p;
     sl->size = size;
-    sl->tag = REF_MARK << REF_MARK_SHIFT | (uint32_t)kind << REF_KIND_SHIFT | ((sl->gen + gen_salt(number)) & REF_GEN_MAX);
+    sl->tag = REF_MARK << REF_MARK_SHIFT | (uint32_t)kind << REF_KIND_SHIFT
+              | ((sl->gen + gen_salt(number) + o->salt) & REF_GEN_MAX);
     sl->kind = kind;
     sl->region = region;
     sl->pending = 0;
-    sl->owned = sl->permanent = 0;
+    sl->owned = sl->permanent = sl->marked = 0;
     sl->listed_at = NOT_LISTED;
     p[-1] = (Cell)((UCell)sl->tag << 32 | number);
     o->nused++;
@@ -643,6 +655,8 @@ static int region_new(Forth *f, int parent, int lasting) {
     o->regions[i].nmade = o->regions[i].holes = o->regions[i].scan = o->regions[i].kept = 0;
     o->regions[i].kept_after = o->regions[i].nmarks = o->regions[i].marks_cap = 0;
     o->regions[i].marks = NULL;
+    o->regions[i].gone = NULL;
+    o->regions[i].ngone = 0;
     o->regions[i].build = 0;
     o->regions[i].build_mark = 0;
     return i;
@@ -675,9 +689,11 @@ static void region_end(Forth *f, int region, int breathing) {
     }
     r->ended = 0;
     r->nmade = r->holes = r->scan = r->kept = 0;
-    r->kept_after = r->nmarks = r->marks_cap = 0;
+    r->kept_after = r->nmarks = r->marks_cap = r->ngone = 0;
     free(r->marks);
     r->marks = NULL;
+    free(r->gone);
+    r->gone = NULL;
     r->used = 0;
     r->lasting = 0;
     r->next_free = o->free_region;
@@ -730,16 +746,27 @@ int forth_region_due(Forth *f, int region) {
     return o->collect_always ? has > 0 : has >= COLLECT_FROM && has >= 2 * r->kept_after;
 }
 /* the region looked through: what `roots` (n bytes: the actor's state record) names, kept; the rest let go. How many
- * were let go. */
+ * were let go.
+ *
+ * What is reached is found in one go - no other actor has a turn between its first mark and the last taken off, nor
+ * before each of the region's objects is settled, kept or to go. It gave way in the middle, once: the marks are on
+ * the objects themselves and those reached were kept by their records' addresses - so another actor's turn could
+ * free a record this would read (the program's own, disposed there: a chunk of the table given back), and another
+ * actor's collection, finding one of the program's tables marked already, took everything in it for looked at and
+ * let its own go; an actor killed there left its marks for good. Only the letting go, the work that takes time,
+ * gives way - by then nothing is marked, and what is to go is kept by reference (one let go meanwhile names
+ * nothing). The finding is counted against the slice as work (forth_worked): a step as long as what the state
+ * reaches is large - a table of a hundred thousand, a few milliseconds. */
 long forth_region_collect(Forth *f, int region, const uint8_t *roots, size_t n, int breathing) {
     struct ForthObjects *o = f->objects;
     Region *r = &o->regions[region];
     long long since = 0;
     long freed = 0;
     size_t at;
-    int i, head, failed, kept = 0, done = 0;
+    int i, head, failed, kept = 0, done = 0, reached;
+    Cell *gone;
 
-    r->nmarks = r->marks_failed = 0;
+    r->nmarks = r->marks_failed = r->ngone = 0;
     for (at = 0; at + sizeof(Cell) <= n; at++) {   /* (a cell anywhere in it: a field needn't be aligned) */
         Cell x;
         ObjectSlot *sl;
@@ -753,45 +780,60 @@ long forth_region_collect(Forth *f, int region, const uint8_t *roots, size_t n, 
      *  loaded holds what its handlers put there. Those are marked as they are met, and the marks taken off after) */
     for (head = 0; !r->marks_failed && head < r->nmarks; head++) {
         object_contents(f, r->marks[head], mark_reached, (void *)(intptr_t)region);
-        if (breathing && ++done % BREATH_OBJECTS == 0 && forth_give_way(f, forth_work_steps(&since))) {
-            (void)forth_work_steps(&since);
-        }
-        r = &o->regions[region];   /* (others have had turns: the regions' table may have grown) */
     }
+    reached = r->nmarks;
     failed = r->marks_failed;
+    gone = failed ? NULL : realloc(r->gone, (size_t)(r->nmade > 0 ? r->nmade : 1) * sizeof(Cell));
+    if (gone == NULL) {   /* (no memory to reach them all, or to note those to go: nothing is let go) */
+        failed = 1;
+    } else {
+        r->gone = gone;
+    }
     for (i = 0; i < r->nmarks; i++) {   /* (others' objects reached on the way - and all of them, if it couldn't be done) */
         if (failed || r->marks[i]->region != region) {
             r->marks[i]->marked = 0;
         }
     }
     r->nmarks = 0;
-    if (failed) {   /* (no memory to reach them all: nothing is let go) */
+    if (failed) {
         return 0;
     }
-    for (i = 0; i < r->nmade; i++) {
+    for (i = 0; i < r->nmade; i++) {   /* each of its own: kept (its mark taken off), or noted to go */
         ObjectSlot *sl = r->made[i] != 0 ? object_of(f, r->made[i]) : NULL;
 
         if (sl == NULL || sl->region != region) {
             continue;
         }
-        if (sl->marked) {
+        if (sl->marked || sl->owned || sl->permanent) {   /* (a map's key: its map's, let go with it) */
             sl->marked = 0;
             kept++;
-        } else if (!sl->owned && !sl->permanent) {   /* (a map's key: its map's, let go with it) */
+        } else {
+            r->gone[r->ngone++] = r->made[i];
+        }
+    }
+    r->kept_after = kept;
+    forth_worked(f, (size_t)reached + (size_t)r->nmade, WORK_ITEMS);
+    for (i = 0; i < r->ngone; i++) {   /* (others may have turns from here on: nothing is marked) */
+        ObjectSlot *sl = object_of(f, r->gone[i]);
+
+        if (sl != NULL && sl->region == region) {
             object_free(f, sl);
             freed++;
-        } else {
-            kept++;
         }
         if (breathing && ++done % BREATH_OBJECTS == 0 && forth_give_way(f, forth_work_steps(&since))) {
             (void)forth_work_steps(&since);
         }
-        r = &o->regions[region];
+        r = &o->regions[region];   /* (others have had turns: the regions' table may have grown) */
     }
-    r->kept_after = kept;
+    r->ngone = 0;
     o->collected += freed;
     return freed;
 }
+/* reference? ( x -- flag ) the cell has a reference's mark: an object's reference - or a number that would be taken
+ * for one where it is kept among objects (a row, a list: `>json` writes the object, `dispose` lets it go). What
+ * reads eight bytes off a wire as a number (le> be>) asks, before it keeps one - string>number, digits>number and
+ * json> never give such a number. */
+PRIM(p_reference_q) { *top(f, 1) = FORTH_IS_REF(*top(f, 1)) ? -1 : 0; }
 PRIM(p_collect_always) { objects(f)->collect_always = POP() != 0; }   /* collect-always! ( flag -- ) */
 PRIM(p_collected) { PUSH(f->objects != NULL ? f->objects->collected : 0); }   /* objects-collected ( -- n ) */
 
@@ -876,13 +918,45 @@ PRIM(p_dispose) {   /* ( obj -- ) a list, tuple or string let go */
     object_free(f, sl);
 }
 static void object_contents(Forth *f, const ObjectSlot *sl, void (*each)(Forth *, ObjectSlot *, void *), void *ctx);
-static void make_permanent(Forth *f, ObjectSlot *c, void *ctx) {   /* (it and what it holds) */
-    (void)ctx;
-    if (!c->permanent) {
-        c->permanent = 1;
-        region_unlist(f->objects, c);
-        c->region = 0;
-        object_contents(f, c, make_permanent, NULL);
+/* (it and what it holds: each noted as it is made so, then looked into in its turn - one inside another twenty
+ *  thousand deep was as many calls deep, and the stack's end) */
+typedef struct Reached {
+    ObjectSlot **at;
+    size_t n, cap;
+    int failed;
+} Reached;
+static void make_permanent(Forth *f, ObjectSlot *c, void *ctx) {
+    Reached *todo = ctx;
+
+    if (c->permanent || todo->failed) {
+        return;
+    }
+    if (todo->n == todo->cap) {
+        size_t cap = todo->cap ? todo->cap * 2 : 64;
+        ObjectSlot **more = realloc(todo->at, cap * sizeof(*more));
+
+        if (more == NULL) {
+            todo->failed = 1;
+            return;
+        }
+        todo->at = more;
+        todo->cap = cap;
+    }
+    c->permanent = 1;
+    region_unlist(f->objects, c);
+    c->region = 0;
+    todo->at[todo->n++] = c;
+}
+static void permanent_with_contents(Forth *f, ObjectSlot *sl) {
+    Reached todo = {NULL, 0, 0, 0};
+
+    make_permanent(f, sl, &todo);
+    while (todo.n > 0 && !todo.failed) {   /* (nothing gives way: the records stay where they are) */
+        object_contents(f, todo.at[--todo.n], make_permanent, &todo);
+    }
+    free(todo.at);
+    if (todo.failed) {
+        forth_error(f, "permanent: out of memory (what it holds is permanent as far as it got)");
     }
 }
 /* ( obj -- obj ) the system's for good, and what it holds: no region takes it, no rescue moves it, dispose refuses -
@@ -893,7 +967,7 @@ PRIM(p_permanent) {
     if (sl == NULL) {
         forth_error(f, "permanent: not an object: %ld", (long)*top(f, 1));
     }
-    make_permanent(f, sl, NULL);
+    permanent_with_contents(f, sl);
 }
 /* ( obj -- obj ) made in a region: it outlives it, kept by the one around it (a handler's: by its actor) - and what it
  * holds made in that region (or inside it) with it */
@@ -904,7 +978,10 @@ PRIM(p_rescue) {
     if (sl == NULL) {
         forth_error(f, "rescue: not an object: %ld", (long)x);
     }
-    if (sl->region > 0 && !sl->owned && !sl->permanent) {   /* (a map's key: where its map is) */
+    if (sl->region > 0 && !sl->owned && !sl->permanent &&   /* (a map's key: where its map is) */
+        (!f->objects->regions[sl->region].lasting || sl->region == f->objects->post)) {
+        /* (one its actor keeps already stays its actor's: rescued again - a helper's rescue, then the handler's - it
+         *  went on into the system's region, nobody's to let go, a thousand left by a thousand messages) */
         object_move_by_task(f, sl, f->objects->regions[sl->region].parent, sl->region);
     }
 }
@@ -1373,7 +1450,12 @@ PRIM(p_to_seq) {
         }
         return;
     }
-    s = text_at(f, a, n, ">seq", &len);   /* (a buffer's bytes by its reference: as they are now - bytes move) */
+    s = text_at(f, a, n, ">seq", &len);
+    if (sl != NULL) {   /* (a buffer by its reference: a string of its bytes as they are - they move as it grows, and
+                         *  a view of them was read where they had been) */
+        PUSH(REF(string_new(f, s, len)));
+        return;
+    }
     PUSH(forth_new_view(f, s, len));
 }
 /* trim-slice ( seq -- slice ) a string's or slice's bytes without the spaces and control characters at its ends */
@@ -1679,7 +1761,8 @@ PRIM(p_digits_to_number) {
         }
         u = u * (UCell)base + (UCell)d;
     }
-    if (to == from) {
+    if (to == from || FORTH_IS_REF((Cell)u)) {   /* (none; one with a reference's mark: no number read from text has
+                                                  *  it - string>number's rule, json>'s - or it would name an object) */
         PUSH(0);
         return;
     }
@@ -1797,7 +1880,11 @@ static int build_region(Forth *f, const char *word) {   /* the innermost build's
 }
 static Cell building(Forth *f, const char *word) {   /* (the region first: there may be no objects yet at all) */
     int r = build_region(f, word);
+    const ObjectSlot *sl = object_of(f, f->objects->regions[r].build);
 
+    if (sl == NULL || sl->kind != OBJ_BYTES) {   /* (build-at gives it: disposed, it was read all the same) */
+        forth_error(f, "%s: what was being built was let go (build-at's bytes are the build's own)", word);
+    }
     return f->objects->regions[r].build;
 }
 PRIM(p_build_mark) {   /* ( -- x ) */
@@ -1830,6 +1917,9 @@ PRIM(p_build_close) {   /* (build-close) ( region -- s ) what was built: a strin
     if (region <= 0 || r != region || o->regions[region].build == 0) {
         forth_error(f, "build: region %ld is no build open in this task", (long)region);
     }
+    if (object_of(f, o->regions[region].build) == NULL || object_of(f, o->regions[region].build)->kind != OBJ_BYTES) {
+        forth_error(f, "build: what was being built was let go (build-at's bytes are the build's own)");
+    }
     parent = o->regions[region].parent;
     was = f->t->region;
     f->t->region = parent;   /* (the string the region around's) */
@@ -1861,11 +1951,16 @@ PRIM(p_pct_s) {   /* %s ( a n -- ) the bytes of addr len onto what is being buil
     size_t len;
     const char *s = text_at(f, a, n, "%s", &len);
 
+    Cell inside;
+
     if (len == 0) {
         return;
     }
+    /* (its own bytes - build-at's - are moved as room is made: found again there, as b-append finds a buffer's) */
+    inside = b->p != NULL && (const uint8_t *)s >= b->p && (const uint8_t *)s < b->p + b->cap
+             ? (Cell)((const uint8_t *)s - b->p) : -1;
     bytes_room(f, b, (Cell)len);
-    memcpy(b->p + b->n, s, len);
+    memmove(b->p + b->n, inside >= 0 ? b->p + inside : (const uint8_t *)s, len);
     b->n += (Cell)len;
 }
 /* A whole number's digits, written here and not by printf: a number in an answer's head, a count in a page, was a
@@ -2082,6 +2177,7 @@ PRIM(p_each_found) {   /* (each-found) ( -- x true | false ) the walk over: the 
 
 typedef struct TupleClass {
     char name[WORD_NAME_MAX + 1];
+    char vocab[VOCAB_NAME_MAX + 1];   /* where it was defined: with its name, what it is on another node */
     struct TupleClass *parent;   /* NULL: `object`, the root */
     int nslots;
     int slot[TUPLE_SLOTS_MAX];   /* each slot's name (its index among the slots' names): the parent's first */
@@ -2309,6 +2405,7 @@ static void dopredicate(Forth *f, Word *w) {   /* point? ( x -- flag ) */
 }
 
 /* a word in the vocabulary `accessors` (made once for each slot's name) */
+#define ACCESSOR_ROOM 7   /* what the longest accessor's name has besides its slot's: change- */
 static void accessor(Forth *f, const char *fmt, const char *name, Code code, int slot, const char *effect) {
     char buf[WORD_NAME_MAX + 16];
     Word *w;
@@ -2332,23 +2429,19 @@ PRIM(p_tuple) {
     struct ForthTuples *t = tuples(f);
     size_t len, m;
     const char *name = forth_parse_required(f, &len, "TUPLE:");
-    TupleClass *c = calloc(1, sizeof(TupleClass));
+    TupleClass being, *c = &being;   /* (here till its text is read whole: an error in it leaves no class half made) */
     char buf[WORD_NAME_MAX + 8], effect[CONSTRUCTOR_EFFECT_BYTES], feffect[CONSTRUCTOR_EFFECT_BYTES];
     int is_float = 0, i, k, din = 0, fin = 0;
     Vocab *current = f->m.current;
     Word *made;
 
-    if (c == NULL) {
-        forth_error(f, "TUPLE: out of memory");
-    }
     if (len + 2 > WORD_NAME_MAX) {
-        free(c);
         forth_error(f, "TUPLE: name too long: %.*s", (int)len, name);
     }
+    memset(c, 0, sizeof(*c));
     snprintf(c->name, sizeof(c->name), "%.*s", (int)len, name);
+    snprintf(c->vocab, sizeof(c->vocab), "%s", current->name);
     c->parent = &t->object;
-    c->next = t->classes;
-    t->classes = c;
     for (;;) {
         const char *s = forth_parse_name(f, &m);
 
@@ -2385,6 +2478,10 @@ PRIM(p_tuple) {
         if (c->nslots == TUPLE_SLOTS_MAX) {
             forth_error(f, "TUPLE: %s has too many slots", c->name);
         }
+        if (m + ACCESSOR_ROOM > WORD_NAME_MAX) {   /* (said before the name is a slot's: one with no accessors was a
+                                                    * slot for good, and the vocabulary left `accessors`) */
+            forth_error(f, "TUPLE: %.*s: a name too long for its accessors", (int)m, s);
+        }
         k = slot_name(f, s, m, is_float);
         if (k < 0) {   /* a name new to the slots: its accessors */
             const char *sn;
@@ -2408,13 +2505,18 @@ PRIM(p_tuple) {
         TupleClass *was = old != NULL && forth_code_of(old) == CODE_CONSTANT ? (TupleClass *)old->body[0] : NULL;
         TupleClass *k2;
 
-        for (k2 = c->next; was != NULL && k2 != NULL && k2 != was; k2 = k2->next) {
+        for (k2 = t->classes; was != NULL && k2 != NULL && k2 != was; k2 = k2->next) {
         }
         if (was != NULL && k2 == was && was->parent == c->parent && was->nslots == c->nslots &&
             memcmp(was->slot, c->slot, (size_t)c->nslots * sizeof(c->slot[0])) == 0) {
-            t->classes = c->next;
-            free(c);
             c = was;
+        } else {
+            if ((c = malloc(sizeof(TupleClass))) == NULL) {
+                forth_error(f, "TUPLE: out of memory");
+            }
+            *c = being;
+            c->next = t->classes;
+            t->classes = c;
         }
     }
     forth_constant(f, c->name, (Cell)c);   /* the class */
@@ -2559,7 +2661,7 @@ PRIM(p_method) {
         forth_error(f, "M: %s: not a generic word", gw->name);
     }
     g = (Generic *)gw->body[0];
-    forth_execute(f, forth_find(f, ":noname", 7));
+    forth_execute(f, forth_in_vocab(f->core, ":noname", 7));
     def = (Word *)POP();
     f->top_sp = f->t->sp;
     snprintf(name, sizeof(name), "%s:%s", c->name, g->name);   /* (its name, for the call chain: not findable) */
@@ -2990,11 +3092,49 @@ static void object_contents(Forth *f, const ObjectSlot *sl, void (*each)(Forth *
 typedef struct Moving {
     int to, from, depth;
     int breathing;   /* by its task's own word (rescue): a long move counted against the slice, giving way */
+    Cell *todo;      /* those moved whose own are still to look at (not breathing: C's memory, no turn between) ... */
+    size_t ntodo, cap;
+    Cell list;       /* ... or (breathing) a list of the task's own: let go with its region if the task ends there */
+    int failed;      /* no memory to note one (not breathing: it stays where it was - nothing raised) */
 } Moving;
-static void object_move_as(Forth *f, ObjectSlot *sl, const Moving *as);
 
+/* sl into the region, and noted: its own are looked at in their turn. By a list, not by calls one inside another:
+ * those stopped at OBJECT_DEPTH_MAX with an error - the object half moved, the rest left in a region that ends - and
+ * a message sent (its copy was within the depth) could be too deep as it arrived, looked through another way round:
+ * the error was raised in the middle of the delivery, which never went on. A move has no depth now. */
+static void move_take(Forth *f, ObjectSlot *sl, Moving *m, int noted) {
+    struct ForthObjects *o = f->objects;
+    Cell x = REF(sl->at);
+
+    if (!noted) {   /* (the one asked for: its own looked at straight away - most hold nothing, and need no list) */
+    } else if (m->breathing) {
+        if (m->list == 0) {
+            m->list = REF(new_list(f));
+            sl = object_of(f, x);
+        }
+        list_add(f, object_of(f, m->list)->at, x);   /* (no memory: its error, the object where it was) */
+    } else {
+        if (m->ntodo == m->cap) {
+            size_t cap = m->cap ? m->cap * 2 : 32;
+            Cell *more = realloc(m->todo, cap * sizeof(Cell));
+
+            if (more == NULL) {
+                m->failed = 1;
+                return;
+            }
+            m->todo = more;
+            m->cap = cap;
+        }
+        m->todo[m->ntodo++] = x;
+    }
+    region_unlist(o, sl);
+    sl->region = m->to;   /* (before its own are looked at: a list holding itself is moved already) */
+    if (m->to > 0) {
+        region_note(f, sl);
+    }
+}
 static void move_content(Forth *f, ObjectSlot *c, void *ctx) {
-    const Moving *m = ctx;
+    Moving *m = ctx;
     const struct ForthObjects *o = f->objects;
 
     if (c->region == m->to || c->region == 0) {
@@ -3004,34 +3144,53 @@ static void move_content(Forth *f, ObjectSlot *c, void *ctx) {
         return;
     }
     if (m->from == 0 ? transient(o, c->region) : region_within(o, c->region, m->from)) {
-        Moving in = *m;
-
-        in.depth++;
-        object_move_as(f, c, &in);
+        move_take(f, c, m, 1);
     }
 }
 
 /* sl into region `to`, and what it holds from region `from` (or inside it; 0: from any region that ends) */
-static void object_move_as(Forth *f, ObjectSlot *sl, const Moving *m) {
+static void object_move_as(Forth *f, ObjectSlot *sl, Moving *m) {
     struct ForthObjects *o = f->objects;
 
-    if (m->depth > OBJECT_DEPTH_MAX) {
-        forth_error(f, "objects inside objects deeper than %d, moved with one", OBJECT_DEPTH_MAX);
+    m->todo = NULL;
+    m->ntodo = m->cap = 0;
+    m->list = 0;
+    m->failed = 0;
+    move_take(f, sl, m, 0);
+    object_contents(f, sl, move_content, m);
+    for (;;) {
+        Cell x;
+        ObjectSlot *next;
+
+        if (m->breathing) {
+            List *l = m->list != 0 && object_of(f, m->list) != NULL ? object_of(f, m->list)->at : NULL;
+
+            if (l == NULL || l->n == 0) {
+                break;
+            }
+            x = l->items[--l->n];
+        } else {
+            if (m->ntodo == 0) {
+                break;
+            }
+            x = m->todo[--m->ntodo];
+        }
+        if ((next = object_of(f, x)) != NULL) {   /* (let go meanwhile, by another's turn: nothing of it to move) */
+            object_contents(f, next, move_content, m);
+        }
+        /* (a tree of a hundred thousand objects takes ten milliseconds to move: counted, and the task gives way -
+         *  here, with nothing of the table's held: others' turns may grow it. What is half moved is the task's own) */
+        if (m->breathing && ++o->moved % BREATH_OBJECTS == 0 && forth_give_way(f, forth_work_steps(&o->moving_since))) {
+            (void)forth_work_steps(&o->moving_since);   /* (others have had turns: their time isn't this work's) */
+        }
     }
-    region_unlist(o, sl);
-    sl->region = m->to;   /* (first: a list holding itself is moved already as its items are looked at) */
-    if (m->to > 0) {
-        region_note(f, sl);
-    }
-    object_contents(f, sl, move_content, (void *)(uintptr_t)m);
-    /* (a tree of a hundred thousand objects takes ten milliseconds to move: counted, and the task gives way - here,
-     *  with nothing of the table's held: others' turns may grow it. What is half moved is the task's own) */
-    if (m->breathing && ++o->moved % BREATH_OBJECTS == 0 && forth_give_way(f, forth_work_steps(&o->moving_since))) {
-        (void)forth_work_steps(&o->moving_since);   /* (others have had turns: their time isn't this work's) */
+    free(m->todo);
+    if (m->list != 0 && object_of(f, m->list) != NULL) {
+        object_free(f, object_of(f, m->list));
     }
 }
 static void object_move(Forth *f, ObjectSlot *sl, int to, int from, int depth) {
-    Moving m = {to, from, depth, 0};
+    Moving m = {to, from, depth, 0, NULL, 0, 0, 0, 0};
 
     object_move_as(f, sl, &m);
 }
@@ -3041,7 +3200,7 @@ static void object_move(Forth *f, ObjectSlot *sl, int to, int from, int depth) {
  * went on in what the owner had freed. That one is moved in a step. */
 static void object_move_by_task(Forth *f, ObjectSlot *sl, int to, int from) {
     const struct ForthObjects *o = f->objects;
-    Moving m = {to, from, 0, 0};
+    Moving m = {to, from, 0, 0, NULL, 0, 0, 0, 0};
 
     m.breathing = sl->region > 0 && !o->regions[sl->region].lasting && region_within(o, f->t->region, sl->region);
     f->objects->moving_since = 0;   /* (the clock first looked at after the first few: most are no more) */
@@ -3059,7 +3218,7 @@ static void free_content(Forth *f, ObjectSlot *c, void *ctx) {
 
 /* sl let go, and what it holds in that region (a message's objects, never delivered) */
 static void object_free_deep(Forth *f, ObjectSlot *sl, int region, int depth) {
-    Moving m = {0, region, depth, 0};
+    Moving m = {0, region, depth, 0, NULL, 0, 0, 0, 0};
 
     if (depth > OBJECT_DEPTH_MAX) {
         return;   /* (what is deeper stays: freed with the Forth) */
@@ -3212,6 +3371,39 @@ size_t forth_region_bytes(Forth *f, int region) {
     }
     return n;
 }
+/* every region's objects and bytes at once, each with what the regions inside it hold: one walk of the objects
+ * (`.actors` - a walk for each actor is the square of a big system's size: 8000 actors of 30 objects, 8 s). Two
+ * arrays of *n, by region - the caller's to free; 0: no memory for them */
+int forth_regions_tally(Forth *f, long **objects, size_t **bytes, int *n) {
+    struct ForthObjects *o = f->objects;
+    int regions = o != NULL ? o->nregions : 0, i, r;
+    ObjectSlot *sl;
+
+    *n = regions;
+    *objects = calloc((size_t)regions + 1, sizeof(long));
+    *bytes = calloc((size_t)regions + 1, sizeof(size_t));
+    if (*objects == NULL || *bytes == NULL) {
+        free(*objects);
+        free(*bytes);
+        *objects = NULL;
+        *bytes = NULL;
+        return 0;
+    }
+    if (o == NULL) {
+        return 1;
+    }
+    EACH_SLOT(o, sl, i) {
+        if (object_live(sl) && sl->region > 0) {
+            size_t size = object_bytes(sl);
+
+            for (r = sl->region; r > 0; r = o->regions[r].parent) {
+                (*objects)[r]++;
+                (*bytes)[r] += size;
+            }
+        }
+    }
+    return 1;
+}
 long forth_region_objects(Forth *f, int region) {
     long counts[OBJ_GONE] = {0};
 
@@ -3335,10 +3527,12 @@ static void pack_object(Forth *f, ForthBytes *b, const ObjectSlot *sl, int depth
     } else {
         const Cell *t = sl->at;
         const TupleClass *c = (const TupleClass *)t[0];
-        uint8_t len = (uint8_t)strlen(c->name);
+        uint8_t len = (uint8_t)strlen(c->name), vlen = (uint8_t)strlen(c->vocab);
         int i;
 
         pack_tag(f, b, PACK_TUPLE);
+        pack_bytes(f, b, &vlen, 1);   /* (its vocabulary and its name: two classes may have one name) */
+        pack_bytes(f, b, c->vocab, vlen);
         pack_bytes(f, b, &len, 1);
         pack_bytes(f, b, c->name, len);
         pack_cell(f, b, c->nslots);
@@ -3371,10 +3565,11 @@ static int unpack_bytes(Unpacking *u, void *out, size_t n) {
     return 1;
 }
 
-static TupleClass *class_named(Forth *f, const char *name) {
+static TupleClass *class_named(Forth *f, const char *vocab, const char *name) {
     TupleClass *c;
 
-    for (c = tuples(f)->classes; c != NULL && strcmp(c->name, name) != 0; c = c->next) {
+    for (c = tuples(f)->classes; c != NULL && (strcmp(c->name, name) != 0 || strcmp(c->vocab, vocab) != 0);
+         c = c->next) {
     }
     return c;
 }
@@ -3391,16 +3586,20 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
         return unpack_bytes(u, out, sizeof(Cell));
     }
     if (tag == PACK_TUPLE) {
-        char name[WORD_NAME_MAX + 1];
+        char name[WORD_NAME_MAX + 1], vocab[VOCAB_NAME_MAX + 1];
         uint8_t len;
         TupleClass *c;
         Cell *t = NULL;
 
+        if (!unpack_bytes(u, &len, 1) || len > VOCAB_NAME_MAX || !unpack_bytes(u, vocab, len)) {
+            return 0;
+        }
+        vocab[len] = 0;
         if (!unpack_bytes(u, &len, 1) || len > WORD_NAME_MAX || !unpack_bytes(u, name, len)) {
             return 0;
         }
         name[len] = 0;
-        if (!unpack_bytes(u, &n, sizeof(n)) || (c = class_named(f, name)) == NULL || c->nslots != n) {
+        if (!unpack_bytes(u, &n, sizeof(n)) || (c = class_named(f, vocab, name)) == NULL || c->nslots != n) {
             return 0;   /* (no such class here, or another of that name) */
         }
         if (make) {
@@ -3540,18 +3739,33 @@ int forth_object_fits(Forth *f, const uint8_t **p, const uint8_t *end) {
     return 1;
 }
 
+/* (the making, a function of its own: nothing of it lives across forth_object_unpack's setjmp) */
+static NOT_IN_LINE void unpack_made(Forth *f, const uint8_t **p, const uint8_t *end, Cell *out) {
+    Unpacking u = {*p, end};
+
+    unpack_value(f, &u, 1, out);
+    *p = u.p;
+}
 int forth_object_unpack(Forth *f, const uint8_t **p, const uint8_t *end, Cell *out) {
-    Unpacking look = {*p, end}, u = {*p, end};
-    int region = f->t->region;
+    Unpacking look = {*p, end};
+    jmp_buf jb, *prev = f->catch;
+    volatile int region = f->t->region;
     Cell x = 0;
 
     if (!unpack_value(f, &look, 0, &x)) {
         return 0;
     }
+    if (setjmp(jb) != 0) {   /* (no memory for it: not made - and the task not left making its objects in the post,
+                              * which no handler's end lets go) */
+        f->t->region = region;
+        f->catch = prev;
+        return 0;
+    }
+    f->catch = &jb;
     f->t->region = post_region(f);   /* (on its way: the receiving handler's as it is delivered - forth_objects_take) */
-    unpack_value(f, &u, 1, out);
+    unpack_made(f, p, end, out);
     f->t->region = region;
-    *p = u.p;
+    f->catch = prev;
     return 1;
 }
 
@@ -3850,6 +4064,15 @@ PRIM(p_s_at) {   /* s-at ( addr len m -- value true | false ) */
 
     push_found(f, m, map_slot(f, m, &k));
 }
+/* s-place ( addr len m -- i | -1 ) where the key's entry is among the map's - the order `keys` gives them in, and
+ * map-each walks them: a number to compare with another key's of the same map, no more (-1: no such key) */
+PRIM(p_s_place) {
+    Map *m = map_arg(f, POP(), "s-place");
+    Key k = text_arg(f, "s-place");
+    Cell slot = map_slot(f, m, &k);
+
+    PUSH(slot >= 0 ? (Cell)m->index[slot] : -1);
+}
 PRIM(p_s_at_store) {   /* s-at! ( value addr len m -- ) */
     Map *m = map_arg(f, POP(), "s-at!");
     Key k = text_arg(f, "s-at!");
@@ -3898,9 +4121,11 @@ PRIM(p_fields_to_map) {
             }
             name[i] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
         }
-        for (v = colon + 1, v_end = s + end; v < v_end && isspace((unsigned char)*v); v++) {
+        /* (RFC 9110's optional whitespace: a space, a tab. Not isspace - a vertical tab or a form feed before
+         *  `chunked` is part of the value, as it is to a proxy in front that then reads the body another way) */
+        for (v = colon + 1, v_end = s + end; v < v_end && (*v == ' ' || *v == '\t'); v++) {
         }
-        for (; v_end > v && isspace((unsigned char)v_end[-1]); v_end--) {
+        for (; v_end > v && (v_end[-1] == ' ' || v_end[-1] == '\t'); v_end--) {
         }
         v_len = (size_t)(v_end - v);
         k = text_key(f, name, name_len);
@@ -4205,7 +4430,9 @@ typedef struct Copying {   /* the objects copied so far, each with its copy: by 
 } Copying;
 #define COPYING_FIRST 16
 
-static int copied_with(const ObjectSlot *c) { return c != NULL && !c->permanent && c->region != 0; }
+/* (a map's key is its map's, wherever the map is - let go with it: sent by itself, from the map's `keys`, it went as
+ *  it was, and named nothing once the sender's map was gone) */
+static int copied_with(const ObjectSlot *c) { return c != NULL && !c->permanent && (c->region != 0 || c->owned); }
 static Cell *copying_at(Copying *c, Cell x) {
     size_t k = (size_t)((UCell)x * 0x9E3779B97F4A7C15ull >> 32) & (c->cap - 1);
 
@@ -5567,7 +5794,7 @@ void forth_objects_words(Forth *f) {
         {"build-mark@", p_build_mark, "( -- x )"}, {"build-mark!", p_build_mark_store, "( x -- )"},
         {"build-at", p_build_at, "( -- b n )"},
         {"}", p_brace_close, NULL}, {"dispose", p_dispose, "( obj -- )"}, {"rescue", p_rescue, "( obj -- obj )"},
-        {"rescue-all", p_rescue_all, "( obj -- obj )"}, {"rescue-handler", p_rescue_handler, "( obj -- obj )"}, {"permanent", p_permanent, "( obj -- obj )"}, {"object?", p_object_q, "( x -- flag )"},
+        {"rescue-all", p_rescue_all, "( obj -- obj )"}, {"rescue-handler", p_rescue_handler, "( obj -- obj )"}, {"permanent", p_permanent, "( obj -- obj )"}, {"object?", p_object_q, "( x -- flag )"}, {"reference?", p_reference_q, "( x -- flag )"},
         {"collect-always!", p_collect_always, "( flag -- )"}, {"objects-collected", p_collected, "( -- n )"},
         {"objects", p_objects, "( -- n )"}, {".objects", p_dot_objects, "( -- )"}, {"timed", p_timed, "( xt -- )"},
         {"(scratch-open)", p_scratch_open, "( -- region )"}, {"(scratch-close)", p_scratch_close, "( region -- )"},
@@ -5589,7 +5816,7 @@ void forth_objects_words(Forth *f) {
         {"s-join", p_s_join, "( l a n -- a' n' )"},
         {"<map>", p_map_new, "( -- m )"}, {"at", p_at, "( key m -- value true | false )"},
         {"at!", p_at_store, "( value key m -- )"}, {"key?", p_key_q, "( key m -- flag )"},
-        {"delete-at", p_delete_at, "( key m -- )"}, {"s-at", p_s_at, "( a n m -- value true | false )"},
+        {"delete-at", p_delete_at, "( key m -- )"}, {"s-at", p_s_at, "( a n m -- value true | false )"}, {"s-place", p_s_place, "( a n m -- i )"},
         {"s-at!", p_s_at_store, "( value a n m -- )"}, {"fields>map", p_fields_to_map, "( a n max m -- flag )"}, {"s-key?", p_s_key_q, "( a n m -- flag )"},
         {"s-delete-at", p_s_delete_at, "( a n m -- )"}, {"s-hash", p_s_hash, "( a n -- n )"},
         {"(json>)", p_json_read, "( a n null true false xt max -- v )"}, {"(>json)", p_json_write, "( v null true false class -- s len )"}, {"s-key-after", p_s_key_after, "( a n m -- s true | false )"},

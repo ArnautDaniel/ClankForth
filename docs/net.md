@@ -53,7 +53,8 @@ An actor that doesn't handle one of them doesn't hear it (they are the kernel's 
   `net-consume`. A request split over several reads is all there: take it when it is whole.
 - `net-consume ( n conn -- )`: the first n bytes taken.
 - `net-close ( conn -- )`: closed once what is to go has gone (a listener at once). No `net-closed` comes for it; its
-  handle names nothing from then. A connection closed so has its sending shut and what still comes read and let go
+  handle names nothing from then. What is to go waits for the other end to take it: one that takes none of it in 20 s
+  isn't reading, and the connection is let go, what waited dropped. A connection closed so has its sending shut and what still comes read and let go
   till the other end closes (2 s at most): closed at once with bytes unread, the system would reset it, and the other
   end could lose the answer before it (a 413 sent before the body).
 - `net-input-max! ( n conn -- )`: what has come and not been taken, at most (64 MiB at first) - past it the socket isn't

@@ -966,10 +966,19 @@ int forth_task_may_wait(Forth *f, const Word *w) {
      * that cell is it, called directly, not through execute) */
     return forth_native_in_coroutine(f) || (f->t->ip != NULL && (const Word *)f->t->ip[-1] == w);
 }
-int forth_task_sleep(Forth *f, long ms) {
+/* the clock's time `ms` from `now` (none before now); a time past the last there can be is the last - a wait of
+ * "for ever" asked as the largest number is a long wait, not a sum that wrapped to the past */
+long long forth_ms_after(long long now, Cell ms) {
+    if (ms < 0) {
+        ms = 0;
+    }
+    return (long long)ms > LLONG_MAX - now ? LLONG_MAX : now + (long long)ms;
+}
+
+int forth_task_sleep(Forth *f, Cell ms) {
     struct ForthTaskSys *sys = task_sys(f, f->t);
 
-    sys->wake_ms = monotonic_ms() + ms;
+    sys->wake_ms = forth_ms_after(monotonic_ms(), ms);
     f->yielded = 1;
     if (forth_native_in_coroutine(f)) {
         do {   /* (not ready till its time: it shouldn't go on sooner, but if it does, it waits again) */
@@ -994,6 +1003,8 @@ int forth_task_slept(Forth *f) {
 long long forth_task_wake_ms(const Task *t) { return t->sys != NULL ? t->sys->wake_ms : 0; }
 /* it waits so many frames (`wait`): where nothing counts them, for ever */
 int forth_task_waits_frames(const Task *t) { return t->state == TASK_WAITING; }
+/* its last turn ended because its slice did (or a word of C's gave way in its middle) - no wait its code asked for */
+int forth_task_gave_way(const Task *t) { return t->sys != NULL && t->sys->gave_way; }
 int forth_task_urgent(Forth *f, const Task *t) {
     const struct ForthTaskSys *sys = t->sys;
 
@@ -1514,10 +1525,18 @@ PRIM(p_j) {
     PUSH(f->t->rs[f->t->rp - 4]);
 }
 PRIM(p_leave) {
+    Cell *to;
+
     if (f->t->rp < 3) {
         forth_error(f, "leave: not in a do loop");
     }
-    IP = (Cell *)f->t->rs[f->t->rp - 3];
+    to = (Cell *)f->t->rs[f->t->rp - 3];
+    /* (where the loop ends, as `do` wrote it: code. With no loop open it is whatever cells are there - a number, and
+     *  the next step was fetched from it) */
+    if ((uint8_t *)to < f->mem || (uint8_t *)to >= f->here || (uintptr_t)to % sizeof(Cell) != 0) {
+        forth_error(f, "leave: not in a do loop");
+    }
+    IP = to;
     f->t->rp -= 3;
 }
 PRIM(p_unloop) {
@@ -2193,6 +2212,21 @@ static void leave_frame(Forth *f) {
 }
 
 static int compile_inline(Forth *f, Word *w);
+static void p_quote_end(Forth *f, Word *w);
+static void p_paren(Forth *f, Word *w);
+static void p_backslash(Forth *f, Word *w);
+
+/* A quotation's machine code is not made at its `;]` but as the word after it has been dealt with: a walk or a
+ * combinator laid round the quotation's code (lay_in_place) has no use for it - made first, most of the library's
+ * quotations were translated twice, the first copy left in the code's memory, called by nothing. */
+static void quotation_made(Forth *f) {
+    Word *q = f->unmade;
+
+    f->unmade = NULL;
+    if (q != NULL && (const uint8_t *)f->unmade_end <= f->here && is_word(f, (Cell)q)) {   /* (still there) */
+        forth_native_compile(f, q, f->unmade_end);
+    }
+}
 
 static void interpret(Forth *f) {
     for (;;) {
@@ -2202,6 +2236,12 @@ static void interpret(Forth *f) {
         Cell x;
         Float fx;
 
+        if (f->unmade != NULL) {   /* (the word after its `;]` is this one: after it, then) */
+            if (f->unmade_seen) {
+                quotation_made(f);
+            }
+            f->unmade_seen = 1;
+        }
         if (n == 0) {
             return;
         }
@@ -2224,10 +2264,21 @@ static void interpret(Forth *f) {
                 leave_frame(f);
             }
             if (w == f->w_jump && f->compiling) {   /* (it would leave for a local) */
-                if (f->locals.frame_size != NULL && !f->locals.quotation) {
-                    forth_error(f, "jump: not from a word with locals");
+                struct ForthLocals *l = &f->locals;
+
+                if (l->frame_size != NULL && !l->quotation) {
+                    if (l->n > 0) {
+                        forth_error(f, "jump: not from a word with locals");
+                    }
+                    comma(f, (Cell)f->w_unlocals);   /* (a frame no {: made - a quotation's, run where it lies: left) */
+                } else if (l->quotation && l->cells > 0 && l->n == 0 && !l->captures) {
+                    comma(f, (Cell)f->w_unqframe);   /* (likewise: `;]` keeps the frame, for its cells) */
+                } else {
+                    l->jumps = 1;
                 }
-                f->locals.jumps = 1;
+            }
+            if (f->compiling && (w == f->w_tor || w == f->w_rfrom || w == f->w_rdrop || w == f->w_rfetch)) {
+                f->locals.held = 1;
             }
             if (f->compiling && !(w->flags & WORD_IMMEDIATE)) {
                 Word *other = ambiguous(f, w, s, n);
@@ -2256,6 +2307,12 @@ static void interpret(Forth *f) {
                     forth_error(f, "%.*s: the compiler's word, only in compiled code", (int)n, s);
                 }
                 forth_execute(f, w);
+                if (f->compiling && w->code != p_quote_end && w->code != p_paren && w->code != p_backslash) {
+                    /* (a word of the compiler's run since the last quotation - `then`, `else`, `begin`: a branch
+                     *  may land here now, so a combinator after it is not laid over that quotation's literal.
+                     *  `if [: a ;] else [: b ;] then each` had its branch left pointing into the walk.) */
+                    f->nquoted = 0;
+                }
             }
         } else if (parse_int(f, s, n, &x)) {
             if (f->compiling) {
@@ -2549,6 +2606,19 @@ static void include_file(Forth *f, const char *path, size_t plen) {
 }
 
 /* a definition an error left unfinished: dropped, its space given back; back to interpreting */
+/* the compiler as it was (`compiling`), after an error: with no definition open and nothing being compiled, no
+ * quotation is open either - one begun at the prompt and failed (`[: 1 nosuch ;]` evaluated in a catch, or by a task)
+ * left its `[:` counted and its locals named: four of them, and the next was "nested too deep"; a task's left the
+ * interpreter compiling whatever came next */
+static void compiler_back(Forth *f, int compiling) {
+    f->compiling = compiling;
+    if (!f->compiling && f->defining == NULL) {
+        memset(&f->locals, 0, sizeof(f->locals));
+        f->nlocals_saved = 0;
+        f->nquoted = 0;
+        f->unmade = NULL;
+    }
+}
 static void drop_definition(Forth *f) {
     Word *d = f->defining;
 
@@ -2669,11 +2739,12 @@ int forth_include(Forth *f, const char *path) {
 int forth_call(Forth *f, Word *w) {
     jmp_buf jb, *prev = f->catch;
     int depth = f->depth, views = f->nviews, nsrc = f->nsrc;
+    volatile int compiling = f->compiling;
     Cell *ip = IP;
     Task *t = f->t;
     int rp = t->rp, fp = t->fp, lp = t->lp, closure_lp = t->closure_lp;   /* (a primitive's caller's, as it was) */
     int nmarks = t->nmarks, region = t->region;
-    Word *defining = f->defining;
+    Word *volatile defining = f->defining;   /* (read after a longjmp) */
 
     if (setjmp(jb) != 0) {
         forth_regions_unwind(f, t, region);
@@ -2694,6 +2765,7 @@ int forth_call(Forth *f, Word *w) {
         if (f->defining != defining) {   /* (a definition begun inside it, unfinished) */
             drop_definition(f);
         }
+        compiler_back(f, f->defining != NULL ? f->compiling : compiling);
         return -1;
     }
     f->catch = &jb;
@@ -2906,7 +2978,7 @@ PRIM(p_defer) {
     const char *name = parse_name(f, &len, "defer");
 
     new_word(f, name, len, dodefer);
-    comma(f, (Cell)forth_find(f, "noop", 4));
+    comma(f, (Cell)in_vocab(f->core, "noop", 4));
     f->deferred = f->latest;
     f->deferred_in = source(f);
     f->deferred_at = source(f)->pos;
@@ -3059,7 +3131,18 @@ PRIM(p_strings) {
         body[2 * i + 1] = (Cell)lens[i];
     }
 }
-PRIM(p_docompile) { comma(f, (Cell)f->w_does); }   /* does> */
+PRIM(p_docompile) {   /* does> */
+    if (f->locals.frame_size != NULL && !f->locals.quotation) {
+        /* (the defining part's frame left: (does>) returns from it by what is on the return stack - with the frame
+         *  there, a cell of it. The part after does> is code of its own: its locals its own.) */
+        comma(f, (Cell)f->w_unlocals);
+    }
+    comma(f, (Cell)f->w_does);
+    if (!f->locals.quotation) {
+        memset(&f->locals, 0, sizeof(f->locals));
+        f->nquoted = 0;
+    }
+}
 /* >body ( xt -- addr ) a word's data: a created word's (a variable's, a value's, a deferred word's ...) - not a
  * primitive's, which has none (its address would be the next word's header), nor a colon definition's code */
 PRIM(p_tobody) {
@@ -3927,9 +4010,13 @@ PRIM(p_quote_begin) {
     Word *q;
 
     if (f->compiling) {
-        comma(f, (Cell)forth_find(f, "branch", 6));
+        comma(f, (Cell)f->w_branch);   /* (the compiler's own: a word of the program's named branch was laid here) */
         comma(f, 0);
         slot = (Cell *)(f->here - sizeof(Cell));
+    } else if (f->defining != NULL) {   /* (`[ [: ... ;] ]`: its header would land in the middle of the
+                                         *  definition's code) */
+        forth_error(f, "[: between [ and ], while %.*s is being compiled (write it in the definition, or before it)",
+                    (int)f->defining->len, f->defining->name);
     }
     align_here(f);
     q = allot(f, sizeof(Word));   /* not linked into a vocabulary: it has no name */
@@ -4005,7 +4092,14 @@ PRIM(p_quote_end) {
         forth_error(f, "jump: not from a quotation with locals (its own, or its word's)");
     }
     forth_check_quotation(f, q);
-    forth_native_compile(f, q, (const Cell *)f->here);
+    quotation_made(f);   /* (one before it, still waiting) */
+    if (slot != NULL) {   /* (in a definition: once the word after it is known - quotation_made) */
+        f->unmade = q;
+        f->unmade_end = (const Cell *)f->here;
+        f->unmade_seen = 0;
+    } else {
+        forth_native_compile(f, q, (const Cell *)f->here);
+    }
     if (f->nlocals_saved > 0) {
         f->locals = f->locals_saved[--f->nlocals_saved];
         f->top_sp = f->top_sp_saved[f->nlocals_saved];
@@ -4100,7 +4194,7 @@ static void lay_walk(Forth *f, Word *w, int q) {
  *
  * `[: q ;] each` called q for each item: a call, a frame of q's own if it has locals, and - a closure, which most
  * are - its word's frame looked for through q's each time one of the word's locals was read. A walk whose quotation
- * names a local was eight times a `do` loop's cost an item. So the combinator is laid round q's code instead, which
+ * names a local was about four times a `do` loop's cost an item. So the combinator is laid round q's code instead, which
  * stays where it is: its last exit becomes a branch on, the combinator's code comes after it and branches back into
  * it - no call, and q's locals are cells of the frame around it (the word's own, or the quotation's it is in):
  *
@@ -4113,8 +4207,14 @@ static void lay_walk(Forth *f, Word *w, int q) {
  * Its code is not moved, so nothing in it is but the locals' places: its own are after the frame's others (base on),
  * its word's are the frame's (`outer@ 1 i` is `outer@ 0 i`: this frame), those further out one frame nearer. What
  * can't be: an exit in its middle, a `jump`, a quotation inside it that uses its locals or its word's (a closure made
- * there has the places written into code of its own), a frame to make inside an if or a loop. Then it is called, as
- * ever. The quotation's word is left, called by nothing. ---- */
+ * there has the places written into code of its own); a frame to make - the word has none, the quotation has locals -
+ * inside an if or a loop, or over what the word put on the return stack (>r: its r> would take a cell of the frame).
+ * Then it is called, as ever. The quotation's word is left, called by nothing, its machine code never made
+ * (quotation_made).
+ *
+ * The cells one quotation is given are the next one's too, if the word has named no cell since: two quotations of a
+ * word, each run where it lies, are never both running - so a word's frame is as large as its largest needs, not all
+ * of them together (a word that calls itself has such a frame at every depth). ---- */
 
 #define IN_PLACE_CELLS_MAX 16   /* a quotation's locals, at most, to be the frame's around it */
 
@@ -4141,15 +4241,13 @@ static int code_operands(Forth *f, const Word *w, const Cell *p) {
 /* q's code, from body to tail, as it is reached (its branches followed): can it run in the frame around it? `move`:
  * it can, and each local's place in it is made its place there - q's own from cell `base` on. *branched: it has a
  * branch (or a loop) of its own */
-static int place_ops(Forth *f, Cell *body, const Cell *tail, int base, int move, int *branched) {
+static int place_ops(Forth *f, Cell *body, const Cell *tail, int base, int move, int *branched, uint8_t *seen,
+                     size_t *todo) {   /* (seen, todo: room for a cell each of the code, and one more) */
     size_t n = (size_t)(tail - body), ntodo = 0, i;
-    uint8_t *seen = calloc(n + 1, 1);
-    size_t *todo = malloc((n + 1) * sizeof(size_t));
-    int ok = seen != NULL && todo != NULL;
+    int ok = 1;
 
-    if (ok) {
-        todo[ntodo++] = 0;
-    }
+    memset(seen, 0, n + 1);
+    todo[ntodo++] = 0;
     while (ok && ntodo > 0) {
         for (i = todo[--ntodo]; ok && i < n && !seen[i]; ) {
             Word *w = (Word *)body[i];
@@ -4192,8 +4290,6 @@ static int place_ops(Forth *f, Cell *body, const Cell *tail, int base, int move,
             i += 1 + (size_t)operands;
         }
     }
-    free(seen);
-    free(todo);
     return ok;
 }
 
@@ -4238,25 +4334,47 @@ static int lay_in_place(Forth *f, Word *w, int k) {
     int counted = w == f->w_each_index || w == f->w_map_index || w == f->w_find_index || /* (a cell counts the items - */
                   w == f->w_count;                                                      /*  count: those it holds for) */
     int cells = f->quoted[k].cells, own = cells + counted, frame_new = own > 0 && o->frame_size == NULL, base, at;
-    int branched = 0;
+    int branched = 0, ok;
+    uint8_t *seen;
+    size_t *todo;
 
     if (slot == NULL || tail == NULL || !f->quoted[k].plain || cells > IN_PLACE_CELLS_MAX ||
-        (frame_new && (o->quotation || f->t->sp != f->top_sp)) || (f->quoted[k].closure && o->frame_size == NULL) ||
-        !place_ops(f, body, tail, 0, 0, &branched)) {
+        (frame_new && (o->quotation || o->held || f->t->sp != f->top_sp)) ||
+        (own > 0 && o->quotation && o->jumps) ||   /* (a `jump` laid in it already, as from code with no frame) */
+        (f->quoted[k].closure && o->frame_size == NULL)) {
         return 0;
     }
-    if ((w == f->w_filter || w == f->w_find) && !f->quoted[k].closure && cells == 0 && !branched) {
+    seen = malloc((size_t)(tail - body) + 1);
+    todo = malloc(((size_t)(tail - body) + 1) * sizeof(size_t));
+    ok = seen != NULL && todo != NULL && place_ops(f, body, tail, 0, 0, &branched, seen, todo);
+    if (ok && (w == f->w_filter || w == f->w_find) && !f->quoted[k].closure && cells == 0 && !branched) {
         /* (a test with no local and no branch, called: machine code writes such a call into the walk - its test
          *  and the item's reading one run, where laid round it they are two: 11% of a filter's time, measured) */
+        ok = 0;
+    }
+    if (!ok) {
+        free(seen);
+        free(todo);
         return 0;
     }
     if (f->quoted[k].closure && f->quoted[k].at[1] == o->cells - CLOSURE_CELLS) {   /* (the closure not made: its cells) */
         o->cells -= CLOSURE_CELLS;
     }
-    base = o->cells;
+    base = o->place_end == o->cells && o->place_end > o->place_at ? o->place_at : o->cells;   /* (the last one's) */
     at = base + cells;   /* (the items' count) */
-    (void)place_ops(f, body, tail, base, 1, &branched);
-    o->cells += own;
+    (void)place_ops(f, body, tail, base, 1, &branched, seen, todo);   /* (as it was looked through: nothing to fail) */
+    free(seen);
+    free(todo);
+    if (base + own > o->cells) {
+        o->cells = base + own;
+    }
+    if (own > 0) {
+        o->place_at = base;
+        o->place_end = o->cells;
+    }
+    if (f->unmade == q) {   /* (its machine code: never made) */
+        f->unmade = NULL;
+    }
     forth_native_unused(f, q);
     here_back(f, (uint8_t *)tail);
     if (walk) {   /* after q's code, each turn: what the walk does with what q left, the next item, and into q again */
@@ -4342,16 +4460,22 @@ static int lay_in_place(Forth *f, Word *w, int k) {
         if (w == f->w_count) {
             lay_local(f, 0, at);
         }
-        if (w == f->w_any || w == f->w_all) {   /* ( x true | false ): the flag alone - all?: none found */
-            lay(f, "dup");
+        if (w == f->w_any || w == f->w_all) {   /* ( x true | false ): the flag alone - all?: none found. Laid as
+                                                 * `if drop true else false then` is: the shape the checker knows a
+                                                 * flagged word by (a `dup` after it, and the word wasn't checked) */
+            Cell *done;
+
             comma(f, (Cell)f->w_0branch);
             skip = (Cell *)f->here;
             comma(f, 0);
-            lay(f, "nip");
+            lay(f, "drop");
+            comma(f, (Cell)f->w_lit); comma(f, w == f->w_any ? -1 : 0);
+            comma(f, (Cell)f->w_branch);
+            done = (Cell *)f->here;
+            comma(f, 0);
             *skip = (Cell)f->here;
-            if (w == f->w_all) {
-                lay(f, "0=");
-            }
+            comma(f, (Cell)f->w_lit); comma(f, w == f->w_any ? 0 : -1);
+            *done = (Cell)f->here;
         } else if (w == f->w_find_index) {   /* ( x true | false ): its place - one was counted after it - or -1 */
             Cell *done;
 
@@ -4430,6 +4554,7 @@ static int compile_inline(Forth *f, Word *w) {
     if (in_place_only(f, w)) {   /* (not this time: the word, called with the quotation) */
         return 0;
     }
+    quotation_made(f);   /* (called: its machine code, before its word's is made with the call in it) */
     for (k = f->nquoted - 1; k >= first; k--) {   /* the literals taken back (the last closures' cells too) */
         if (f->quoted[k].closure && f->locals.frame_size != NULL &&
             f->quoted[k].at[1] == f->locals.cells - CLOSURE_CELLS) {
@@ -4562,7 +4687,7 @@ static void place_back(Forth *f, const CatchPlace *p) {
     if (f->defining != defining) {   /* (a definition begun inside it, unfinished) */
         drop_definition(f);
     }
-    f->compiling = p->compiling_turns ? f->turn_compiling : p->compiling;
+    compiler_back(f, p->compiling_turns ? f->turn_compiling : p->compiling);
 }
 
 /* (threaded) a catch the task may wait in, begun: xt run next by the interpreter, then (catch-end); 0 if it is in
@@ -4858,6 +4983,7 @@ static int turn(Forth *f, Task *t) {
             if (f->defining != defining) {   /* (a definition it began, unfinished) */
                 drop_definition(f);
             }
+            compiler_back(f, (int)f->turn_compiling);   /* (a quotation it began: not the interpreter's to go on in) */
             forth_regions_unwind(f, t, 0);
             if (t->sys != NULL) {
                 t->sys->ncatch = 0;
@@ -4987,6 +5113,17 @@ int forth_task_ready(Forth *f, const Task *t) {
         return 0;
     }
     return t->state == TASK_READY || (t->state == TASK_WAITING && f->frame >= t->wake);
+}
+
+/* what the task waited for is no longer its: the job let go, the sleep over. A killed actor's last words run on the
+ * task its handler waited on - without this, their own write or sleep found the handler's finished one, and took it
+ * for theirs (their arguments left on the stack, their own work not done) */
+void forth_task_wait_over(Task *t) {
+    if (t->sys != NULL) {
+        forth_job_let_go(t->sys->job);
+        t->sys->job = NULL;
+        t->sys->wake_ms = 0;
+    }
 }
 
 void forth_task_free(Forth *f, Task *t) {
@@ -5156,7 +5293,8 @@ PRIM(p_restart) {   /* ( xt -- ) the running task starts over in xt: stacks empt
     yield_check(f, "restart");
     f->t->boot[0] = (Cell)to;
     f->t->boot[1] = (Cell)f->w_halt;
-    forth_regions_unwind(f, f->t, 0);
+    forth_regions_unwind(f, f->t, forth_actor_handler_region(f));   /* (a handler's: what it makes next is still
+                                                                      * its actor's - not the program's, for ever) */
     task_reset(f->t);
     IP = f->t->boot;
     forth_native_restart(f);   /* (a coroutine: its native frames dropped too) */
@@ -5419,6 +5557,7 @@ static void define_core(Forth *f) {
     f->w_tor = forth_find(f, ">r", 2);
     f->w_rfrom = forth_find(f, "r>", 2);
     f->w_rdrop = forth_find(f, "rdrop", 5);
+    f->w_rfetch = forth_find(f, "r@", 2);
     f->w_fetch = forth_find(f, "@", 1);
     f->w_cfetch = forth_find(f, "c@", 2);
     f->w_cstore = forth_find(f, "c!", 2);

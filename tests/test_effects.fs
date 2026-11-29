@@ -214,4 +214,22 @@ T{ error-message s" strict mode" s-find 0>= -> true }T
 false strict!
 T{ strict? s" : leaves-two ( a -- )  dup ;" warns -> false 1 }T   \ (off: a warning again)
 
+testing a local stored more than once - a counter, a sum - leaves the word checked (a number is no word's token)
+T{ s" : counts-up ( -- n ) {: | c :} 0 to c  c 1+ to c  c drop ;" warns -> 1 }T
+T{ s" : counts-ok ( -- n ) {: | c :} 0 to c  c 1+ to c  c ;" warns -> 0 }T
+T{ s" : doubles ( n -- n ) {: n | s :} 1 to s  n 0 ?do  s 2* to s  loop  s s ;" warns -> 1 }T
+testing count, any?, all?, each-index, map-index, find-index right after a quotation: the word still checked
+T{ s" : count-short ( l -- n ) [: 1 > ;] count drop ;" warns -> 1 }T
+T{ s" : count-ok ( l -- n ) [: 1 > ;] count ;" warns -> 0 }T
+T{ s" : any-short ( l -- flag ) [: 1 > ;] any? drop ;" warns -> 1 }T
+T{ s" : any-ok ( l -- flag ) [: 1 > ;] any? ;" warns -> 0 }T
+T{ s" : all-long ( l -- flag ) [: 1 > ;] all? 1 ;" warns -> 1 }T
+T{ s" : all-ok ( l -- flag ) [: 1 > ;] all? ;" warns -> 0 }T
+T{ s" : find-index-long ( l -- i ) [: 1 > ;] find-index 1 ;" warns -> 1 }T
+T{ s" : map-index-long ( l -- l' ) [: + ;] map-index 1 ;" warns -> 1 }T
+T{ { 1 2 3 } dup count-ok  over any-ok  rot dup all-ok  swap dispose -> 2 true false }T
+testing leave where no do loop of the word's is open: a warning (and an error as it runs, not a jump to a number)
+T{ s" : leaves-nothing ( -- ) 1 >r 2 >r 3 >r leave ;" warns -> 1 }T
+T{ s" leaves-nothing" ' evaluate catch 0<> nip nip  error-message s" not in a do loop" s-find 0>= -> true true }T
+
 test-summary
