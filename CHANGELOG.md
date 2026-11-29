@@ -7,7 +7,7 @@ of a host. A release is a commit that moves the version, tagged `vX.Y.Z`.
 
 Changes not yet released are listed under **Unreleased**; a release renames that heading to its version.
 
-## Unreleased
+## 0.9.0 - 2026-11-29
 
 - **Cleanup.** The last options that left a part out: `CLANKFORTH_NODES` (pthreads are required - Linux's and
   MinGW's) and `CLANKFORTH_FOREIGN` (the `c` vocabulary always there), with their stubs and the tests' skips; net.c
