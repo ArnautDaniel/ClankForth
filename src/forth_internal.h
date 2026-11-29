@@ -377,6 +377,7 @@ Word *forth_parse_find(Forth *f, const char *who);
 /* text as a whole number (the base, $ # % too) or a float: 1 if it is one */
 int forth_parse_int(Forth *f, const char *s, size_t n, Cell *out);
 int forth_parse_float(const char *s, size_t n, Float *out);
+int forth_format_needs(const char *fmt, size_t n, int *cells, int *floats);   /* (objects.c) a template's cells, floats */
 /* x's digits in the base (a buffer of the system's: used before the next) */
 const char *forth_format_number(Forth *f, Cell x, int is_unsigned);
 /* what kind of word w is, by its code field */

@@ -5778,6 +5778,35 @@ static int format_spec(const char **p, const char *end, Spec *sp) {
     return 1;
 }
 
+/* what a template takes: its cells (a {s} two, every other spec but {f} one) and its floats; 0 if it can't be read
+ * (the stack checker's, for a template written as a literal) */
+int forth_format_needs(const char *fmt, size_t n, int *cells, int *floats) {
+    const char *p = fmt, *end = fmt + n;
+
+    *cells = 0;
+    *floats = 0;
+    while (p < end) {
+        Spec sp;
+
+        if ((*p == '{' || *p == '}') && p + 1 < end && p[1] == *p) {
+            p += 2;
+            continue;
+        }
+        if (*p++ != '{') {
+            continue;
+        }
+        if (!format_spec(&p, end, &sp)) {
+            return 0;
+        }
+        if (sp.kind == 'f') {
+            ++*floats;
+        } else {
+            *cells += sp.kind == 's' ? 2 : 1;
+        }
+    }
+    return 1;
+}
+
 /* the text made (out NULL: only measured - and its arguments checked, so an error leaves nothing to free); its
  * length. args: the cells, in order; floats likewise. */
 static size_t format_text(Forth *f, const char *fmt, size_t n, const Cell *args, const Float *floats, char *out) {

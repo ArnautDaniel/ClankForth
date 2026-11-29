@@ -26,12 +26,14 @@ variable defining
 : ?defining ( -- s )  defining @ ?dup 0= abort" jsondb.forms: only between form-schema and end-form-schema" ;
 : parsed ( -- a n )  parse-name dup 0= abort" jsondb.forms: a name expected" ;
 : last-field ( -- f )  ?defining fields>> dup empty? abort" jsondb.forms: field: first" last ;
+: no-kind ( a n -- kind )   \ (an error: no kind given back - the 0 only keeps every way's depth the same)
+    s" jsondb.forms: no kind {s} (text int bool date email choice)" format true -rot (abort")  0 ;
 : kind-named ( a n -- kind )
     {: a n :}
     a n s" text" s= if  kind-text exit  then  a n s" int" s= if  kind-int exit  then
     a n s" bool" s= if  kind-bool exit  then  a n s" date" s= if  kind-date exit  then
     a n s" email" s= if  kind-email exit  then  a n s" choice" s= if  kind-choice exit  then
-    a n s" jsondb.forms: no kind {s} (text int bool date email choice)" format true -rot (abort") ;
+    a n no-kind ;
 PRIVATE>
 
 \ ---- declaring ----

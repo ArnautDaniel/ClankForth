@@ -571,7 +571,7 @@ freeing in a `with-scratch`). The words on `addr len`:
   first the deepest): `s" ann" 42 s" {s} is {} years" format`. `{}` or `{d}` a number (decimal, whatever the base),
   `{u}` unsigned, `{x}` `{X}` hex, `{c}` a character, `{s}` a string (`addr len`: two cells), `{f}` a float (from the
   float stack); before the letter `-` (to the left), `0` (zeros), a width, `.precision` (`{8.2f}`). `{{` `}}` are
-  braces. Its effect depends on its text: not checked. `%format ( x .. a n -- )` the same onto what is being built
+  braces. Its effect depends on its text: checked where the template is a literal just before it (`n s" {} items" format`: one cell and the text - a hole too many or too few is said, as any word's effect is), not where it is reached through a jump (each way its own template), nor one not written there. `%format ( x .. a n -- )` the same onto what is being built
   (`build`'s), no string of its own left: `count s" {} items" %format`. `{.2f}` a float to two places.
 - characters (UTF-8): the words above count bytes; these count characters. `utf8-length ( a n -- count )`, `utf8-next
   ( a n -- c a' n' )` (the first character's code point, and the rest), `utf8-slice ( a n i len -- a' n' )`,

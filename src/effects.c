@@ -675,6 +675,8 @@ static int flow_walk(Flow *fl, FlowState s) {
     Forth *f = fl->f;
     Cell last_lit = 0;
     int have_lit = 0, tagged = 0;
+    const char *last_text = NULL;   /* (a string literal just before: format's template, its holes counted) */
+    size_t last_text_n = 0;
     Tags tags = {.n = 0};
 
     for (;;) {
@@ -708,6 +710,7 @@ static int flow_walk(Flow *fl, FlowState s) {
             flow_apply(fl, &s, &push, 1);
             tags_push(&tags, TAG_LIT, last_lit);
             have_lit = 1;
+            last_text = NULL;
             continue;
         }
         if (w == f->w_flit) {
@@ -719,8 +722,29 @@ static int flow_walk(Flow *fl, FlowState s) {
             ForthEffect push = EFFECT_OF(0, 2, 0, 0);
             Cell n = *s.ip++;
 
-            s.ip += CELLS_FOR((size_t)n);
             flow_apply(fl, &s, &push, 2);
+            if (!tagged) {
+                tags.n = 0;
+            }
+            tagged = 0;
+            last_text = (const char *)s.ip;
+            last_text_n = (size_t)n;
+            s.ip += CELLS_FOR((size_t)n);
+            have_lit = 0;
+            continue;
+        } else if (last_text != NULL && w->len == 6 && w->vocab == f->core && memcmp(w->name, "format", 6) == 0) {
+            /* (format after a literal template: its effect is the template's - ( x.. a n -- s n ), a {} one cell, a
+             *  {s} two, a {f} a float - so a hole too many or too few is said, as any word's effect is) */
+            int cells, floats;
+
+            if (!forth_format_needs(last_text, last_text_n, &cells, &floats) || cells + 2 > STACK_CELLS) {
+                return FLOW_UNKNOWN;
+            }
+            {
+                ForthEffect e = EFFECT_OF((int8_t)(cells + 2), 2, (int8_t)floats, 0);
+
+                flow_apply(fl, &s, &e, 2);
+            }
         } else if (w == f->w_exit || w == f->w_does) {
             return flow_end(fl, &s);
         } else if (w == f->w_halt) {
@@ -729,6 +753,7 @@ static int flow_walk(Flow *fl, FlowState s) {
             s.back = (Cell *)*s.ip <= s.ip;
             s.ip = (Cell *)*s.ip;
             have_lit = 0;
+            last_text = NULL;   /* (a template reached through a jump: each way may have its own - format not known) */
             continue;
         } else if (w == f->w_0branch) {
             FlowState taken;
@@ -1001,6 +1026,7 @@ static int flow_walk(Flow *fl, FlowState s) {
         }
         tagged = 0;
         have_lit = 0;
+        last_text = NULL;
     }
 }
 

@@ -44,6 +44,8 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 - **A definition that hides a word seen through `USING:`** is warned of, naming both (`hidden hides
   vocabs.a:hidden in ...`), as one hiding the core's was; not for the library's own files, nor a vocabulary's
   private half (N22-8).
+- **The stack checker counts `format`'s holes** against a literal template just before it - `{}` a cell, `{s}` two,
+  `{f}` a float (N22-10). It found jsondb.forms' `kind-named` leaving nothing on its error's way.
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not
