@@ -24,9 +24,9 @@ testing our own definitions win
 : shared 30 ;
 T{ shared -> 30 }T
 
-testing a word named as a used vocabulary's is one's own to define: nothing is said, and one's own is the one meant
+testing a word named as a used vocabulary's is one's own to define: one's own is the one meant - and the hiding said
 : warns ( addr len -- n )  warnings {: before :}  evaluate  warnings before - ;
-T{ s" : greet ( -- n )  5 ;  : greets ( -- n )  greet ;" warns  greets  vocabs.va:greet -> 0 5 1 }T
+T{ s" : greet ( -- n )  5 ;  : greets ( -- n )  greet ;" warns  greets  vocabs.va:greet -> 1 5 1 }T
 testing a bare name two used vocabularies each have is ambiguous: said where it is used (the later in USING: taken);
 testing  the qualified name says which, and nothing is said
 T{ s" IN: test-vocab-two  USING: vocabs.va vocabs.vb ;  : takes ( -- n )  shared ;  IN: test-vocab" warns

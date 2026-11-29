@@ -222,7 +222,9 @@ USING: engine keys vectors ;
   (docs/http.md).
 - A file sees only its own words, the vocabularies it lists, and the core (`forth`: the
   language itself, from the C files and the prelude). Nothing leaks in from files it didn't ask for.
-- Its own definitions win over everything; a used vocabulary's win over the core. Two vocabularies may each have
+- Its own definitions win over everything; a used vocabulary's win over the core. A definition that hides one - the
+  core's, or a word of a vocabulary it uses - is warned of once, where it is defined (`hidden` with two argument
+  orders: right where it is, a trap for whoever moves a word); the library's own files are not. Two vocabularies may each have
   a word of one name - neither owns it: `vocab:name` says which is meant. If two a file uses have the name, the bare
   name is ambiguous: the one later in `USING:` is taken, and each use is warned of (below).
 - `s" file.fs" included` (and `include file.fs`) reads a file in a scope of its own, as a vocabulary's file is: its

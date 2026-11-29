@@ -359,6 +359,31 @@ static Word *new_word(Forth *f, const char *name, size_t len, Code code) {
         forth_warn(f, "%.*s hides the core's %.*s in %s (forth:%.*s still names it)", (int)len, name, (int)len, name,
                    f->m.current->name, (int)len, name);
     }
+    /* (... and so does one of a vocabulary the file uses: `hidden` with two argument orders, one in sight through
+     *  USING: and one of the file's own - right where it is, a trap for whoever moves a word. A vocabulary and its
+     *  private half are one source) */
+    if (!f->m.listener && len > 0 && f->m.current != f->core && !reading_builtin(f) &&
+        name_beyond_core(f, name_hash(name, len)) && in_vocab(f->m.current, name, len) == NULL) {
+        size_t cl = strlen(f->m.current->name);
+        int i;
+
+        for (i = 0; i < f->m.norder; i++) {
+            Vocab *v = f->m.order[i];
+
+            size_t vl = strlen(v->name);
+
+            if (v == f->m.current || v == f->core ||
+                (strncmp(v->name, f->m.current->name, cl) == 0 && strcmp(v->name + cl, ".private") == 0) ||
+                (strncmp(f->m.current->name, v->name, vl) == 0 && strcmp(f->m.current->name + vl, ".private") == 0)) {
+                continue;
+            }
+            if (in_vocab(v, name, len) != NULL) {
+                forth_warn(f, "%.*s hides %s:%.*s in %s (written %s:%.*s, that one is still named)", (int)len, name,
+                           v->name, (int)len, name, f->m.current->name, v->name, (int)len, name);
+                break;
+            }
+        }
+    }
     align_here(f);
     w = allot(f, sizeof(Word));
     memset(w, 0, sizeof(Word));

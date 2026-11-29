@@ -41,6 +41,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 - **A vocabulary loaded sees only its own `USING:`** (a bug): its file began in `scratch`, so the words of a plain
   file that loaded it were in its sight - a test's `with` made a vocabulary's `with` ambiguous, and a word only the
   loader had was found. It begins in its own vocabulary now, as docs/forth.md said (N22-12).
+- **A definition that hides a word seen through `USING:`** is warned of, naming both (`hidden hides
+  vocabs.a:hidden in ...`), as one hiding the core's was; not for the library's own files, nor a vocabulary's
+  private half (N22-8).
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not
