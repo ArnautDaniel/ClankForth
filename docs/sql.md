@@ -154,7 +154,17 @@ Inside an actor (a handler: the answer is a message):
   were added - as long as the slowest, not their sum. The first error is thrown once all have answered. (In a
   transaction - one connection - they go one after another.) `sql-reply-all ( xt db -- replies )` is the same with
   each request's whole reply (as `sql-reply`'s) and nothing thrown for one that fails - 0 in its place, the others'
-  there all the same: for a caller that goes on with those that worked.
+  there all the same: for a caller that goes on with those that worked. More requests than connections go in waves,
+  each wave's connections given back as they answer: the pool's other askers (a page's query, behind a watcher's
+  round) take their turns between waves.
+- `sql-exec-all ( xt db -- counts )`: the statements xt adds with `sql-also` - INSERT, UPDATE, DELETE, each with
+  parameters of its own (the same name in two is two values: each statement's are given a suffix) - sent as one
+  batch, one round trip: each one's count of rows changed, in order. In a `sql-transaction`'s session they are its;
+  else the batch is no transaction. A statement that gives rows of its own is an error (the counts can't be told
+  apart).
+- `sql-sets ( xt params db -- m )`: the SELECTs xt names - `s" SELECT ..." s" companies" sql-set` - as one batch,
+  with those parameters: a map of each one's rows by its name, not result sets by their place (wrong as soon as
+  one is added in the middle).
 - No request inside a `map-each` (a walk of C's can't wait): walk `keys` with `each` instead.
 
 ## Models (sql.model)
@@ -203,7 +213,9 @@ Each model has words named after it (and `model-get` ... taking the model):
   field that is wrong to its message.
 - A checkbox not ticked isn't sent by a browser: a live view's form sends `"off"` for it. A form posted the old way
   puts a hidden field of the same name after it, `value="off"` (`form-param` takes the first: "on" when ticked).
-- In the model: `required` after a column, `not-null` after a text column the table doesn't let be NULL; `validate: word` ( changes row errors -- ) - the model's own rules, after
+- In the model: `required` after a column, `not-null` after a text column the table doesn't let be NULL, `fixed`
+  after one a form may never set (an owner, a department: `model-form` passes it over - the program sets it, and a
+  hand-made event can't move the row to another); `validate: word` ( changes row errors -- ) - the model's own rules, after
   the types, its messages added with `field-error ( msg n field n errors -- )`.
 - `on-insert: word` ( row key db -- ), `on-update: word` ( changes row db -- ), `on-delete: word` ( row db -- ): after
   a write that happened (not one someone else's change refused), with the same db - in a transaction, the audit row

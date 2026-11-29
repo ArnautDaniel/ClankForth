@@ -114,6 +114,17 @@ T{ s\" {\"Title\":\"a title much too long for it\"}" changes-of nip s" Title" er
 T{ s\" {\"Price\":\"123456789\"}" changes-of nip s" Price" error-of s" at most 8 digits before the point" s= -> true }T
 T{ s\" {\"Priority\":\"9\"}" changes-of nip s" Priority" error-of s" 1 to 5" s= -> true }T   \ (validate:'s)
 T{ s\" {\"Priority\":\"\"}" changes-of drop s" Priority" rot s-at drop -> json-null }T   \ (empty: NULL)
+testing a fixed column: never taken from a form (the program's to set - an owner, a department)
+model contact dbo.Contacts
+    key: ContactId int identity
+    column: Name nvarchar(50)
+    column: DepartmentId int  fixed
+end-model
+: moved ( -- n has? )
+    s\" {\"Name\":\"Ann\",\"DepartmentId\":\"9\"}" json>
+    s\" {\"ContactId\":1,\"Name\":\"Bo\",\"DepartmentId\":2}" json>  contact model-form drop {: c :}
+    c keys length  s" DepartmentId" c s-key? ;
+T{ moved -> 1 false }T
 testing a form over NULLs and dates: an empty field over NULL, "off" over a NULL bit, the same date written
 testing  otherwise - nothing changed; text trimmed; a NOT NULL text column's empty field is ""
 model branch dbo.Branches

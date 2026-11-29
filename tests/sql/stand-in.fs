@@ -94,8 +94,21 @@ s" stagingdb" says-database
     s" Placed" s" datetime2" 8 27 7 true false 0 b describe-row,
     s" RowVer" s" timestamp" 8 0 0 false false 0 b describe-row,
     5 b done, ;
+: one-reply ( s b -- )   \ what the stand-in answers a statement
+    {: s b :}
+    s string s" [count]" s-find 0>= if  rowcount-answer @ s" count" b int-result, exit  then
+    s string s" @@ROWCOUNT" s-find 0>= if  rowcount-answer @ s" n" b int-result, exit  then
+    s string s" fail" s-find 0>= if  208 s" Invalid object name 'nope'." b error,  0 b done, exit  then
+    s string s" UPDATE" s-find 0>= if  3 b done, exit  then
+    s string s" name" s-find 0>= if  s" ann" s" name" b text-result, exit  then
+    42 s" answer" b int-result, ;
 : reply-to ( s b -- )   \ what the stand-in answers a request
     {: s b :}
+    s string s\" ;\n" s-find 0>=  s string s" [count]" s-find 0>=  s string s" SETS" s-find 0>= or  and if
+        \ (several statements, sql-exec-all's or sql-sets': each answered as a request of its own; the declarations after |)
+        s string s" |" s-find {: bar :}  s string  bar 0>= if  drop bar  then  >string drop {: stmts :}
+        stmts string s\" ;\n" s-split [: {: piece :}  piece string nip if  piece b one-reply  then ;] each  exit
+    then
     s string s" @@ROWCOUNT" s-find 0>= if  rowcount-answer @ s" n" b int-result, exit  then
     s string s" fail" s-find 0>= if  208 s" Invalid object name 'nope'." b error,  0 b done, exit  then
     s string s" BIGREPLY" s-find 0>= if   \ (an answer of 600 KB - 1500 rows of 200 characters: past a test's sql-response-max)
