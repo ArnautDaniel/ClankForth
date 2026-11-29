@@ -1,6 +1,6 @@
 \ nodes: Forths on threads of their own, their actors messaging each other's
 IN: test-nodes
-USING: tester actors accessors system vocabs.nodemsgs ;
+USING: tester actors accessors system json vocabs.nodemsgs ;
 
 T{ node 0 >= -> true }T
 T{ cores 0> -> true }T
@@ -10,6 +10,7 @@ behaviour asker
   on pong ( n -- )  got +! ;
   on carried ( n -- )  got ! ;
   on receipt ( addr -- )  got ! ;
+  on jtext ( s -- )  rescue-all got ! ;
 end-behaviour
 asker -1 s" asker" spawn constant me
 
@@ -30,6 +31,15 @@ T{ 0 got !  me enter  1 echo send ping  2 echo send ping  leave-actor  5 settle 
 
 testing a receipt asked of an actor on another node: the kernel there answers it, naming that actor's address
 T{ 0 got !  me enter  echo send ask-receipt  leave-actor  echo settle  got @ echo = -> true }T
+
+testing JSON's true, false and null carried: that node's own literals (by their place among the permanent ones -
+testing  they went as copies that weren't JSON's, and >json there failed on them)
+s" vocabs.nodejson" start-node drop
+s" jecho" found constant jecho-there
+: json-there ( -- s len )
+    0 got !  me enter  s" [true,false,null,1]" json> jecho-there send jv  leave-actor
+    500 0 do  deliver  got @ if  leave  then  10 node-wait drop  loop  got @ ?dup if  string  else  s" "  then ;
+T{ json-there s" [true,false,null,1]" s= -> true }T
 
 testing objects carried: copied to the other node, its own there
 : parcel-of ( -- p )  s" box" >string drop  7 <parcel> ;

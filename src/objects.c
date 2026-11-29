@@ -935,6 +935,7 @@ typedef struct Reached {
     size_t n, cap;
     int failed;
 } Reached;
+static void note_permanent_tuple(Forth *f, ObjectSlot *sl);   /* (the tuples', further down) */
 static void make_permanent(Forth *f, ObjectSlot *c, void *ctx) {
     Reached *todo = ctx;
 
@@ -956,6 +957,9 @@ static void make_permanent(Forth *f, ObjectSlot *c, void *ctx) {
     region_unlist(f->objects, c);
     c->region = 0;
     todo->at[todo->n++] = c;
+    if (c->kind == OBJ_TUPLE) {
+        note_permanent_tuple(f, c);
+    }
 }
 static void permanent_with_contents(Forth *f, ObjectSlot *sl) {
     Reached todo = {NULL, 0, 0, 0};
@@ -2204,6 +2208,8 @@ typedef struct TupleClass {
     int nslots;
     int slot[TUPLE_SLOTS_MAX];   /* each slot's name (its index among the slots' names): the parent's first */
     struct TupleClass *next;     /* every class */
+    Cell *perm;                  /* its permanent instances, in the order made so (json-null, json-true, json-false): */
+    int nperm, permcap;          /* ... one goes to another node as its place here, the same program's same there */
 } TupleClass;
 
 typedef struct SlotName {
@@ -2255,6 +2261,7 @@ static void tuples_free(Forth *f) {
         TupleClass *c = t->classes;
 
         t->classes = c->next;
+        free(c->perm);
         free(c);
     }
     for (i = 0; i < t->ngenerics; i++) {
@@ -2292,6 +2299,24 @@ static TupleClass *class_arg(Forth *f, Cell x, const char *word) {
 }
 
 static Cell *tuple_arg(Forth *f, Cell x, const char *word) { return object_arg(f, x, OBJ_TUPLE, word); }
+
+/* a tuple made permanent, noted in its class's list (out of memory: not noted - packed whole, as another tuple) */
+static void note_permanent_tuple(Forth *f, ObjectSlot *sl) {
+    TupleClass *c = (TupleClass *)((Cell *)sl->at)[0];
+
+    (void)f;
+    if (c->nperm == c->permcap) {
+        int cap = c->permcap ? c->permcap * 2 : 4;
+        Cell *more = realloc(c->perm, (size_t)cap * sizeof(Cell));
+
+        if (more == NULL) {
+            return;
+        }
+        c->perm = more;
+        c->permcap = cap;
+    }
+    c->perm[c->nperm++] = REF(sl->at);
+}
 
 static int is_a(const TupleClass *c, const TupleClass *of) {   /* (`object` is every class's last parent) */
     for (; c != NULL; c = c->parent) {
@@ -3493,7 +3518,8 @@ void forth_region_print(Forth *f, int region) {   /* (`.actor-objects`: by kind,
  * kept till `dispose` (as `rescue-all` keeps one) ---- */
 
 #define PACK_DEPTH_MAX 32   /* objects within objects one may carry (a list holding itself is an error) */
-enum { PACK_CELL = 'c', PACK_STRING = 's', PACK_LIST = 'l', PACK_TUPLE = 't', PACK_BYTES = 'b', PACK_MAP = 'm' };
+enum { PACK_CELL = 'c', PACK_STRING = 's', PACK_LIST = 'l', PACK_TUPLE = 't', PACK_BYTES = 'b', PACK_MAP = 'm',
+       PACK_PERMANENT = 'p' };   /* (a permanent tuple: its class and its place among the class's permanent ones) */
 
 /* (the maps' and byte buffers' own, further down) a map's entry made again: its key a string's bytes or a cell */
 static void map_put_unpacked(Forth *f, Map *m, int is_text, const char *text, size_t len, Cell key, Cell value);
@@ -3591,8 +3617,22 @@ static void pack_object(Forth *f, ForthBytes *b, const ObjectSlot *sl, int depth
         const Cell *t = sl->at;
         const TupleClass *c = (const TupleClass *)t[0];
         uint8_t len = (uint8_t)strlen(c->name), vlen = (uint8_t)strlen(c->vocab);
-        int i;
+        int i, k = -1;
 
+        for (i = 0; sl->permanent && i < c->nperm; i++) {   /* (json-true is json-true there, not a copy that isn't) */
+            if (c->perm[i] == REF(sl->at)) {
+                k = i;
+            }
+        }
+        if (k >= 0) {
+            pack_tag(f, b, PACK_PERMANENT);
+            pack_bytes(f, b, &vlen, 1);
+            pack_bytes(f, b, c->vocab, vlen);
+            pack_bytes(f, b, &len, 1);
+            pack_bytes(f, b, c->name, len);
+            pack_cell(f, b, (Cell)k);
+            return;
+        }
         pack_tag(f, b, PACK_TUPLE);
         pack_bytes(f, b, &vlen, 1);   /* (its vocabulary and its name: two classes may have one name) */
         pack_bytes(f, b, c->vocab, vlen);
@@ -3648,7 +3688,7 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
     if (tag == PACK_CELL) {
         return unpack_bytes(u, out, sizeof(Cell));
     }
-    if (tag == PACK_TUPLE) {
+    if (tag == PACK_TUPLE || tag == PACK_PERMANENT) {
         char name[WORD_NAME_MAX + 1], vocab[VOCAB_NAME_MAX + 1];
         uint8_t len;
         TupleClass *c;
@@ -3662,6 +3702,13 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
             return 0;
         }
         name[len] = 0;
+        if (tag == PACK_PERMANENT) {   /* (this node's own of that place: none made) */
+            if (!unpack_bytes(u, &n, sizeof(n)) || (c = class_named(f, vocab, name)) == NULL || n < 0 || n >= c->nperm) {
+                return 0;
+            }
+            *out = c->perm[n];
+            return 1;
+        }
         if (!unpack_bytes(u, &n, sizeof(n)) || (c = class_named(f, vocab, name)) == NULL || c->nslots != n) {
             return 0;   /* (no such class here, or another of that name) */
         }
