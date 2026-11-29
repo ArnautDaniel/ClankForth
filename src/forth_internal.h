@@ -266,6 +266,7 @@ struct Forth {
     int nguards, guards_cap;
     int reloading;          /* `reload`s under way (reloading? true): the words a vocabulary had forward as it ends */
     const uint8_t *reload_mark;   /* here as the outermost began: words before it are the ones replaced */
+    const uint8_t *program_mark;  /* here as the program's first file began (0: none yet) - unused-words' */
     const uint8_t *prompt_mark;   /* here as forth_eval's text began (outside a definition): what is defined since, a
                                    * word defined again, forwards (its callers get it) */
 };
@@ -377,6 +378,7 @@ Word *forth_parse_find(Forth *f, const char *who);
 /* text as a whole number (the base, $ # % too) or a float: 1 if it is one */
 int forth_parse_int(Forth *f, const char *s, size_t n, Cell *out);
 int forth_parse_float(const char *s, size_t n, Float *out);
+void forth_objects_cells(Forth *f, void (*see)(Cell x, void *ctx), void *ctx);   /* (objects.c) */
 int forth_format_needs(const char *fmt, size_t n, int *cells, int *floats);   /* (objects.c) a template's cells, floats */
 /* x's digits in the base (a buffer of the system's: used before the next) */
 const char *forth_format_number(Forth *f, Cell x, int is_unsigned);

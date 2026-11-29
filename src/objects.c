@@ -6060,3 +6060,48 @@ void forth_objects_free(Forth *f) {
     objects_free_all(f);
     tuples_free(f);
 }
+
+/* every cell the node's objects hold that may name a word - a list's items, a tuple's slots, a map's values - given
+ * to see (unused-words': a word held by a router, a view's events, is in use) */
+void forth_objects_cells(Forth *f, void (*see)(Cell x, void *ctx), void *ctx) {
+    struct ForthObjects *o = f->objects;
+    int i, k;
+    Cell j;
+
+    if (o == NULL) {
+        return;
+    }
+    for (i = 0; i < o->nchunks; i++) {
+        if (o->chunks[i] == &no_slots) {
+            continue;
+        }
+        for (k = 0; k < CHUNK_SLOTS; k++) {
+            ObjectSlot *sl = &o->chunks[i]->slots[k];
+
+            if (sl->tag == 0 || sl->kind == OBJ_FREE) {
+                continue;
+            }
+            if (sl->kind == OBJ_LIST) {
+                const List *l = sl->at;
+
+                for (j = 0; j < l->n; j++) {
+                    see(l->items[j], ctx);
+                }
+            } else if (sl->kind == OBJ_TUPLE) {
+                const Cell *t = sl->at;
+
+                for (j = 1; j <= ((const TupleClass *)t[0])->nslots; j++) {
+                    see(t[j], ctx);
+                }
+            } else if (sl->kind == OBJ_MAP) {
+                const Map *m = sl->at;
+
+                for (j = 0; j < m->n; j++) {
+                    if (m->e[j].live) {
+                        see(m->e[j].value, ctx);
+                    }
+                }
+            }
+        }
+    }
+}

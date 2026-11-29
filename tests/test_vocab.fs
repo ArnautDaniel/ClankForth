@@ -106,4 +106,15 @@ IN: test-vocab
 : load-blind ( -- err )  [: s" USING: vocabs.blind ;" evaluate ;] catch ;
 T{ load-blind 0<> -> true }T
 
+testing unused-words: the program's words nothing refers to - not one called, nor one a list holds
+: never-called ( -- )  ;
+: called ( -- )  ;
+: caller ( -- )  called ;
+: held-only ( -- )  ;
+list constant holder   ' held-only holder push
+: report ( -- s )  ['] unused-words with-output ;
+: listed? ( a n -- flag )  {: a n :}  report string  a n s-find 0>= ;
+T{ s" test-vocab:never-called" listed?  s" test-vocab:called" listed?  s" test-vocab:held-only" listed? -> true false false }T
+T{ s" forth:" listed?  s" json:" listed? -> false false }T   \ (the core's, the library's: not the program's)
+
 test-summary

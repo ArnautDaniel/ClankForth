@@ -50,6 +50,7 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 - **sharing** (new): `once-per ( key n ms xt -- v )` - one look for a node's many askers (N22-25); `shared-swap!`,
   `shared@`, `shared-with` - a node's replaceable value, never freed under a reader (N22-26).
 - docs/actors.md: `objects-collected` counts the node's own collections (R20).
+- `unused-words ( -- )`: the program's words nothing refers to - no definition's code, variable or object (N22-9).
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not

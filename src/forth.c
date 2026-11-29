@@ -2639,6 +2639,9 @@ static void include_file_in(Forth *f, const char *path, size_t plen, Vocab *v) {
     if (text == NULL) {
         forth_error(f, "include: can't read %s", name);
     }
+    if (f->program_mark == NULL && strncmp(name, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) != 0) {
+        f->program_mark = f->here;   /* (what is defined from here on, out of the library's files, is the program's) */
+    }
     fresh = fresh_manifest(f, 0);
     if (v != NULL) {
         fresh.current = v;
@@ -3706,6 +3709,119 @@ PRIM(p_vocab_files) {
         forth_list_push(f, l, forth_new_string(f, path, strlen(path)));
     }
     PUSH(l);
+}
+
+/* ---- unused-words: the program's words nothing refers to ---- */
+typedef struct UnusedScan {
+    Word **cands;   /* the program's words, by address */
+    char *seen;
+    size_t n;
+} UnusedScan;
+static int by_address(const void *a, const void *b) {
+    uintptr_t x = (uintptr_t)*(Word *const *)a, y = (uintptr_t)*(Word *const *)b;
+
+    return x < y ? -1 : x > y;
+}
+static void unused_see(Cell x, void *ctx) {
+    UnusedScan *u = ctx;
+    size_t lo = 0, hi = u->n;
+
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+
+        if ((uintptr_t)u->cands[mid] == (uintptr_t)x) {
+            u->seen[mid] = 1;
+            return;
+        }
+        if ((uintptr_t)u->cands[mid] < (uintptr_t)x) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+}
+static int program_vocab(Forth *f, const Vocab *v) {   /* the program's (or its private half): not the library's */
+    char name[VOCAB_NAME_MAX + 1], path[1024];
+    size_t len = strlen(v->name);
+    const char *dot = len > 8 ? v->name + len - 8 : NULL;
+
+    if (v == f->core) {
+        return 0;
+    }
+    if (dot != NULL && strcmp(dot, ".private") == 0) {
+        len -= 8;
+    }
+    snprintf(name, sizeof(name), "%.*s", (int)len, v->name);
+    if (strcmp(name, "accessors") == 0) {   /* (a tuple's slot words: every TUPLE: makes them, used or not) */
+        return 0;
+    }
+    /* (a vocabulary of the library's file is the library's; one of a file of the program's, or of no file - a plain
+     * file's IN: - the program's) */
+    return !(vocab_file(f, name, len, path, sizeof(path)) && strncmp(path, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) == 0);
+}
+/* unused-words ( -- ) each word of the program's own vocabularies (and the plain files') that nothing refers to:
+ * no definition's code, no variable, no object (a router's routes, a view's events) holds it. A report to read, not
+ * a rule: a word found by its name as the program runs (`evaluate`, a view's `mount: word`) is listed too. */
+PRIM(p_unused_words) {
+    UnusedScan u = {0};
+    Word **headers = NULL;
+    size_t nh = 0, cap = 0, ch = 0, i, hi = 0;
+    Vocab *v;
+    Word *wd;
+    const uint8_t *p;
+
+    for (v = f->vocabs; v != NULL; v = v->next) {
+        int mine = f->program_mark != NULL && program_vocab(f, v);
+
+        for (wd = v->latest; wd != NULL; wd = wd->link) {
+            if (nh == ch) {
+                ch = ch ? ch * 2 : 256;
+                headers = realloc(headers, ch * sizeof(Word *));
+            }
+            if (mine && (const uint8_t *)wd >= f->program_mark && wd->len > 0 && !(wd->flags & WORD_HIDDEN) &&
+                forth_code_of(wd) != CODE_OTHER) {   /* (not C's) */
+                if (u.n == cap) {
+                    cap = cap ? cap * 2 : 64;
+                    u.cands = realloc(u.cands, cap * sizeof(Word *));
+                }
+                if (u.cands == NULL) {
+                    break;
+                }
+                u.cands[u.n++] = wd;
+            }
+            if (headers == NULL) {
+                break;
+            }
+            headers[nh++] = wd;
+        }
+    }
+    u.seen = calloc(u.n + 1, 1);
+    if (headers == NULL || u.seen == NULL || (u.n > 0 && u.cands == NULL)) {
+        free(headers);
+        free(u.cands);
+        free(u.seen);
+        forth_error(f, "unused-words: out of memory");
+    }
+    qsort(u.cands, u.n, sizeof(Word *), by_address);
+    qsort(headers, nh, sizeof(Word *), by_address);
+    for (p = f->mem; p + sizeof(Cell) <= f->here; p += sizeof(Cell)) {   /* (every cell laid down, but the words' own headers) */
+        while (hi < nh && (const uint8_t *)headers[hi] + sizeof(Word) <= p) {
+            hi++;
+        }
+        if (hi < nh && p >= (const uint8_t *)headers[hi]) {
+            continue;
+        }
+        unused_see(*(const Cell *)p, &u);
+    }
+    forth_objects_cells(f, unused_see, &u);
+    for (i = 0; i < u.n; i++) {
+        if (!u.seen[i]) {
+            forth_printf(f, "%s:%.*s\n", u.cands[i]->vocab->name, (int)u.cands[i]->len, u.cands[i]->name);
+        }
+    }
+    free(headers);
+    free(u.cands);
+    free(u.seen);
 }
 
 int forth_reload(Forth *f, const char *name) {   /* (as forth_include, its file found as USING: finds it) */
@@ -5558,7 +5674,7 @@ static void define_core(Forth *f) {
         {"vocabs", p_vocabs, "( -- )"}, {"vocab-words", p_vocab_words, "( \"name\" -- )"}, {"IN:", p_in, "( -- )"},
         {"USING:", p_using, "( -- )"}, {"reload", p_reload, "( \"name\" -- )"},
         {"reloading?", p_reloading_q, "( -- flag )"}, {"vocab-files", p_vocab_files, "( -- l )"}, {"USE:", p_use, "( -- )"}, {"<PRIVATE", p_private_begin, "( -- )"},
-        {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"catch", p_catch, NULL},
+        {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"unused-words", p_unused_words, "( -- )"}, {"catch", p_catch, NULL},
         {"error-message", p_error_message, "( -- addr len )"}, {"(task-var)", p_task_var, "( i -- addr )"},
         {"(task-var-new)", p_task_var_new, "( -- i )"}, {"atomically", p_atomically, "( xt -- )"},
         {"n>str", p_n_to_str, "( n -- addr len )"}, {"($)", p_text_buf, "( -- addr )"}, {"($len)", p_text_len, "( -- addr )"},

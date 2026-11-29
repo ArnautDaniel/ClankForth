@@ -64,7 +64,12 @@ handler-times-reset      \ ... counted afresh from now (a load test's own)
 process-bytes .          \ (system) the memory the process holds, as Task Manager and top say it (0: no telling)
 trim-memory              \ (system) the allocator's free memory handed back to the system, now
 memory-trims .           \ (system) the times this node has done so
+unused-words             \ the program's words nothing refers to (no definition, variable or object holds them)
 ```
+
+`unused-words` is a report to read, not a rule: a word used only by a file's top level (a test's helper, a constant
+of the program's top), or found by its name as the program runs (`evaluate`, `find-word`), is listed too. A view's
+words, a route's and a handler's are held by their router or view, so they aren't.
 
 **A server larger than what it holds.** What a handler frees goes to C's allocator, which keeps it for the next
 request: after a burst, `process-bytes` stays near the burst's peak though `.objects` and `actor-bytes` are back where
