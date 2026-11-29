@@ -29,6 +29,13 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
         run: cd build && ctest --output-on-failure
+      - name: (temporary) test_placement under gdb, each thread's stack where it crashes
+        if: failure() && matrix.compiler == 'gcc' && matrix.flags == ''
+        run: |
+          sudo apt-get install -y gdb >/dev/null
+          cd build && for i in 1 2 3; do
+            gdb -batch -ex run -ex "info threads" -ex "thread apply all bt 25" --args ./clankforth ../tests/test_placement.fs 2>&1 | grep -v "^\[New Thread\|^\[Thread .* exited" | tail -120
+          done
       - name: Test, each actor's region looked through at every handler's end (what its state doesn't name, let go at once)
         env:
           ASAN_OPTIONS: detect_leaks=0
