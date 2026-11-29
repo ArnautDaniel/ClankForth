@@ -9,6 +9,14 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **A core word's name taken is warned of.** A vocabulary's own word named as one of the core's hides it from the
+  rest of the vocabulary - `2 constant each`, and every later `[: ... ;] each` pushed a quotation and 2 with no walk
+  and no word said. Now, once, as it is defined: `each hides the core's each in v (forth:each still names it)`. Not
+  of the library's own vocabularies (they hide `keep`, `values`, `state` on purpose), nor at the prompt. Strict
+  mode makes it an error, as any warning: a host's script that hides one on purpose renames its word.
+  docs/forth.md, the waiting loop: a script's loop waiting for what its actors do checks between `round` and
+  `net-poll` (`begin round done? 0= while net-poll drop repeat drop`) - after it, the wait may be the whole second.
+
 - **One build.** OpenSSL, zlib and - the `clankforth` program's, on Linux - mimalloc are required; the options that
   left a part out are gone (`CLANKFORTH_TLS`, `CLANKFORTH_ZLIB`, `CLANKFORTH_CHECKER`, `CLANKFORTH_EPOLL`,
   `CLANKFORTH_IOCP`), with the code they kept: the system's own SHA, HMAC, PBKDF2, RSA power and DEFLATE, the

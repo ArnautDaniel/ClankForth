@@ -63,9 +63,9 @@ testing LIBRARY: the same library opened by its path, under a name
     s" ./libclanktest.dylib" opens? if  drop s" ./libclanktest.dylib" exit  then
     s" libclanktest.dll" opens? if  drop s" libclanktest.dll" exit  then
     s" clanktest.dll" ;
-: open-again ( -- )  its-path s" LIBRARY: again {s}" format {: s n :}  s n evaluate  s dispose ;
+: open-again ( -- )  its-path s" LIBRARY: lib-again {s}" format {: s n :}  s n evaluate  s dispose ;
 open-again
-T{ again lib <>  s" add2" again c-symbol  s" add2" lib c-symbol = -> true true }T   \ (another number, the same library)
+T{ lib-again lib <>  s" add2" lib-again c-symbol  s" add2" lib c-symbol = -> true true }T   \ (another number, the same library)
 
 testing what is refused: no such library, no such function, a number that is no library's, a result of no kind, nine
 testing  arguments, a comment not there

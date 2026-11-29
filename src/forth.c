@@ -329,6 +329,7 @@ static int same_name(const char *a, const char *b, size_t n);
 static void docol(Forth *f, Word *w);
 static void doforward(Forth *f, Word *w);
 static int is_colon(const Word *w);
+static int reading_builtin(const Forth *f);
 
 static Word *new_word(Forth *f, const char *name, size_t len, Code code) {
     Word *w;
@@ -350,6 +351,14 @@ static Word *new_word(Forth *f, const char *name, size_t len, Code code) {
         if (older != NULL && !(f->reloading > 0 && (const uint8_t *)older < f->reload_mark)) {
             forth_warn(f, "%.*s is defined again in %s", (int)len, name, f->m.current->name);
         }
+    }
+    /* (a core word's name taken by a vocabulary's own word hides the core's in what follows - `2 constant each` and
+     *  every later `[: ... ;] each` pushes a quotation and 2, no walk: said once, here. Not the library's own: its
+     *  vocabularies hide one on purpose - jsondb's `keep` - and a program using them would hear it at each load) */
+    if (!f->m.listener && len > 0 && f->m.current != f->core && !reading_builtin(f) &&
+        in_vocab(f->core, name, len) != NULL && in_vocab(f->m.current, name, len) == NULL) {
+        forth_warn(f, "%.*s hides the core's %.*s in %s (forth:%.*s still names it)", (int)len, name, (int)len, name,
+                   f->m.current->name, (int)len, name);
     }
     align_here(f);
     w = allot(f, sizeof(Word));
@@ -2378,6 +2387,10 @@ typedef struct ForthSource {
 } ForthSource;
 extern const ForthSource forth_builtin_sources[];   /* (ended by a NULL name) */
 #define BUILTIN_DIR "(built in)"
+
+static int reading_builtin(const Forth *f) {   /* is the source being read one of the library's own files? */
+    return f->nsrc > 0 && strncmp(f->src[f->nsrc - 1].name, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) == 0;
+}
 
 static const ForthSource *builtin_source(const char *name, size_t len) {
     const ForthSource *s;

@@ -87,7 +87,8 @@ An actor that doesn't handle one of them doesn't hear it (they are the kernel's 
 - `serve ( -- )`: the loop - a round (what can run, runs: the tasks' turns, the actors' messages and handlers), then
   a wait for what comes - until `bye`. From the interpreter: a program's last line. The wait ends with a socket, a
   timer, a message from another node, a job done, a handler's sleep over; a quiet server sleeps (it looks up once
-  a second). Nothing in it counts frames. A loop of the script's own is `begin round net-poll drop again`.
+  a second). Nothing in it counts frames. A loop of the script's own is `begin round net-poll drop again`; one
+  waiting for what its actors do, `begin round done? 0= while net-poll drop repeat drop` (docs/forth.md, Rounds).
 - `net-poll ( ms -- flag )`: one wait, its events queued as messages (no delivery: `deliver` runs them). For tests, and
   for a loop of the script's own.
 

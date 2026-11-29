@@ -88,7 +88,10 @@ OpenMizzurna are two.
 - **Rounds**: the system's own loops - `serve`, a node's - are rounds: what can run, runs (the tasks' turns, the
   actors' messages and handlers), then the loop waits for what comes. `round ( -- ms )` is one, for a loop of the
   program's own: it gives how long the loop may wait (0 while something can still run; a second at most) -
-  `begin round net-poll drop again` is `serve`. `rounds ( -- n )` counts them: a loop with nothing to do runs none.
+  `begin round net-poll drop again` is `serve`. A loop waiting for something its actors do looks between the two -
+  `begin round done? 0= while net-poll drop repeat drop`: after the round that ran the last handler, the wait it gives
+  may be the whole second, and the sockets are read only by `net-poll` (`round drop` alone never hears them).
+  `rounds ( -- n )` counts them: a loop with nothing to do runs none.
 - **Frames are a host's**: a host whose loop is a frame at a time (a game's) calls `forth_run_tasks` each one, and
   the words that count them are the `frames` vocabulary (`USING: frames ;`): `n wait` (n frames on; a host may add
   `seconds`: OpenMizzurna's `0.5e seconds wait`), `frame ( -- n )`, `tick-tasks ( n -- )` (so many frames of the
@@ -620,8 +623,10 @@ Each of these has cost someone time:
 - **A word defined twice in one vocabulary** is warned of (`x is defined again in v`): the later one wins from
   there on, so a variable and a word of one name break whatever uses the first after the second.
 - **Your own words shadow everything**, the core too: a file that defines `move` has lost the core
-  `move` (copying bytes) for the rest of its words - and gets no warning. Name words after what
-  they mean here. `see word` shows what a name compiles to.
+  `move` (copying bytes) for the rest of its words. It is warned of once, as it is defined (`move hides the core's
+  move in v (forth:move still names it)`): `2 constant each` makes every later `[: ... ;] each` push a quotation and
+  2, no walk. Name words after what they mean here. (Not said of the library's own vocabularies, which hide one on
+  purpose, nor at the prompt.) `see word` shows what a name compiles to.
 - **No word can be defined while another is being compiled** (`: a [ 5 constant b ] ;`): its header would land
   in the middle of the definition's code. It is an error; define it before.
 - **Control words compile only inside a definition**: `if`, `do`, `?do`, `case`, `begin` at the top
