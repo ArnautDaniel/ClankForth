@@ -46,7 +46,6 @@ void forth_set_program(Forth *f, int argc, char **argv) {
     sArgv = argv;
 }
 
-#if defined(CLANKFORTH_NODES)
 
 #include <pthread.h>
 #ifdef _WIN32
@@ -1646,36 +1645,13 @@ static void p_as_nodes(Forth *f, Word *w) {
     supervise(f, (int)n);
 }
 
-#else   /* (no threads: one node, this process) */
-
-int forth_pool_supervised(void) { return 0; }
-int forth_pool_index(void) { return 1; }
-int forth_pool_life(void) { return 1; }
-int forth_pool_number(void) { return 0; }
-int forth_pool_send(int number, const void *packet, size_t n) { (void)number, (void)packet, (void)n; return 0; }
-void forth_pool_named(const char *name, size_t len, Cell address) { (void)name, (void)len, (void)address; }
-void forth_pool_greet(int number) { (void)number; }
-Cell forth_pool_whereis(const char *name, size_t len) { (void)name, (void)len; return -1; }
-int forth_pool_listen(long port, int local) { (void)port, (void)local; return 0; }
-void forth_pool_unlisten(long port) { (void)port; }
-static void p_as_nodes(Forth *f, Word *w) {
-    (void)w;
-    (void)forth_pop(f);
-    forth_error(f, "as-nodes: a system built without nodes (no threads) is one node, this process");
-}
-
-#endif
 
 static void p_node_index(Forth *f, Word *w) { (void)w; forth_push(f, forth_pool_index()); }   /* node-index ( -- i ) */
 static void p_node_life(Forth *f, Word *w) { (void)w; forth_push(f, forth_pool_life()); }     /* node-life ( -- k ) */
 static void p_node_count(Forth *f, Word *w) {   /* node-count ( -- n ) the nodes of this program's pool: 1 alone */
     (void)w;
-#if defined(CLANKFORTH_NODES)
     me();
     forth_push(f, sMe.count);
-#else
-    forth_push(f, 1);
-#endif
 }
 
 /* (system.c's: with the system vocabulary's words) */

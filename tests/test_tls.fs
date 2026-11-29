@@ -1,11 +1,8 @@
-\ TLS (net's tls-listen / tls-connect, a build with OpenSSL) and HTTPS (http.tls): the certificate checked, by name and
+\ TLS (net's tls-listen / tls-connect, OpenSSL's) and HTTPS (http.tls): the certificate checked, by name and
 \ by address; one not trusted, or not the host's, refused; a client that isn't TLS turned away
 IN: test-tls
 USING: tester actors net ;
 
-: skip-without-tls ( -- )
-    s" tls-listen" find-word 0= if  ." (a build without TLS: skipped)" cr  test-summary skip-file  then ;
-skip-without-tls
 
 USING: http http.tls vocabs.webclient ;
 source-dir s" /tls/cert.pem" s+ drop constant cert   \ (a test's own: localhost and 127.0.0.1, self-signed)

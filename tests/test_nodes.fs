@@ -1,11 +1,9 @@
-\ nodes: Forths on threads of their own, their actors messaging each other's (a system without threads skips it)
+\ nodes: Forths on threads of their own, their actors messaging each other's
 IN: test-nodes
 USING: tester actors accessors system vocabs.nodemsgs ;
 
 T{ node 0 >= -> true }T
 T{ cores 0> -> true }T
-: without-threads ( -- )  node 0= if  test-summary skip-file  then ;
-without-threads
 
 variable got
 behaviour asker

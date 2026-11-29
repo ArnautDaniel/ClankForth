@@ -19,12 +19,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(CLANKFORTH_FOREIGN) && defined(_WIN32)
+#if defined(_WIN32)
 #include <windows.h>
-#define FOREIGN_LOADER 1
-#elif defined(CLANKFORTH_FOREIGN)
+#else
 #include <dlfcn.h>
-#define FOREIGN_LOADER 1
 #endif
 
 #define FOREIGN_ARGS_MAX 8        /* a function's arguments, at most: each a cell */
@@ -69,7 +67,7 @@ static void *library_symbol(void *lib, const char *name) {
     memcpy(&at, &p, sizeof(at));   /* (a function's address as data: not a cast C has) */
     return at;
 }
-#elif defined(FOREIGN_LOADER)
+#else
 /* ("": the program itself, and what it has loaded) */
 static void *library_open(const char *path, char *why, size_t n) {
     void *lib = dlopen(path[0] != '\0' ? path : NULL, RTLD_NOW | RTLD_LOCAL);
@@ -82,13 +80,6 @@ static void *library_open(const char *path, char *why, size_t n) {
     return lib;
 }
 static void *library_symbol(void *lib, const char *name) { return dlsym(lib, name); }
-#else
-static void *library_open(const char *path, char *why, size_t n) {
-    (void)path;
-    snprintf(why, n, "this system was built without a way to load one");
-    return NULL;
-}
-static void *library_symbol(void *lib, const char *name) { (void)lib; (void)name; return NULL; }
 #endif
 
 static struct ForthForeign *foreign(Forth *f) {

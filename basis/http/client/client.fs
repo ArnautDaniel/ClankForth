@@ -125,10 +125,6 @@ end-state
     self kill ;
 : fail ( a n -- )  failed tell ;   \ the asker told what went wrong
 
-: body-ends-at-close? ( res -- flag )   \ neither a length nor chunks: the body is what comes till the close
-    {: res :}  s" content-length" res res-header if  2drop false exit  then
-    s" transfer-encoding" res res-header if  2drop false exit  then
-    true ;
 : no-body? ( res -- flag )
     res-status {: st :}  cl-head? @  st no-content = or  st not-modified = or ;
 

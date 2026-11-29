@@ -9,6 +9,12 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **Cleanup.** The last options that left a part out: `CLANKFORTH_NODES` (pthreads are required - Linux's and
+  MinGW's) and `CLANKFORTH_FOREIGN` (the `c` vocabulary always there), with their stubs and the tests' skips; net.c
+  says `_WIN32`, not `CLANKFORTH_EPOLL`/`CLANKFORTH_IOCP`, which are gone (docs/hosts.md). Dead code
+  (`forth_task_sys_ok`, http.client's `body-ends-at-close?`), stale comments. The work-queue example's `filter`,
+  `reload` and `create` renamed (they hid the core's). `tools/word-costs.py` counted ld.so's entry as machine code.
+
 - **Performance** (callgrind; the work-queue app's list page seeded to ~300 tasks).
   - jsondb's sort worked out each record's keys at every comparison (two map lookups a key, the "-" stripped each
     time): now once a record, compared by place - the list page 2,065M -> 1,640M instructions (-20.6%), a sorted

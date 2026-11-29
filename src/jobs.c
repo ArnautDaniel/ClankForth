@@ -15,7 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(CLANKFORTH_NODES)
 
 #include <pthread.h>
 
@@ -175,19 +174,6 @@ void forth_job_let_go(ForthJob *j) {
     }
 }
 
-#else   /* (no threads: every job done where it is asked) */
-
-int forth_job_may(Forth *f, const Word *w) { (void)f; (void)w; return 0; }
-ForthJob *forth_job_wait(Forth *f, ForthJob *j) {
-    (void)f;
-    j->run(j);
-    return j;
-}
-ForthJob *forth_job_taken(Forth *f, const char *word) { (void)f; (void)word; return NULL; }
-int forth_job_pending(const ForthJob *j) { (void)j; return 0; }
-void forth_job_let_go(ForthJob *j) { forth_job_free(j); }
-
-#endif
 
 ForthJob *forth_job_new(Forth *f, void (*run)(ForthJob *), const char *word) {
     ForthJob *j = calloc(1, sizeof(ForthJob));

@@ -145,7 +145,6 @@ static struct ForthTaskSys *task_sys_or_null(Task *t) {
 static struct ForthTaskSys *task_sys(Forth *f, Task *t);
 ForthJob **forth_task_job(Forth *f, Task *t) { return &task_sys(f, t)->job; }
 ForthJob **forth_task_job_if(Task *t) { return t->sys != NULL ? &t->sys->job : NULL; }
-int forth_task_sys_ok(Forth *f) { return task_sys_or_null(f->t) != NULL; }
 static struct ForthTaskSys *task_sys(Forth *f, Task *t) {
     struct ForthTaskSys *sys = task_sys_or_null(t);
 

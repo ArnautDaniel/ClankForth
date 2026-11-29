@@ -16,7 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(CLANKFORTH_NODES)
 
 #include <errno.h>
 #include <pthread.h>
@@ -761,33 +760,3 @@ int forth_nodes_draining(Forth *self) {
     return n;
 }
 
-#else   /* (no threads: one node, this one) */
-
-int forth_node_of(Forth *f) { return 0; }
-int forth_node(Forth *f) { return 0; }
-void forth_set_node_setup(Forth *f, void (*setup)(Forth *f)) { f->node_setup = setup; }
-Cell forth_node_address(Forth *f, int id) { return id; }
-int forth_node_send(Forth *f, Cell from, Cell to, const char *kind, const Cell *args, int n) { return 0; }
-int forth_node_control(Forth *f, int what, Cell from, Cell to, Cell reason, const void *extra, size_t n) { return 0; }
-void forth_node_receive(Forth *f) { (void)f; }
-int forth_node_wait(Forth *f, long ms) { return 0; }
-void forth_node_set_wake(Forth *f, void (*wake)(void *ctx), void *ctx) { (void)f; (void)wake; (void)ctx; }
-void forth_node_leave(Forth *f) { (void)f; }
-static void p_cores(Forth *f, Word *w) { (void)w; forth_push(f, 1); }   /* cores ( -- n ): one, this node's */
-int forth_cores(Forth *f) { (void)f; return 1; }
-void forth_node_set_load(Forth *f, int load) { (void)f; (void)load; }
-int forth_node_load(int number) { (void)number; return 0; }
-int forth_node_least_busy(Forth *f, int margin) { (void)f; (void)margin; return 0; }
-void forth_node_poke(int number) { (void)number; }
-void forth_nodes_words(Forth *f, Vocab *actors) {
-    Vocab *was = forth_current(f);
-
-    forth_set_current(f, actors);
-    forth_set_effect(f, forth_prim(f, "cores", p_cores), "( -- n )");
-    forth_set_current(f, was);
-}
-void forth_node_draining(Forth *f, int draining) { (void)f; (void)draining; }
-void forth_nodes_shutdown_seen(void) {}
-int forth_nodes_draining(Forth *self) { (void)self; return 0; }
-
-#endif

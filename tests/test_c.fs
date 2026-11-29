@@ -1,5 +1,5 @@
 \ the c vocabulary: a C library loaded, its functions called - each kind of argument and result it knows, and what it
-\ refuses. (The library is tests/foreign/clanktest.c, built beside the tool; a build without a loader skips the file.)
+\ refuses. (The library is tests/foreign/clanktest.c, built beside the tool.)
 IN: test-c
 USING: tester actors system c ;
 
@@ -7,13 +7,12 @@ USING: tester actors system c ;
 : opens? ( a n -- lib true | false )  {: a n :}  [: a n c-library ;] catch if  false  else  true  then ;
 : test-library ( -- lib | 0 )
     s" ./libclanktest.so" opens? if  exit  then
-    s" ./libclanktest.dylib" opens? if  exit  then
     s" libclanktest.dll" opens? if  exit  then
     s" clanktest.dll" opens? if  exit  then
     0 ;
 test-library constant lib
-: without-it ( -- )  lib 0= if  test-summary skip-file  then ;
-without-it
+: need-lib ( -- )  lib 0= if  ." the test library didn't open - is libclanktest beside the tool?" cr  1 exit-with  then ;
+need-lib
 
 testing a function called: whole numbers in, an int out - its 32 bits with their sign
 lib FUNCTION: add2 ( a b -- int )
