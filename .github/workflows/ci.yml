@@ -19,6 +19,8 @@ jobs:
         flags: ["", "-fsanitize=address,undefined -fno-sanitize-recover=undefined"]
     steps:
       - uses: actions/checkout@v4
+      - name: mimalloc (the clankforth program's malloc; the sanitizers' builds use their own)
+        run: sudo apt-get install -y libmimalloc-dev
       - name: Build
         run: >
           cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DCLANKFORTH_WERROR=ON
@@ -63,14 +65,15 @@ jobs:
 
   # the system without its stack checker (CLANKFORTH_CHECKER=OFF): it builds, and the tests that aren't the checker's
   # pass (each file ends at `checker-tests` there) - and without epoll: net waiting with poll on Linux, as it does on
-  # the other systems - and without zlib: compression by the system's own code (the other builds use zlib's)
+  # the other systems - and without zlib: compression by the system's own code (the other builds use zlib's) - and
+  # without OpenSSL: no TLS, and crypto's hashes, HMAC, PBKDF2 and RSA by its own code (the others use OpenSSL's)
   minimal:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: >
-          cmake -S . -B build -DCLANKFORTH_CHECKER=OFF -DCLANKFORTH_EPOLL=OFF -DCLANKFORTH_ZLIB=OFF -DCLANKFORTH_WERROR=ON
+          cmake -S . -B build -DCLANKFORTH_CHECKER=OFF -DCLANKFORTH_EPOLL=OFF -DCLANKFORTH_ZLIB=OFF -DCLANKFORTH_TLS=OFF -DCLANKFORTH_WERROR=ON
           && cmake --build build --parallel
       - name: Test
         run: cd build && ctest --output-on-failure

@@ -85,7 +85,10 @@ crc' )` carried on over another piece (start at 0): that bytes came back as they
 ## crypto, crypto.passwords, crypto.tokens
 
 What a web server's secrets need. `crypto` is built in (`src/crypto.c`: a password's hash is a million SHA-256
-blocks - in C); the other two are Forth on it.
+blocks - in C); the other two are Forth on it. Where the build has OpenSSL (as for TLS) its hashes, HMAC and PBKDF2
+are OpenSSL's - the machine's SHA instructions where there are: a 600,000-iteration hash 294 ms -> 124 - and an RSA
+signature's power its constant-time one; without, the system's own code gives the same answers (its signature's power
+too takes as long whatever the key's bits).
 
 - `sha256 ( a n -- s len )` the 32-byte digest (FIPS 180-4); `hmac-sha256 ( key n msg n -- s len )` (RFC 2104);
   `pbkdf2-sha256 ( password n salt n iterations length -- s len )` (RFC 8018) - each a new string of bytes (`>hex`,

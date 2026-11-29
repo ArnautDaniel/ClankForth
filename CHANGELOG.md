@@ -9,6 +9,17 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **Crypto by OpenSSL; the program's malloc by mimalloc.** Where the build has OpenSSL (it already linked it for
+  TLS) `crypto`'s SHA-256, SHA-1, HMAC and PBKDF2 are OpenSSL's - the machine's SHA instructions: a 600,000-iteration
+  password hash 294 ms -> 124 on a worker - and `rsa-sha256-sign`'s power is OpenSSL's constant-time one: the
+  system's own took longer for every 1 bit of the private key than for a 0 (a timing leak, by reading); it now
+  makes the product at every bit and keeps it by a mask, for builds without OpenSSL. The same answers both ways
+  (each build runs the same vectors; CI's minimal job is built without OpenSSL now, so the system's own code stays
+  tested). The `clankforth` program links mimalloc where it is found (`CLANKFORTH_MIMALLOC`; not with the
+  sanitizers; the library doesn't - a host keeps its own allocator): the work queue's pages 139.0 -> 130.6 million
+  instructions (-6%), a new connection a request about +7% requests a second (wrk), peak memory -8%. The Dockerfile
+  installs it. docs/hosts.md.
+
 - **A performance and bug sweep.** Measured with callgrind on the work-queue example's pages (a list page, a task's
   page, the stylesheet, signed in; 100 rounds): 166.6 million instructions -> 138.6 million (-17%); the bench's two
   requests (`bench/http`) 213,045 -> 177,987 a pair (-16%).

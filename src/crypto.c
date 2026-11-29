@@ -14,6 +14,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef CLANKFORTH_TLS   /* (OpenSSL's, where the build has it: its hashes - the machine's SHA instructions where there
+                         *  are - its HMAC and PBKDF2, and its constant-time modular powers for an RSA signature.
+                         *  The code below them is what a build without OpenSSL has, and the same answers) */
+#include <openssl/bn.h>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#endif
 #if defined(__linux__)
 #include <sys/random.h>
 #elif !defined(_WIN32)
@@ -189,13 +196,25 @@ static void hash_end(Hash *s, uint8_t *out) {   /* (out: digest_bytes of the kin
     }
 }
 
+#ifdef CLANKFORTH_TLS
+static const EVP_MD *md_of(const HashKind *kind) { return kind->words == SHA1_WORDS ? EVP_sha1() : EVP_sha256(); }
+#endif
 static void hash_of(const HashKind *kind, const uint8_t *p, size_t n, uint8_t *out) {
+#ifdef CLANKFORTH_TLS
+    unsigned len;
+
+    if (EVP_Digest(p, n, out, &len, md_of(kind), NULL) == 1) {
+        return;
+    }   /* (it couldn't - no memory for its context: ours, the same digest) */
+#endif
     Hash s;
 
     hash_init(&s, kind);
     hash_add(&s, p, n);
     hash_end(&s, out);
 }
+/* HMAC of msg by key in one go: OpenSSL's where there is one */
+static void hmac_of(const HashKind *kind, const uint8_t *key, size_t kn, const uint8_t *msg, size_t n, uint8_t *out);
 
 /* ---- HMAC: the key's inner and outer states worked out once (PBKDF2 uses them a million times) ---- */
 
@@ -238,11 +257,21 @@ static void hmac(const Hmac *key, const uint8_t *p, size_t n, uint8_t *out) {
 }
 
 /* (supervisor.c's: what a node proves it has its pool's secret with) HMAC-SHA-256 of msg, keyed by key: 32 bytes */
-void forth_hmac_sha256(const uint8_t *key, size_t key_n, const uint8_t *msg, size_t n, uint8_t *out) {
+static void hmac_of(const HashKind *kind, const uint8_t *key, size_t kn, const uint8_t *msg, size_t n, uint8_t *out) {
     Hmac m;
 
-    hmac_init(&m, &sha256_kind, key, key_n);
+#ifdef CLANKFORTH_TLS
+    unsigned len;
+
+    if (HMAC(md_of(kind), key, (int)kn, msg, n, out, &len) != NULL) {
+        return;
+    }
+#endif
+    hmac_init(&m, kind, key, kn);
     hmac(&m, msg, n, out);
+}
+void forth_hmac_sha256(const uint8_t *key, size_t key_n, const uint8_t *msg, size_t n, uint8_t *out) {
+    hmac_of(&sha256_kind, key, key_n, msg, n, out);
 }
 
 /* ---- the words ---- */
@@ -286,11 +315,9 @@ static void hmac_word(Forth *f, const HashKind *kind, const char *word) {
     size_t mn, kn;
     const uint8_t *m = bytes_arg(f, &mn, word), *k = bytes_arg(f, &kn, word);
     uint8_t out[DIGEST_MAX];
-    Hmac key;
 
     forth_worked(f, mn + kn, WORK_HASHED);
-    hmac_init(&key, kind, k, kn);
-    hmac(&key, m, mn, out);
+    hmac_of(kind, k, kn, m, mn, out);
     push_bytes(f, out, digest_bytes(kind));
 }
 static void p_hmac_sha256(Forth *f, Word *w) { (void)w; hmac_word(f, &sha256_kind, "hmac-sha256"); }
@@ -315,6 +342,15 @@ static void run_pbkdf2(ForthJob *j) {
         return;
     }
     memcpy(first, j->in, sn);
+#ifdef CLANKFORTH_TLS
+    if (j->data_n <= INT_MAX && sn <= INT_MAX && j->arg <= INT_MAX && length <= INT_MAX &&
+        PKCS5_PBKDF2_HMAC(j->data, (int)j->data_n, (const unsigned char *)j->in, (int)sn, (int)j->arg, md_of(kind),
+                          (int)length, (unsigned char *)j->out) == 1) {
+        j->out_n = length;
+        free(first);
+        return;
+    }
+#endif
     hmac_init(&key, kind, (const uint8_t *)j->data, j->data_n);
     for (block = 1; done < length; block++) {
         long long i;
@@ -561,8 +597,9 @@ static void mont_mul(uint32_t *r, const uint32_t *a, const uint32_t *b, const ui
     }
     memcpy(r, t, (size_t)k * sizeof(uint32_t));
 }
-/* r = x^e mod n (e big-endian bytes); 0 if n isn't a modulus (even, or x not below it) */
-static int mod_pow(uint32_t *r, const uint32_t *x, const uint8_t *e, size_t en, const uint32_t *n, int k) {
+/* r = x^e mod n (e big-endian bytes); 0 if n isn't a modulus (even, or x not below it). secret: e is a private key's -
+ * every bit costs the same (a multiply each, kept or not), so how long it takes tells nothing of e */
+static int mod_pow(uint32_t *r, const uint32_t *x, const uint8_t *e, size_t en, const uint32_t *n, int k, int secret) {
     uint32_t r2[RSA_LIMBS_MAX], xm[RSA_LIMBS_MAX], acc[RSA_LIMBS_MAX], one[RSA_LIMBS_MAX];
     uint32_t inv = n[0];
     int i, b;
@@ -595,12 +632,55 @@ static int mod_pow(uint32_t *r, const uint32_t *x, const uint8_t *e, size_t en, 
     for (j = 0; j < en; j++) {
         for (b = 7; b >= 0; b--) {
             mont_mul(acc, acc, acc, n, inv, k);
-            if ((e[j] >> b) & 1) {
+            if (secret) {   /* (the product made each time, kept by a mask: no branch on the bit) */
+                uint32_t prod[RSA_LIMBS_MAX], keep = (uint32_t)0 - (uint32_t)((e[j] >> b) & 1);
+                int l;
+
+                mont_mul(prod, acc, xm, n, inv, k);
+                for (l = 0; l < k; l++) {
+                    acc[l] = (prod[l] & keep) | (acc[l] & ~keep);
+                }
+            } else if ((e[j] >> b) & 1) {
                 mont_mul(acc, acc, xm, n, inv, k);
             }
         }
     }
     mont_mul(r, acc, one, n, inv, k);   /* out of Montgomery's form */
+    return 1;
+}
+/* x^e mod the modulus, as len big-endian bytes at out (x and the modulus len bytes, the modulus's leading zeros gone,
+ * k its limbs); 0 if it is no modulus (even) or x not below it. OpenSSL's where the build has it - for a private
+ * exponent its constant-time power - else the code above */
+static int power_mod(uint8_t *out, const uint8_t *x, const uint8_t *e, size_t en, const uint8_t *mod, size_t len,
+                     int secret) {
+#ifdef CLANKFORTH_TLS
+    BN_CTX *ctx = BN_CTX_new();
+    BIGNUM *bx = BN_bin2bn(x, (int)len, NULL), *be = BN_bin2bn(e, (int)en, NULL), *bn = BN_bin2bn(mod, (int)len, NULL);
+    BIGNUM *br = BN_new();
+    int ok = ctx != NULL && bx != NULL && be != NULL && bn != NULL && br != NULL;
+
+    if (ok) {
+        ok = BN_is_odd(bn) && BN_cmp(bx, bn) < 0 &&
+             (secret ? (BN_set_flags(be, BN_FLG_CONSTTIME), BN_mod_exp_mont_consttime(br, bx, be, bn, ctx, NULL))
+                     : BN_mod_exp(br, bx, be, bn, ctx)) == 1 &&
+             BN_bn2binpad(br, out, (int)len) == (int)len;
+    }
+    BN_clear_free(be);   /* (a private exponent's copy: cleared) */
+    BN_free(bx);
+    BN_free(bn);
+    BN_free(br);
+    BN_CTX_free(ctx);
+    if (ctx != NULL && bx != NULL && be != NULL && bn != NULL && br != NULL) {
+        return ok;
+    }   /* (no memory for OpenSSL's numbers: ours) */
+#endif
+    uint32_t m[RSA_LIMBS_MAX], xl[RSA_LIMBS_MAX], r[RSA_LIMBS_MAX];
+    int k = (int)((len + 3) / 4);
+
+    if (!limbs_from(mod, len, m, k) || !limbs_from(x, len, xl, k) || !mod_pow(r, xl, e, en, m, k, secret)) {
+        return 0;
+    }
+    limbs_to(r, k, out, len);
     return 1;
 }
 /* EMSA-PKCS1-v1_5 of the message, len bytes: 00 01 FF.. 00 DigestInfo hash */
@@ -637,20 +717,23 @@ static void p_rsa_verify(Forth *f, Word *w) {
     size_t en, mn, sn, n, len;
     const uint8_t *e = bytes_arg(f, &en, "rsa-sha256-verify"), *mod = bytes_arg(f, &mn, "rsa-sha256-verify");
     const uint8_t *sig = bytes_arg(f, &sn, "rsa-sha256-verify"), *msg = bytes_arg(f, &n, "rsa-sha256-verify");
-    uint32_t m[RSA_LIMBS_MAX], s[RSA_LIMBS_MAX], r[RSA_LIMBS_MAX];
+    uint32_t m[RSA_LIMBS_MAX], s[RSA_LIMBS_MAX];
     uint8_t got[RSA_BITS_MAX / 8], want[RSA_BITS_MAX / 8];
     int k, ok;
 
     (void)w;
+    while (mn > 0 && *mod == 0) {   /* (the modulus's bytes as modulus_of takes them: its leading zeros gone) */
+        mod++;
+        mn--;
+    }
     ok = modulus_of(mod, mn, m, &k, &len) && sn == len && limbs_from(sig, sn, s, k) &&
          limbs_cmp(s, m, k) < 0 &&   /* (a signature is less than the modulus: s + n is no other way to say s) */
-         mod_pow(r, s, e, en, m, k) &&
+         power_mod(got, sig, e, en, mod, len, 0) &&
          pkcs1_sha256(msg, n, want, len);
     if (ok) {
         unsigned differ = 0;
         size_t i;
 
-        limbs_to(r, k, got, len);
         for (i = 0; i < len; i++) {
             differ |= (unsigned)(got[i] ^ want[i]);
         }
@@ -664,19 +747,22 @@ static void p_rsa_sign(Forth *f, Word *w) {
     size_t dn, mn, n, len;
     const uint8_t *d = bytes_arg(f, &dn, "rsa-sha256-sign"), *mod = bytes_arg(f, &mn, "rsa-sha256-sign");
     const uint8_t *msg = bytes_arg(f, &n, "rsa-sha256-sign");
-    uint32_t m[RSA_LIMBS_MAX], x[RSA_LIMBS_MAX], r[RSA_LIMBS_MAX];
-    uint8_t em[RSA_BITS_MAX / 8];
+    uint32_t m[RSA_LIMBS_MAX];
+    uint8_t em[RSA_BITS_MAX / 8], sig[RSA_BITS_MAX / 8];
     int k;
 
     (void)w;
+    while (mn > 0 && *mod == 0) {
+        mod++;
+        mn--;
+    }
     if (!modulus_of(mod, mn, m, &k, &len)) {
         forth_error(f, "rsa-sha256-sign: a modulus of 512 to %d bits, odd", RSA_BITS_MAX);
     }
-    if (!pkcs1_sha256(msg, n, em, len) || !limbs_from(em, len, x, k) || !mod_pow(r, x, d, dn, m, k)) {
+    if (!pkcs1_sha256(msg, n, em, len) || !power_mod(sig, em, d, dn, mod, len, 1)) {
         forth_error(f, "rsa-sha256-sign: no signature with that key");
     }
-    limbs_to(r, k, em, len);
-    push_bytes(f, em, len);
+    push_bytes(f, sig, len);
 }
 
 void forth_crypto_words(Forth *f) {

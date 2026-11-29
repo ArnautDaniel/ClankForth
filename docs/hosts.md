@@ -53,6 +53,13 @@ and may read its `body`; a host that leaves the stacks as it found them reads `f
   nothing more to link or ship configures with `-DCLANKFORTH_ZLIB=OFF`: the system's own code, as before - the same
   words, the same streams, a half to a third as fast. A host that compiles the sources itself has the system's own
   unless it defines `CLANKFORTH_ZLIB` and links zlib. Nothing in `forth.h` changes.
+- **OpenSSL for crypto**: where the build has OpenSSL (`CLANKFORTH_TLS`, as before), `crypto`'s SHA-256, SHA-1,
+  HMAC, PBKDF2 and RSA powers are OpenSSL's (the library already linked it for TLS); without, the system's own code
+  - the same answers. Nothing a host does changes.
+- **mimalloc**: the `clankforth` program (not the library) links mimalloc where the build finds it
+  (`CLANKFORTH_MIMALLOC`, on by default; never with the sanitizers) - the work queue's pages 6% fewer instructions,
+  8% less memory at its peak. A host linking the library keeps its own allocator; one that wants mimalloc links it.
+  A container that runs the program ships `libmimalloc2.0` (the Dockerfile does).
 - **`forth_memory_steady()`** (forth.h, new): the process's allocator set so that a great many objects let go at
   once don't stop the program for milliseconds (glibc: `M_MXFAST` 0 - small freed blocks joined as they are freed,
   not all at once later - and the heap's top left to the idle loop's trim; elsewhere it does nothing). It is the

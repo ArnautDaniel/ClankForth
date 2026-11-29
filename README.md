@@ -84,7 +84,8 @@ CI runs the suite on ARM64; there every word is threaded (the native backend is 
 Options: `-DCLANKFORTH_CHECKER=OFF` (no stack checker - a smaller system that reads a stack comment as a comment;
 `effects-checked?` says which), `-DCLANKFORTH_ZLIB=OFF` (compression by the system's own code where zlib is found
 too; `compressed-by` says whose), `-DCLANKFORTH_FUZZ=ON` with clang (the fuzzers, docs/forth.md's Tests),
-`-DCLANKFORTH_WERROR=ON` (as CI builds). A `Dockerfile` at the top builds a container for a web app (docs/http.md).
+`-DCLANKFORTH_WERROR=ON` (as CI builds), `-DCLANKFORTH_MIMALLOC=OFF` (the `clankforth` program on the system's
+malloc where mimalloc is found), `-DCLANKFORTH_TLS=OFF` (no TLS, and crypto by the system's own code, not OpenSSL's). A `Dockerfile` at the top builds a container for a web app (docs/http.md).
 
 ## In a host
 
