@@ -214,3 +214,36 @@ IN: forth
 \ meanwhile is freed)
 : byte-class ( xt "name" -- )
     create  here {: xt t :}  256 allot  [: 256 0 do  i xt execute 1 and  t i + c!  loop ;] with-scratch ;
+
+\ text as a whole number as a person types one - an id in a form, a route's :id, ?page=: a sign and decimal digits,
+\ blanks round them passed over (not Forth's $ff, %101, 'A' or 3.); false for anything else, or one past a cell
+: digit-byte? ( c -- flag )  {: c :}  c [char] 0 >=  c [char] 9 <= and ;
+' digit-byte? byte-class decimal-digits
+: string>int? ( a n -- n true | false )
+    {: a0 n0 | a n neg :}  a0 n0 s-trim to n to a
+    a n s" -" s-starts? to neg
+    neg  a n s" +" s-starts? or if  a n 1 n 1- s-slice to n to a  then
+    n 0=  if  false exit  then
+    a n >seq decimal-digits 0 span n <> if  false exit  then
+    a n >seq 0 n 10 digits>number 0= if  false exit  then
+    neg if  negate  then  true ;
+: string>int ( a n -- n )  string>int? 0= if  0  then ;   \ ... 0 for what isn't one
+
+\ texts in order: s< ( a n a2 n2 -- flag ) the first before the second (byte by byte); s<ci the same, ASCII letters'
+\ case aside
+: s< ( a n a2 n2 -- flag )  compare 0< ;
+: s<ci ( a n a2 n2 -- flag )  compare-ci 0< ;
+\ a list sorted in place by a key each item gives - xt ( item -- key ), a number or text (strings by their bytes);
+\ each key worked out once, not at every comparison ("by this field": [: s" name" swap json-text >string drop ;])
+: key< ( x y -- flag )   \ (two keys: numbers by size, strings by their bytes - a number before a string)
+    {: x y :}  x string?  y string? and if  x string y string s< exit  then
+    x string? if  false exit  then  y string? if  true exit  then  x y < ;
+: sort-by-key ( l xt -- )
+    {: l xt | pairs :}  list to pairs
+    l [: {: item :}  list {: p :}  item xt execute p push  item p push  p pairs push ;] each
+    pairs [: {: a b :}  0 a nth  0 b nth key< ;] sort-by
+    pairs length 0 ?do  1 i pairs nth nth  i l nth!  loop
+    pairs [: dispose ;] each  pairs dispose ;
+
+\ format's text onto what is being built (build's), no string of its own left: `n s" {} items" %format`
+: %format ( x .. a n -- )  format {: s n :}  s n %s  s dispose ;

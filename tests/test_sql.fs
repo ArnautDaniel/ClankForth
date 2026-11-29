@@ -243,4 +243,17 @@ config 1 sql-pool constant small-pool
 T{ [: s" SELECT BIGREPLY" 0 small-pool sql-query ;] run  s" longer than sql-response-max" failed-with? -> -1 true }T
 67108864 to sql-response-max
 
+testing a pool's counts: each request (a query, sql-query-all's each, a transaction's own) one more; waits counted
+variable requests-before
+: three-requests ( -- n )   \ (run in the asker: its own word, not a quotation of a word's locals)
+    db sql-requests requests-before !
+    s" SELECT 42 AS answer" 0 db sql-query drop
+    [: s" SELECT 42 AS answer" 0 sql-also  s" SELECT 42 AS answer" 0 sql-also ;] db sql-query-all drop
+    db sql-requests requests-before @ - ;
+T{ ' three-requests run  db sql-waited-ms 0>= -> 3 true }T
+
+testing sql-transaction>: its word's value given back, committed
+: in-transaction ( -- x )  [: {: tx :}  s" UPDATE t SET x = 1" 0 tx sql-exec ;] db sql-transaction> ;
+T{ ' in-transaction run -> 3 }T
+
 test-summary

@@ -225,6 +225,10 @@ USING: engine keys vectors ;
 - Its own definitions win over everything; a used vocabulary's win over the core. Two vocabularies may each have
   a word of one name - neither owns it: `vocab:name` says which is meant. If two a file uses have the name, the bare
   name is ambiguous: the one later in `USING:` is taken, and each use is warned of (below).
+- `s" file.fs" included` (and `include file.fs`) reads a file in a scope of its own, as a vocabulary's file is: its
+  `USING:` lines are its, the includer's don't reach in, and what it lists doesn't reach back out - a word of the
+  includer's it needs is in a vocabulary it lists too. (A vocabulary loaded from inside it is the same: its file sees
+  what it asks for, never its loader's words.)
 - `<PRIVATE ... PRIVATE>` puts helpers in `name.private`: visible in the file, not to its users
   (`name.private:word` still reaches one, for debugging).
 - Vocabularies loading each other (a cycle of USING:s) is an error. So is a name that would reach outside the
@@ -477,6 +481,8 @@ words, and what one makes is **of the kind it was given** - `map` over a string 
   `regroup ( seq from to -- seq' )` a string's or bytes' items, each of `from` bits, as items of `to` bits - the same
   bits in their order, cut another way (the last ones filled out with zeros when the cut is finer, left out when
   coarser). base64 is the two: `8 6 regroup digits translate`, and `values translate 6 8 regroup` back; hex `8 4`.
+- `sort-by-key ( l xt -- )` sorted in place by a key each item gives - xt `( item -- key )`, a number or a string
+  (numbers by size, strings by their bytes, numbers first) - each key worked out once, not at every comparison.
 - `range ( n -- l )` 0 .. n-1; `list-clear`, `list-free` (`dispose`), `.list`. Sorted in place: `sort ( l -- )`
   numbers, `sort-strings ( l -- )` strings by their bytes, `sort-by ( l xt -- )` as xt ( a b -- flag ) says (true: a
   goes first). Each is stable: items alike keep their order.
@@ -544,13 +550,17 @@ freeing in a `with-scratch`). The words on `addr len`:
   `f>string ( F: x -- ) ( -- a n )` (as `f.`, six digits), `f>exact ( F: x -- ) ( -- a n )` (the fewest that read
   back as x: what JSON writes), `s-upper` / `s-lower ( a n -- a' n )`, `s-split ( a n a2 n2 -- l )` (a list of
   strings: `string ( s -- a n )` gives one's bytes), `s-join ( l a n -- a' n' )` (the second between each).
-- read back: `string>number ( a n -- n flag )` (the base, `$ # %` too; 0 false if not), `string>float ( a n --
+- read back: `string>int ( a n -- n )` a whole number as a person types one - a sign and decimal digits, blanks
+  round them (0 for anything else: `$ff`, `'A'`, `3.`, one past a cell); `string>int? ( a n -- n true | false )` the
+  same, saying whether it was one. `string>number ( a n -- n flag )` (the base, `$ # %` too; 0 false if not), `string>float ( a n --
   flag ) ( F: -- x )`. `list? map? bytes? string? ( x -- flag )`: an object of that kind.
 - looked into, no copy: `s-find ( a n a2 n2 -- i )` (-1 if not there; `s-find-last` the last - a path's last
   `/`), `s-under ( a n c -- i )` (its first byte
   under c - `32 s-under` a control character - or -1: a scan for the few bytes that matter, without a loop over
   them all), `s-slice ( a n i len -- a' n' )` (kept to the string), `s-trim`, `s-starts? s-ends? ( a n a2 n2 --
-  flag )`, `s=ci ( a n a2 n2 -- flag )` (the same, ASCII letters' case aside: a header's name - no lower-cased copy), `string? ( x -- flag )`. `s-marked ( a n table -- i )` is the same
+  flag )`, `s=ci ( a n a2 n2 -- flag )` (the same, ASCII letters' case aside: a header's name - no lower-cased copy),
+  `s-find-ci ( a n a2 n2 -- i )` (s-find, case aside: a list searched as one types, no row lower-cased),
+  `compare-ci ( a n a2 n2 -- -1|0|1 )`, `s< s<ci ( a n a2 n2 -- flag )` (in order: by bytes; case aside), `string? ( x -- flag )`. `s-marked ( a n table -- i )` is the same
   for any set of bytes: where the first one marked in a table is (256 bytes, `create t 256 allot`, not 0 for the
   bytes looked for), the length if none - the run before the next byte to escape, for text written out (json's
   strings, html's text). `crlf-lines? ( a n -- flag )`: its lines end CR LF and nothing else (no stray CR or LF,
@@ -559,7 +569,8 @@ freeing in a `with-scratch`). The words on `addr len`:
   first the deepest): `s" ann" 42 s" {s} is {} years" format`. `{}` or `{d}` a number (decimal, whatever the base),
   `{u}` unsigned, `{x}` `{X}` hex, `{c}` a character, `{s}` a string (`addr len`: two cells), `{f}` a float (from the
   float stack); before the letter `-` (to the left), `0` (zeros), a width, `.precision` (`{8.2f}`). `{{` `}}` are
-  braces. Its effect depends on its text: not checked.
+  braces. Its effect depends on its text: not checked. `%format ( x .. a n -- )` the same onto what is being built
+  (`build`'s), no string of its own left: `count s" {} items" %format`. `{.2f}` a float to two places.
 - characters (UTF-8): the words above count bytes; these count characters. `utf8-length ( a n -- count )`, `utf8-next
   ( a n -- c a' n' )` (the first character's code point, and the rest), `utf8-slice ( a n i len -- a' n' )`,
   `utf8-valid? ( a n -- flag )`, `utf8-clean ( a n -- s len )` (each byte out of place as U+FFFD), `char>string ( c -- s len )`, `b-push-char ( c b -- )`. A byte that begins no

@@ -81,5 +81,17 @@ PRIVATE>
     s" " ;
 \ a field written: the text as a new string of the map's (a number, a map, a list: s-at!)
 : json-string! ( a n key n m -- )  {: a n ka kn m :}  a n >string drop ka kn m s-at! ;
-: json-int ( key n v -- n )  json-int@ 0= if  0  then ;            \ a whole number; else 0
-: json-flag ( key n v -- flag )  json-bool@ 0= if  false  then ;   \ true; false, or none, or another kind: false
+: json-int ( key n v -- n )   \ a whole number - a flag as 1 or 0 (a SQL bit column); else 0
+    field 0= if  0 exit  then  {: x :}
+    x number? if  x exit  then  x json-true = if  1 exit  then  0 ;
+: json-flag ( key n v -- flag )   \ true - or a number not 0 (a bit read as one); false, none, another kind: false
+    field 0= if  false exit  then  {: x :}
+    x json-true = if  true exit  then  x number? if  x 0<> exit  then  false ;
+\ a whole number, or text that is one (a form's field, a route's :id: always text) - as string>int reads it; a flag
+\ as 1 or 0; else 0
+: json-number ( key n v -- n )
+    field 0= if  0 exit  then  {: x :}
+    x number? if  x exit  then  x string? if  x string string>int exit  then
+    x json-true = if  1 exit  then  0 ;
+: json-list ( key n v -- l )  json-list@ 0= if  list  then ;   \ a list; else a new empty one
+: json-map ( key n v -- m )  json-map@ 0= if  <map>  then ;    \ a map; else a new empty one

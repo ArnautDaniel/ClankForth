@@ -2916,6 +2916,7 @@ PRIM(p_string_to_number) {   /* string>number ( a n -- n flag ) a whole number i
     PUSH(ok ? x : 0);
     PUSH(ok ? -1 : 0);
 }
+#define FLOAT_DIGITS_MAX 64   /* a whole number read as a float: its text at most (more is no number one types) */
 PRIM(p_string_to_float) {   /* string>float ( a n -- flag ) ( F: -- x ) a float (1.5 2e): 0e false if not */
     Cell n = POP(), a = POP();
     size_t len;
@@ -2923,6 +2924,20 @@ PRIM(p_string_to_float) {   /* string>float ( a n -- flag ) ( F: -- x ) a float 
     Float x = 0;
     int ok = len > 0 && forth_parse_float(s, len, &x);
 
+    if (!ok && len > 0 && len < FLOAT_DIGITS_MAX) {   /* (a whole number as text - "10", a form's - is a float too) */
+        char buf[FLOAT_DIGITS_MAX];
+        size_t i = (s[0] == '-' || s[0] == '+') ? 1 : 0;
+
+        ok = i < len;
+        for (; ok && i < len; i++) {
+            ok = s[i] >= '0' && s[i] <= '9';
+        }
+        if (ok) {
+            memcpy(buf, s, len);
+            buf[len] = 0;
+            x = strtod(buf, NULL);
+        }
+    }
     FPUSH(ok ? x : 0.0);
     PUSH(ok ? -1 : 0);
 }
@@ -3064,6 +3079,44 @@ PRIM(p_s_eq_ci) {
     }
     forth_worked(f, i, WORK_FAST);
     PUSH(len == len2 && i == len ? -1 : 0);
+}
+static int fold(unsigned char c) { return c >= 'A' && c <= 'Z' ? c | 0x20 : c; }   /* (ASCII's letters: lower case) */
+/* s-find-ci ( a n a2 n2 -- i ) where the second is in the first, ASCII letters' case aside; -1 if not - a list
+ * searched as one types, with no lower-cased copy of each row made */
+PRIM(p_s_find_ci) {
+    Cell n2 = POP(), a2 = POP(), n = POP(), a = POP();
+    size_t len, len2, at, i;
+    const char *s = text_at(f, a, n, "s-find-ci", &len), *t = text_at(f, a2, n2, "s-find-ci", &len2);
+
+    for (at = 0; len2 <= len && at <= len - len2; at++) {
+        for (i = 0; i < len2 && fold((unsigned char)s[at + i]) == fold((unsigned char)t[i]); i++) {
+        }
+        if (i == len2) {
+            forth_worked(f, at + len2, WORK_FAST);
+            PUSH((Cell)at);
+            return;
+        }
+    }
+    forth_worked(f, len, WORK_FAST);
+    PUSH(-1);
+}
+/* compare-ci ( a n a2 n2 -- -1|0|1 ) as compare, ASCII letters' case aside: a list sorted as people read it */
+PRIM(p_compare_ci) {
+    Cell n2 = POP(), a2 = POP(), n = POP(), a = POP();
+    size_t len, len2, i;
+    const char *s = text_at(f, a, n, "compare-ci", &len), *t = text_at(f, a2, n2, "compare-ci", &len2);
+
+    for (i = 0; i < len && i < len2; i++) {
+        int x = fold((unsigned char)s[i]), y = fold((unsigned char)t[i]);
+
+        if (x != y) {
+            forth_worked(f, i, WORK_FAST);
+            PUSH(x < y ? -1 : 1);
+            return;
+        }
+    }
+    forth_worked(f, i, WORK_FAST);
+    PUSH(len < len2 ? -1 : len > len2 ? 1 : 0);
 }
 PRIM(p_s_starts) { PUSH(ends_with(f, 1, "s-starts?") ? -1 : 0); }
 PRIM(p_s_ends) { PUSH(ends_with(f, 0, "s-ends?") ? -1 : 0); }
@@ -5930,6 +5983,7 @@ void forth_objects_words(Forth *f) {
         {"s-find", p_s_find, "( a n a2 n2 -- i )"}, {"s-under", p_s_under, "( a n c -- i )"}, {"s-find-last", p_s_find_last, "( a n a2 n2 -- i )"},
         {"s-marked", p_s_marked, "( a n table -- i )"}, {"crlf-lines?", p_crlf_lines_q, "( a n -- flag )"}, {"s-bytes", p_s_bytes, "( a n -- addr n )"}, {"s-slice", p_s_slice, "( a n i len -- a' n' )"},
         {"s-trim", p_s_trim, "( a n -- a' n' )"}, {"s-starts?", p_s_starts, "( a n a2 n2 -- flag )"}, {"s=ci", p_s_eq_ci, "( a n a2 n2 -- flag )"},
+        {"s-find-ci", p_s_find_ci, "( a n a2 n2 -- i )"}, {"compare-ci", p_compare_ci, "( a n a2 n2 -- n )"},
         {"s-ends?", p_s_ends, "( a n a2 n2 -- flag )"}, {"s-upper", p_s_upper, "( a n -- a' n )"},
         {"s-lower", p_s_lower, "( a n -- a' n )"}, {"s-split", p_s_split, "( a n a2 n2 -- l )"},
         {"s-join", p_s_join, "( l a n -- a' n' )"},

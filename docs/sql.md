@@ -112,7 +112,9 @@ Inside an actor (a handler: the answer is a message):
 
 - `sql-query ( sql n params db -- rows )`: the first result set's rows - a list of maps, each column's name to its
   value. `sql-one ( ... -- row | 0 )` its first row; `sql-exec ( ... -- n )` the rows its last statement changed (-1
-  if none were counted); `sql-reply ( ... -- reply )` all of it (sql.tds's `tds-reply`: every result set, counts,
+  if none were counted) - of several in one request (`UPDATE ..; INSERT ..`), the last one that said a count: the
+  INSERT's (a SELECT says one too; `SET NOCOUNT ON` stops them; the sum, or one before, by `; SELECT @@ROWCOUNT AS
+  n` after it and `sql-one`); `sql-reply ( ... -- reply )` all of it (sql.tds's `tds-reply`: every result set, counts,
   the server's messages, output parameters).
 - **Parameters**: `params` is a map of names (without `@`) to values, or 0 - sent with sp_executesql, never put into
   the SQL's text. A list is several: `WHERE Id IN (@ids)` with `ids` [3, 5, 8] is sent as `IN (@ids__0, @ids__1,
@@ -135,11 +137,16 @@ Inside an actor (a handler: the answer is a message):
   A connection that fails throws why (`sql: the connection closed`, `sql: login failed: ...`).
 - `sql-transaction ( xt db -- )`: xt `( session -- )` runs on one connection in a transaction - committed if it
   ends, rolled back if it throws (the error thrown on). Its requests take the session as their db.
+- `sql-transaction> ( xt db -- x )`: the same, xt `( session -- x )` - its x given back once committed (a key
+  inserted, a count): no map made to carry it out.
 - **A connection given back clean**: one returned to the pool with a transaction still open (a rollback that failed,
   a BEGIN TRANSACTION of the caller's own) is rolled back before it is lent again - or closed if that fails. No
   request ever runs in someone else's transaction.
 - **Parameters stay the caller's**: a copy of the map and its values goes with the request (a message takes what it
   carries); the caller's map, and the values in it, are as they were - one map may go with many requests.
+- **A pool's counts**: `sql-requests ( db -- n )` the requests asked of it on this node (a transaction's, each of
+  `sql-query-all`'s), `sql-waited-ms ( db -- ms )` how long askers waited for one of its connections - taken before
+  and after a page's mount, a test says "3 round trips" and fails when it is 7.
 - **Fewer round trips**: one round trip to Azure is ~50 ms, so a page's queries add up. Several SELECTs in one batch
   are one round trip - `sql-reply`'s `sets>>` has each one's rows, in order. Queries that can't share a batch go out
   at once with `sql-query-all ( xt db -- lists )`: xt adds them (`sql-also ( sql n params -- )`), they run on as many

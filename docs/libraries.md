@@ -60,8 +60,10 @@ v json-free
 - A value's fields, of the kind wanted - what a client sent, checked as it is read: `json-string@ ( key n v -- a n
   true | false )`, `json-int@ ( key n v -- n true | false )`, `json-bool@ ( key n v -- flag true | false )`,
   `json-list@`, `json-map@ ( key n v -- x true | false )`. With a default, no flag: `json-text ( key n v -- a n )`
-  (a string, a whole number in decimal, else ""), `json-int ( key n v -- n )` (else 0), `json-flag ( key n v --
-  flag )` (else false) - what a page reads of a row or a form a hundred times. Each false if v isn't an object, it has no such field, or
+  (a string, a whole number in decimal, else ""), `json-int ( key n v -- n )` (a flag as 1 or 0 - a SQL bit column;
+  else 0), `json-flag ( key n v -- flag )` (a number not 0 true; else false), `json-number ( key n v -- n )` (a
+  whole number, or text that is one - `string>int`'s: a form's field, a route's `:id`; else 0), `json-list` and
+  `json-map ( key n v -- x )` (else a new empty one) - what a page reads of a row or a form a hundred times. Each false if v isn't an object, it has no such field, or
   the field is of another kind (`"age": "41"` isn't `json-int@`'s).
 - `json-string! ( a n key n m -- )`: a field written - the text as a new string of the map's (a number, a map, a
   list: `s-at!`).
@@ -174,6 +176,16 @@ Dates from the clock's seconds (`system`'s `time-now`), UTC, the proleptic Grego
   string; `iso-date> ( a n -- s true | false )` reads one - a date alone, a time (`T` or a space), a fraction of a
   second (dropped), `Z` or an offset (`+01:00`, `-0500`; none: UTC); false for a date or a time there isn't.
 - `seconds-per-day`, `seconds-per-hour`, `seconds-per-minute`.
+
+`iso-date? ( a n -- flag )`: the text is a day as ISO 8601 writes one (`2026-11-29`) and a day there is
+(`2026-02-30` isn't) - a form's date checked.
+
+## money
+
+Amounts as whole cents - exact from a decimal's text, back as text with thousands' commas; no float between.
+`decimal>cents ( a n -- n true | false )`: SQL Server's money and decimals come as text (`"1234.5000"`): a sign,
+digits, a point and up to two digits (more only if zeros) - false for anything else, a third digit not 0 included
+(no whole number of cents: not rounded away). `cents>text ( n -- s len )`: `123450` is `1,234.50`, `-5` is `-0.05`.
 
 ## logging
 

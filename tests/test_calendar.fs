@@ -59,4 +59,8 @@ T{ 2024 2 days-in-month  2026 2 days-in-month  1900 2 days-in-month  2000 2 days
 testing an HTTP date's year four digits (the year 905: 0905), and read back
 T{ -33578468523 >http-date 2dup s" Thu, 10 Dec 0905 07:37:57 GMT" s=  -rot http-date> -> true -33578468523 true }T
 
+testing iso-date?: a day as ISO 8601 writes one, and one there is
+T{ s" 2026-02-28" iso-date?  s" 2024-02-29" iso-date?  s" 2026-02-29" iso-date?  s" 2026-13-01" iso-date? -> true true false false }T
+T{ s" 2026-2-28" iso-date?  s" 2026/02/28" iso-date?  s" 2026-02-2x" iso-date?  s" " iso-date? -> false false false false }T
+
 test-summary

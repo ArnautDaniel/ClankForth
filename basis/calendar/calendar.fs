@@ -145,3 +145,13 @@ PRIVATE>
 \ with seconds' fraction (dropped), and
 \ Z or an offset (+01:00, -0500) - none: UTC; false for text that isn't one
 : iso-date> ( a n -- s true | false )  [: iso-date ;] with-scratch ;   \ (what reading it made, let go)
+
+\ the text is a day as ISO 8601 writes one - 2026-11-29 - and a day there is (2026-02-30 isn't)
+: iso-date? ( a n -- flag )
+    {: a n :}  n 10 <> if  false exit  then
+    a n 4 1 s-slice s" -" s=  a n 7 1 s-slice s" -" s= and 0= if  false exit  then
+    a n >seq {: s :}
+    s 0 4 10 digits>number 0= if  false exit  then  {: y :}
+    s 5 7 10 digits>number 0= if  false exit  then  {: mo :}
+    s 8 10 10 digits>number 0= if  false exit  then  {: d :}
+    mo 1 13 within  d 1 >= and  if  d y mo days-in-month <=  else  false  then ;

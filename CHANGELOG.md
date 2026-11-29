@@ -9,6 +9,20 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
+  - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not
+    `$ff`, `'A'`, `3.`); `json-number` reads one from a field that is text (a form's, a route's).
+  - `json-int` reads a flag as 1/0 and `json-flag` a number as a flag (a SQL bit column - read as 0, silently, it
+    un-archived users once); `json-list` and `json-map` with defaults.
+  - `s-find-ci`, `compare-ci` (in C, no lower-cased copies), `s<`, `s<ci`, `sort-by-key ( l xt -- )` (each key
+    worked out once); `%format` (a format onto what is being built); `string>float` reads "10".
+  - `money`: `decimal>cents` (exact from SQL's "1234.5000"; a third digit not 0 refused, not rounded) and
+    `cents>text` ("1,234.50"); `calendar`'s `iso-date?`.
+  - `sql-transaction> ( xt db -- x )` (a value back, no map to carry it); a pool's counts, `sql-requests` and
+    `sql-waited-ms` (a test's "this mount: 3 round trips"); docs/sql.md says what `sql-exec` counts after several
+    statements. `sql` uses `system` now (the clock).
+  - docs/forth.md: `included`'s scope; `bench/run.sh` finds a build and needs awk, not bc.
+
 - **A second bug and security sweep** (two reviews: what 0.9.0 added and what the last didn't reach; the C runtime).
   - `SLOW-FUNCTION:`: the worker was given the asker's own string or bytes; the asker killed while it waited, its
     objects freed, the worker read (or wrote) another object's memory. The job carries copies, freed with it; bytes

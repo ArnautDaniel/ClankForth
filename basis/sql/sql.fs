@@ -14,7 +14,7 @@
 \ server's answer must say it, and a session whose database changes (USE ...) is closed before it runs anything
 \ else. `sql-forbid` refuses SQL naming a database; `sql-dry-run` rolls every request back.
 IN: sql
-USING: actors net json accessors sql.tds supervisor ;
+USING: actors net system json accessors sql.tds supervisor ;
 
 30000 value sql-timeout-ms          \ a request with no whole answer in this long fails (its connection closed)
 60000 value sql-connect-ms          \ a connection not logged in in this long fails (a serverless database resuming takes 30-60 s)
@@ -557,7 +557,7 @@ end-behaviour
 \ ---- asking ----
 \ a pool (`sql-pool`'s: its actor, and a watcher told of the writes through it - sql.watch - or nobody), or one
 \ connection lent for a transaction (`sql-transaction` gives its xt one: the connection, and its pool's db)
-TUPLE: sql-db  pool watcher size ;
+TUPLE: sql-db  pool watcher size requests waited-us ;   \ (requests, waited-us: the node's counts of its use)
 TUPLE: sql-session  conn db ;
 message sql-touched ( table -- )   \ to a db's watcher: a table written through it (sql.model's words say)
 \ the pool's db of a pool's or a session's
@@ -567,7 +567,7 @@ message sql-touched ( table -- )   \ to a db's watcher: a table written through 
 : sql-pool ( config size -- db )
     {: c n :}  sql-pooler sql-pool-state s" sql-pool" spawn {: p :}
     p essential   \ (supervised: a mistake in it logged, the pool on - not the database gone till a restart)
-    c n p send sql-pool-init  p nobody n <sql-db> ;
+    c n p send sql-pool-init  p nobody n 0 0 <sql-db> ;
 
 <PRIVATE
 : sql-fail ( s -- )  true swap string (abort") ;   \ (its text the error's: the string goes with the catch round it)
@@ -580,19 +580,28 @@ message sql-touched ( table -- )   \ to a db's watcher: a table written through 
 : give-back ( conn db -- )  pool>> send sql-done-with ;
 : sent-copy ( map|0 -- map|0 )   \ a copy to send: a message takes what it carries, and what that holds -
     {: m :}  m 0= if  0 exit  then  m json-copy ;   \ the caller's map and its values would go with the request
+: counted ( db -- )   \ (a request: the db's count one more - every actor of the node writes it, so atomically)
+    {: db :}  [: db dup requests>> 1+ >>requests drop ;] atomically ;
+: waited ( us db -- )  {: us db :}  [: db dup waited-us>> us + >>waited-us drop ;] atomically ;
 : on-conn ( sql n params types conn -- reply )
     {: a n params types c :}
     a n >string drop  params sent-copy  types sent-copy  self 0 c send sql-run
     await sql-answer {: r err conn tag :}  err if  err sql-fail  then  r ;
 PRIVATE>
 
+\ a pool's counts, this node's: the requests asked of it (in a transaction too), and the milliseconds askers waited
+\ for a connection - a test's "this page's mount: 3 round trips", taken before and after
+: sql-requests ( db -- n )  sql-db-of requests>> ;
+: sql-waited-ms ( db -- ms )  sql-db-of waited-us>> 1000 / ;
+
 \ SQL run, its parameters (a map of names - without @ - to values; 0 none) declared as `types` says (a map of names
 \ to SQL types, "varchar(50)"; 0 or a name not there: by its value) - the whole reply: its result sets, counts,
 \ messages, output parameters. A SQL error is thrown, its text the server's.
 : sql-reply-typed ( sql n params types db -- reply )
     {: a n params types db | r :}
-    db sql-session instance? if  a n params types db conn>> on-conn exit  then
-    db borrow {: c :}
+    db sql-session instance? if  db db>> counted  a n params types db conn>> on-conn exit  then
+    db counted
+    us-now {: t0 :}  db borrow {: c :}  us-now t0 - db waited
     [: a n params types c on-conn to r ;] catch as-thrown {: e :}
     c db give-back
     e if  e throw  then  r ;
@@ -613,6 +622,9 @@ PRIVATE>
     e if  [: rollback-text string 0 0 c on-conn drop ;] catch drop  then
     c db give-back
     e if  e throw  then ;
+\ ... and a value given back: xt ( session -- x ), its x what this gives once the transaction is committed (thrown on,
+\ rolled back, as sql-transaction)
+: sql-transaction> ( xt db -- x )  {: xt db | out :}  [: xt execute to out ;] db sql-transaction  out ;
 
 \ ---- several at once ----
 <PRIVATE
@@ -633,6 +645,7 @@ PRIVATE>
     qs [: drop 0 ;] map to results
     qs empty? if  results 0 exit  then
     ?in-actor  list to conns
+    [: db dup requests>> qs length + >>requests drop ;] atomically   \ (counted: sql-requests)
     qs length db size>> min {: k :}
     k 0 do  self db pool>> send sql-want  loop
     k 0 do  await sql-lent {: lc le :}  le if  le to err  else  lc conns push  then  loop
