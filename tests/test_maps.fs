@@ -32,6 +32,13 @@ T{ big [: drop dup 1+ swap big at! ;] map-each  5 big at -> 6 true }T
 : grows-while-walked ( -- )  big [: 2drop  -1 -1 big at! ;] map-each ;
 : emptied ( -- m )  <map> {: m :}  1 7 m at!  2 8 m at!  7 m delete-at  8 m delete-at  m ;   \ (every entry taken away)
 T{ 0 seen !  emptied [: 2drop 1 seen +! ;] map-each  seen @ -> 0 }T   \ (none walked: not taken for a change)
+\ (as many added as taken away - the map packed between, its entries numbered anew - was the same counts: entries
+\  skipped, nothing said)
+variable walked-once
+: added-and-taken ( -- )
+    <map> {: m :}  24 0 do  i i m at!  loop  4 0 do  i m delete-at  loop  0 walked-once !
+    m [: 2drop  walked-once @ 0= if  true walked-once !  104 100 do  i i m at!  loop  8 4 do  i m delete-at  loop  then ;] map-each ;
+T{ ' added-and-taken catch 0<> -> true }T
 : shrinks-while-walked ( -- )  <map> {: m :}  1 7 m at!  2 8 m at!  m [: drop drop  7 m delete-at ;] map-each ;
 T{ ' shrinks-while-walked catch 0<> -> true }T
 T{ ' grows-while-walked catch -> -1 }T

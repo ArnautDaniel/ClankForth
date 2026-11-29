@@ -91,6 +91,7 @@ typedef struct Map {
     Cell live;
     int32_t *index;     /* MAP_EMPTY, MAP_DELETED, or an entry's number */
     Cell slots;         /* a power of 2 */
+    Cell changes;       /* entries added, taken away, packed: a walk (map-each) sees one made under it */
 } Map;
 
 #define MAP_EMPTY (-1)
@@ -4051,6 +4052,7 @@ static void map_room(Forth *f, Map *m) {
         }
     }
     m->n = j;
+    m->changes++;
     free(m->index);
     m->index = index;
     m->slots = slots;
@@ -4086,6 +4088,7 @@ static void map_put(Forth *f, Map *m, const Key *k, Cell value) {
     index_put(m, m->n);
     m->n++;
     m->live++;
+    m->changes++;
 }
 
 static void map_put_unpacked(Forth *f, Map *m, int is_text, const char *text, size_t len, Cell key, Cell value) {
@@ -4115,6 +4118,7 @@ static void map_delete(Forth *f, Map *m, const Key *k) {
     let_go_key(f, e);
     e->live = 0;
     m->live--;
+    m->changes++;
 }
 
 static void map_clear(Forth *f, Map *m) {
@@ -4127,6 +4131,7 @@ static void map_clear(Forth *f, Map *m) {
     }
     forth_worked(f, (size_t)m->n + (size_t)m->slots / 2, WORK_ITEMS);
     m->n = m->live = 0;
+    m->changes++;
     for (i = 0; i < m->slots; i++) {
         m->index[i] = MAP_EMPTY;
     }
@@ -4366,12 +4371,12 @@ PRIM(p_values) { map_list(f, 1); }
  * it is walked (at! of a key it has), not entries added or taken away: an error. */
 PRIM(p_map_each) {
     Word *xt = forth_xt_arg(f, POP(), "map-each");
-    Cell x = POP(), i, n, live;
+    Cell x = POP(), i, n, changes;
     Map *m = map_arg(f, x, "map-each");
 
-    for (i = 0, n = m->n, live = m->live; i < n; i++) {   /* (a map all of whose entries were taken away before: none walked) */
+    for (i = 0, n = m->n, changes = m->changes; i < n; i++) {   /* (a map all of whose entries were taken away before: none walked) */
         m = map_arg(f, x, "map-each");
-        if (m->n != n || m->live != live) {
+        if (m->changes != changes) {   /* (not its counts: added and taken away as many, a packing between, were the same) */
             forth_error(f, "map-each: entries added or taken away as the map was walked");
         }
         if (!m->e[i].live) {
