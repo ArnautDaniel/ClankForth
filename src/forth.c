@@ -2593,7 +2593,10 @@ struct FileName {
     char name[];
 };
 
-static void include_file(Forth *f, const char *path, size_t plen) {
+/* include a file (v: the vocabulary whose file it is - it starts in that one alone, not in `scratch`, so the words
+ * of whoever included it aren't in its sight: a test's own `with` made a vocabulary's `with` ambiguous; 0: a plain
+ * file, in scratch) */
+static void include_file_in(Forth *f, const char *path, size_t plen, Vocab *v) {
     struct FileName *kept = malloc(sizeof(struct FileName) + plen + 1);
     char *name, *text;
     size_t len;
@@ -2612,10 +2615,15 @@ static void include_file(Forth *f, const char *path, size_t plen) {
         forth_error(f, "include: can't read %s", name);
     }
     fresh = fresh_manifest(f, 0);
+    if (v != NULL) {
+        fresh.current = v;
+        fresh.order[0] = v;
+    }
     enter_view(f, &fresh);
     evaluate(f, text, len, name, text);
     leave_view(f);   /* (on an error the catch point puts its own view back) */
 }
+static void include_file(Forth *f, const char *path, size_t plen) { include_file_in(f, path, plen, NULL); }
 
 /* a definition an error left unfinished: dropped, its space given back; back to interpreting */
 /* the compiler as it was (`compiling`), after an error: with no definition open and nothing being compiled, no
@@ -3604,7 +3612,7 @@ static Vocab *require(Forth *f, const char *name, size_t len) {
         longjmp(*prev, 1);
     }
     f->catch = &jb;
-    include_file(f, path, strlen(path));
+    include_file_in(f, path, strlen(path), v);
     f->catch = prev;
     v->state = VOCAB_LOADED;
     return v;
@@ -3637,7 +3645,7 @@ static Vocab *reload(Forth *f, const char *name, size_t len) {
         longjmp(*prev, 1);
     }
     f->catch = &jb;
-    include_file(f, path, strlen(path));
+    include_file_in(f, path, strlen(path), v);
     f->catch = prev;
     f->reloading--;
     v->state = VOCAB_LOADED;

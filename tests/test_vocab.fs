@@ -99,4 +99,11 @@ testing source-dir: the folder of the file being read
 : here-folder? ( -- flag )  source-dir {: s n :}  s n s" tests" s-ends?  s dispose ;
 T{ here-folder? -> true }T
 
+testing a vocabulary loaded sees its own USING: - not the words of the file that loaded it
+IN: scratch   \ (where a plain file's words go: the program's, a test's)
+: includers-own ( -- n )  7 ;
+IN: test-vocab
+: load-blind ( -- err )  [: s" USING: vocabs.blind ;" evaluate ;] catch ;
+T{ load-blind 0<> -> true }T
+
 test-summary

@@ -38,6 +38,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   (N22-27); `sql-sets ( xt params db -- m )` - a batch's result sets by name (N22-16); a round of more requests than
   connections (`sql-query-all`, a watcher's) goes in waves, its connections given back between them, not held to the
   round's end (R17-1); sql.model's `fixed` - a column `model-form` never takes (N22-5).
+- **A vocabulary loaded sees only its own `USING:`** (a bug): its file began in `scratch`, so the words of a plain
+  file that loaded it were in its sight - a test's `with` made a vocabulary's `with` ambiguous, and a word only the
+  loader had was found. It begins in its own vocabulary now, as docs/forth.md said (N22-12).
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not
