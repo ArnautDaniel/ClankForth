@@ -49,6 +49,8 @@ tasks change, the pages spread over the nodes, each reading its node's replica.
   deleted). After it, the page renders again.
 - `info: word` - `( x -- )`: `live-tell ( x page -- )` from any actor (a chat room, a job done). After it, the page
   renders again.
+- Every page hears `live-redraw` (`broadcast live-redraw`: each page of the node): drawn again, the whole body sent -
+  what `http.dev` says once a vocabulary is reloaded, so open pages show the new words with their state as it was.
 - `timer: word` - `( timer -- )`: a timer the page started (net's `after`, in its mount or an event) has fired.
   After it, the page renders again. (The page's own wait for its script to join is told apart.)
 - `guard: word` - `( name n -- ok? )`: every event asked of first, by its name - false refuses it (not run, the

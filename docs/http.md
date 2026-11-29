@@ -40,6 +40,7 @@ Its parts are vocabularies of their own (`basis/http/<part>/`):
 | `http.oidc` | signing in by OpenID Connect (Entra ID): PKCE, the ID token checked; `require-signed-in`, `require-role` |
 | `http.ops` | `/health`, `/ready`, `/metrics` (JSON, or Prometheus's text); request ids and a JSON line each request |
 | `http.test` | a router's requests answered without a socket: route tests in a line each |
+| `http.dev` | while writing it: a vocabulary's file saved, reloaded, every open live page drawn again |
 
 `examples/web-app.fs` uses them all, on every core: its routes (`examples/webapp/site.fs`) on a node for each, all
 listening on one port; a count of visits and a chat room as actors on the first node, which every node's handlers
@@ -421,6 +422,16 @@ end-behaviour
   before the answer passed over; none for HEAD, 204, 304.
 - Limits, each a `value`: `http-timeout-ms` (30000: the request fails with no whole response in this long),
   `http-response-max` (16 MiB: a response's head and body).
+
+## Developing (`http.dev`)
+
+`dev-reload ( -- )` at the program's top, while it is being written: its vocabularies' files (the program's own, not
+the library's) are looked at every `dev-check-ms` (1000), and one that was saved is reloaded (`reload`,
+docs/forth.md: every caller of its words - routes, handlers, other vocabularies - runs the new ones from its next
+call), then every open live page on the node is drawn again by the new words, its state kept (`live-redraw`, a
+broadcast). A file that fails to load is said (`http.dev: site didn't load: unknown word x`) and the old words kept;
+the next save is looked at all the same. A page of plain HTML is the browser's to load again. Each node watches and
+reloads its own words. Not for a server in service: take it out, or ask an environment variable first.
 
 ## Testing a router (`http.test`)
 

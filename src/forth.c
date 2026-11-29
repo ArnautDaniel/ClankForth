@@ -3644,6 +3644,25 @@ PRIM(p_reload) {   /* reload ( "name" -- ) */
     reload(f, name, len);
 }
 PRIM(p_reloading_q) { PUSH(f->reloading > 0 ? -1 : 0); }   /* reloading? ( -- flag ) */
+/* vocab-files ( -- l ) each vocabulary loaded from a file of the program's (not the library's built in): its name,
+ * then its file's path - in pairs, new strings. What a watcher looks at to reload one that changed (http.dev) */
+PRIM(p_vocab_files) {
+    Cell l = forth_new_list(f);
+    char path[1024];
+    Vocab *v;
+
+    for (v = f->vocabs; v != NULL; v = v->next) {
+        size_t len = strlen(v->name);
+
+        if (v == f->core || v->state != VOCAB_LOADED || !vocab_file(f, v->name, len, path, sizeof(path)) ||
+            strncmp(path, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) == 0) {
+            continue;
+        }
+        forth_list_push(f, l, forth_new_string(f, v->name, len));
+        forth_list_push(f, l, forth_new_string(f, path, strlen(path)));
+    }
+    PUSH(l);
+}
 
 int forth_reload(Forth *f, const char *name) {   /* (as forth_include, its file found as USING: finds it) */
     jmp_buf jb, *prev = f->catch;
@@ -5494,7 +5513,7 @@ static void define_core(Forth *f) {
         {"with-output", p_with_output, "( xt -- s )"}, {"enum:", p_enum, "( -- )"}, {"strings:", p_strings, "( -- )"},
         {"vocabs", p_vocabs, "( -- )"}, {"vocab-words", p_vocab_words, "( \"name\" -- )"}, {"IN:", p_in, "( -- )"},
         {"USING:", p_using, "( -- )"}, {"reload", p_reload, "( \"name\" -- )"},
-        {"reloading?", p_reloading_q, "( -- flag )"}, {"USE:", p_use, "( -- )"}, {"<PRIVATE", p_private_begin, "( -- )"},
+        {"reloading?", p_reloading_q, "( -- flag )"}, {"vocab-files", p_vocab_files, "( -- l )"}, {"USE:", p_use, "( -- )"}, {"<PRIVATE", p_private_begin, "( -- )"},
         {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"catch", p_catch, NULL},
         {"error-message", p_error_message, "( -- addr len )"}, {"(task-var)", p_task_var, "( i -- addr )"},
         {"(task-var-new)", p_task_var_new, "( -- i )"}, {"atomically", p_atomically, "( xt -- )"},

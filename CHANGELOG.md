@@ -59,6 +59,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   - `jsondb.forms`: a form checked against a schema for a jsondb record - `form-schema ... field: title text
     required max: 200 ... end-form-schema`, then `schema-form ( form old schema -- record errors )`; kinds text,
     int, bool, date, email, choice; `validate:`. docs/jsondb.md.
+  - `http.dev`: `dev-reload` watches the program's vocabulary files, reloads one that is saved and draws every open
+    live page again with the new words (`live-redraw`), its state kept; a file that fails to load is said, the old
+    words kept. `vocab-files ( -- l )` (each vocabulary loaded from the program's files, and its path).
   - `on-patch`, beside `on-put` and `on-delete`.
   - `http.files`' 304 goes through `respond` (it wrote to the connection itself).
 
