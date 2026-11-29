@@ -15,7 +15,7 @@
 IN: jsondb.forms
 USING: json accessors calendar ;
 
-TUPLE: form-field  name kind required min max choices ;
+TUPLE: form-field  name kind required min max has-min has-max choices ;
 TUPLE: schema-def  name fields validate ;
 
 <PRIVATE
@@ -44,12 +44,12 @@ PRIVATE>
 : field: ( "name" "kind" -- )
     parsed >string drop rescue-all {: name :}  parsed kind-named {: k :}  0 {: cs :}
     k kind-choice = if  parsed s" ," s-split rescue-all to cs  then
-    name k false 0 0 cs <form-field> rescue-all ?defining fields>> push ;
+    name k false 0 0 false false cs <form-field> rescue-all ?defining fields>> push ;
 : required ( -- )  last-field true >>required drop ;   \ the field declared last can't be left empty
 \ the least a whole number may be; a text's fewest characters
-: min: ( "n" -- )  parsed string>number 0= abort" jsondb.forms: min: a number" {: n :}  last-field n 1+ >>min drop ;
+: min: ( "n" -- )  parsed string>number 0= abort" jsondb.forms: min: a number" {: n :}  last-field n >>min true >>has-min drop ;
 \ the most a whole number may be; a text's most characters
-: max: ( "n" -- )  parsed string>number 0= abort" jsondb.forms: max: a number" {: n :}  last-field n 1+ >>max drop ;
+: max: ( "n" -- )  parsed string>number 0= abort" jsondb.forms: max: a number" {: n :}  last-field n >>max true >>has-max drop ;
 \ ( record errors -- ): the schema's own checks, after each field's kind - field-error says what is wrong
 : validate: ( "word" -- )
     parse-name 2dup find-word ?dup 0= if  s" jsondb.forms: no word {s} (defined before the schema)" format true -rot (abort")  then
@@ -61,16 +61,24 @@ PRIVATE>
 : field-error ( msg n field n errors -- )  {: ma mn fa fn e :}  ma mn >string drop fa fn e s-at! ;
 
 <PRIVATE
-\ (min and max are kept one more than said: 0 is none)
-: has-min? ( f -- flag )  min>> 0<> ;   : least ( f -- n )  min>> 1- ;
-: has-max? ( f -- flag )  max>> 0<> ;   : most ( f -- n )  max>> 1- ;
+: has-min? ( f -- flag )  has-min>> ;   : least ( f -- n )  min>> ;
+: has-max? ( f -- flag )  has-max>> ;   : most ( f -- n )  max>> ;
 : range-msg ( f -- s len )
     {: f :}
     f has-min? f has-max? and if  f least f most s" from {} to {}" format exit  then
     f has-min? if  f least s" at least {}" format exit  then
     f most s" at most {}" format ;
-: as-int ( a n f -- v true | msg n false )
-    {: a n f :}  a n string>number 0= if  drop s" a whole number" false exit  then  {: v :}
+: digit? ( c -- flag )  {: c :}  c [char] 0 >=  c [char] 9 <= and ;
+' digit? byte-class digit-class
+: digits-only? ( a n -- flag )  {: a n :}  n 0>  a n >seq digit-class 0 span n = and ;
+\ a sign and digits only (not Forth's $3, 'A' or 3.): what a person typed; one past a cell "too large", not an error
+: as-int ( a0 n0 f -- v true | msg n false )
+    {: a0 n0 f | a n neg :}  a0 to a  n0 to n
+    a n s" -" s-starts? to neg
+    neg  a n s" +" s-starts? or if  a n 1 n 1- s-slice to n to a  then
+    a n digits-only? 0= if  s" a whole number" false exit  then
+    a n >seq 0 n 10 digits>number 0= if  s" too large" false exit  then
+    neg if  negate  then  {: v :}
     f has-min? if  v f least < if  f range-msg false exit  then  then
     f has-max? if  v f most > if  f range-msg false exit  then  then
     v true ;
@@ -96,9 +104,13 @@ PRIVATE>
     mo 1 13 within  d 1 >= and  if  d y mo days-in-month <=  else  false  then
     0= if  s" a date there is" false exit  then
     s true ;
-: as-email ( a n -- v true | msg n false )   \ something@something.something - no space, one @, a dot after it
+: not-in-email? ( c -- flag )   \ a control character, a space, or one an address would need quoted for
+    {: c :}  c 33 <  c 127 = or  s\" <>()[]\\,;:\"" >seq c swap index 0>= or ;
+' not-in-email? byte-class not-email
+: as-email ( a n -- v true | msg n false )   \ something@something.something - one @, a dot after it, none of not-email
     {: a n :}  a n s" @" s-find {: at :}
     n email-max >  at 1 < or  if  s" an email address" false exit  then
+    a n not-email s-marked n < if  s" an email address" false exit  then
     a n at 1+ n at - 1- s-slice {: da dn :}
     da dn s" @" s-find 0>=  da dn s" ." s-find 1 < or  da dn s" ." s-ends? or  a n s"  " s-find 0>= or
     if  s" an email address" false exit  then
