@@ -31,6 +31,8 @@ s" /held" ' held site on-get
 s" /files/*" ' rest site on-get
 s" /agent" ' agent site on-get
 s" /moved" ' moved site on-any
+: patched ( req -- )  {: r :}  s" patched" 200 r respond ;
+s" /items/:id" ' patched site on-patch
 s" /page" ' page site on-get
 s" /broken" ' broken site on-get
 s" /silent" ' silent site on-get
@@ -111,6 +113,9 @@ T{ s" /nowhere" get body-of s" not here" s= -> true }T
 T{ s\" POST / HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" fetch  2dup status-of -rot
    s" Allow: GET" has? -> 405 true }T
 T{ s\" DELETE /moved HTTP/1.1\r\nConnection: close\r\n\r\n" fetch status-of -> 302 }T
+T{ s\" PATCH /items/7 HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" fetch  2dup status-of -rot body-of
+   s" patched" s= -> 200 true }T   \ (on-patch: PATCH's route)
+T{ s" /items/7" get  2dup status-of -rot s" Allow: PATCH" has? -> 405 true }T
 testing a body: kept to its length
 T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 3\r\n\r\nabc" fetch
    2dup status-of -rot body-of s" abc" s= -> 201 true }T

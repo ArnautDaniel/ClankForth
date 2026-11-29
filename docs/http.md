@@ -38,7 +38,8 @@ Its parts are vocabularies of their own (`basis/http/<part>/`):
 | `http.tls` | `https-listen` (a build with OpenSSL) |
 | `http.client` | requests to other servers, each on an actor of its own, the response awaited |
 | `http.oidc` | signing in by OpenID Connect (Entra ID): PKCE, the ID token checked; `require-signed-in`, `require-role` |
-| `http.ops` | `/health`, `/ready`, `/metrics`; request ids and a JSON line each request |
+| `http.ops` | `/health`, `/ready`, `/metrics` (JSON, or Prometheus's text); request ids and a JSON line each request |
+| `http.test` | a router's requests answered without a socket: route tests in a line each |
 
 `examples/web-app.fs` uses them all, on every core: its routes (`examples/webapp/site.fs`) on a node for each, all
 listening on one port; a count of visits and a chat room as actors on the first node, which every node's handlers
@@ -139,7 +140,7 @@ router, not a line at the top of each handler:
 ## Routes
 
 `<router> ( -- router )`, then a route for each method and pattern - `route ( method n pattern n xt router -- )`,
-or `on-get`, `on-post`, `on-put`, `on-delete`, `on-any ( pattern n xt router -- )`; `route-with ( method n pattern n
+or `on-get`, `on-post`, `on-put`, `on-patch`, `on-delete`, `on-any ( pattern n xt router -- )`; `route-with ( method n pattern n
 xt x router -- )` gives the handler x (`req-data`). A pattern's segments match the path's (empty ones left out:
 `/a//b/` is `/a/b`): `:name` any one segment, a last `*` what is left (none or more). The first route that fits
 answers; HEAD takes a GET route. A path that fits routes of other methods only is a 405 with `Allow`; one that fits
@@ -192,6 +193,10 @@ db <session-store> constant sessions          \ (db: the database, or the node's
   for it: it is in a cookie of its own (`__Host-sid-csrf`: the session's cookie's name and `-csrf`, `__Host-` before
   it when the store is Secure - HttpOnly, SameSite=Lax), compared with what the form sends back. The session's first
   write takes it for the session's own; `log-in` forgets it.
+- `flash! ( a n sess -- )`: a message for the next page this session is shown - a form posted, then a redirect to a
+  page that says "Saved" (POST, redirect, GET). `flash ( sess -- s len true | false )` takes it: read once, then
+  forgotten, so a reload doesn't show it again. A second `flash!` before it is taken replaces the first. (A live view
+  has its own: a region of its state.)
 - `sweep-sessions ( store -- n )`: the sessions whose time is up deleted (a timer's, an hour or a day apart).
 
 Guards (hooks of `http.sessions`'s):
@@ -404,6 +409,29 @@ end-behaviour
 - Limits, each a `value`: `http-timeout-ms` (30000: the request fails with no whole response in this long),
   `http-response-max` (16 MiB: a response's head and body).
 
+## Testing a router (`http.test`)
+
+A router's requests answered without a socket: each put through the router as a connection would - the same reading
+of its head (a request that can't be read is answered 400 as ever), the hooks, the route, the handler - and the answer
+read back.
+
+```forth
+USING: tester http http.test ;
+s" /users/42" site test-get
+T{ tested-status  tested-body s" user 42" s= -> 200 true }T
+s" /posts" s" title=hello" site test-post-form
+T{ tested-status  s" Location" tested-header drop s" /posts/1" s= -> 303 true }T
+```
+
+- `test-request ( method n path n headers n body n router -- )`: more headers each a line ending CR LF (or ""), a
+  body (or ""; its `Content-Length` said). `test-get ( path n router -- )`, `test-post-form ( path n form n router --
+  )` (the fields as a form sends them, `a=1&b=2`).
+- `tested-status ( -- n )`, `tested-header ( name n -- a n true | false )` (by its name, any case), `tested-body ( --
+  a n )` (a streamed answer's in its chunks' frames), `tested-answer ( -- a n )` (all of it, as written).
+- The handler runs in an actor of the vocabulary's own, so it may `await` other actors as a connection's does. One
+  request at a time; the answer is kept till the next. `client-address` is `127.0.0.1`. Not a WebSocket's handshake:
+  that takes a connection (test those with a socket: tests/test_http_websocket.fs).
+
 ## Operating it (http.ops)
 
 `USING: http.ops ;`
@@ -411,7 +439,10 @@ end-behaviour
 - `ops-routes ( router -- )`: `GET /health` (200 while the server runs), `GET /ready` (200, or 503 while draining or
   while a `ready-check ( xt -- )` says false - xt `( -- ok? )`: the database there ...), `GET /metrics` (this node's
   numbers as JSON: requests, 5xx answers, average and slowest latency, actors, objects, uptime, and each `metric (
-  xt name n -- )` added - xt `( -- n )`).
+  xt name n -- )` added - xt `( -- n )`). To a scraper - its `Accept` names `text/plain` or OpenMetrics, as
+  Prometheus's does - the same numbers in Prometheus's text format: `clankforth_requests_total{node="65"} 120`, a
+  `# TYPE` line each (the requests and 5xx answers counters, `_total`; the rest gauges; a metric's name made one -
+  `queue.depth` is `clankforth_queue_depth`). curl's and a browser's `*/*` get the JSON, as before.
 - `request-log ( router -- )`: each request given an id - its `X-Request-Id`, else 16 hex digits made - said back in
   `X-Request-Id` (taken if it is 1 to 64 letters, digits, `-`, `_`, `.`; else one made), kept for the handler (`request-id ( req -- a n )`), timed, and a JSON line on stdout once it is
   answered (`"event": "request"`, its id, method, path, status, ms, client). Added first, it times the rest.

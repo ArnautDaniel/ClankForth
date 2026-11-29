@@ -27,6 +27,7 @@ TUPLE: req-session  store req id data expires token rev sent anon ;   \ (token: 
 s" session" >string drop constant attr-name
 s" user" >string drop constant user-key
 s" csrf" >string drop constant csrf-key
+s" flash" >string drop constant flash-key
 2 constant refresh-share   \ a session with less than 1/2 its time left lasts its whole time again, used
 
 : now ( -- s )  time-now ;
@@ -148,6 +149,15 @@ PRIVATE>
     s store>> cookie>> string s" /" s req>> expire-cookie! ;
 : session-user ( sess -- user n true | false )   \ the user signed in, if one is
     user-key string rot session@ if  dup string? if  string true exit  then  drop  then  false ;
+
+\ a message for the next page this session is shown - a form posted, then a redirect to a page that says "Saved"
+\ (POST, redirect, GET): kept in the session till taken. A second before it is taken replaces the first
+: flash! ( a n sess -- )  {: a n s :}  a n flash-key string s session-string! ;
+\ the message flash! kept, taken: forgotten as it is read, so a page shows it once (a new string; false for none)
+: flash ( sess -- s len true | false )
+    {: s :}  flash-key string s session@ 0= if  false exit  then
+    dup string? 0= if  drop false exit  then
+    string >string {: m mn :}  flash-key string s session-forget  m mn true ;
 
 <PRIVATE
 32 constant pad-bytes

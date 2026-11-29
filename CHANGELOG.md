@@ -9,6 +9,17 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **Web niceties.**
+  - `http.test`: a router's requests answered without a socket - `s" /users/42" site test-get`, then
+    `tested-status`, `tested-header`, `tested-body`. The real reading of the head, hooks and route; the handler in an
+    actor (it may await). docs/http.md.
+  - `http.sessions`: `flash! ( a n sess -- )` and `flash ( sess -- s len true | false )` - a message for the next
+    page, shown once (POST, redirect, GET).
+  - `http.ops`: `/metrics` in Prometheus's text format to a scraper (its `Accept` text/plain or OpenMetrics); JSON
+    to the rest, as before.
+  - `on-patch`, beside `on-put` and `on-delete`.
+  - `http.files`' 304 goes through `respond` (it wrote to the connection itself).
+
 - **A core word's name taken is warned of.** A vocabulary's own word named as one of the core's hides it from the
   rest of the vocabulary - `2 constant each`, and every later `[: ... ;] each` pushed a quotation and 2 with no walk
   and no word said. Now, once, as it is defined: `each hides the core's each in v (forth:each still names it)`. Not

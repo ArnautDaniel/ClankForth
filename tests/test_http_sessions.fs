@@ -30,6 +30,10 @@ s" /form" ' form site on-post
 : race ( req -- )  {: r :}  r sessions session {: ss :}
     s" sessions" ss id>> string db db-delete drop  s" later" s" v" ss session-string!  s" ok" r answer ;
 s" /race" ' race site on-get
+: saved ( req -- )  {: r :}  s" Saved." r sessions session flash!  s" /shown" 303 r redirect ;
+: shown ( req -- )  {: r :}  r sessions session flash 0= if  s" no message"  then  r answer ;
+s" /saved" ' saved site on-get
+s" /shown" ' shown site on-get
 site 0 http-listen listener-port web-port !
 
 \ ---- the client's side: the sid cookie an answer set, sent back ----
@@ -74,6 +78,11 @@ s" /put?v=one" get keep-sid  remember
 T{ s" /put?v=two" with-sid  2dup keep-sid  s" Set-Cookie: sid=" has?  sid old-sid old-n @ s= -> true true }T
 testing a session signed out by another request while this one runs: its write doesn't bring it back
 T{ s" /race" with-sid body-of s" ok" s= -> true }T
+testing a flash: kept for the next page (POST, redirect, GET), shown once, then gone
+T{ s" /saved" get  2dup keep-sid  2dup status-of -rot s" Location: /shown" has? -> 303 true }T   \ (a new session)
+T{ s" /shown" with-sid body-of s" Saved." s= -> true }T
+T{ s" /shown" with-sid body-of s" no message" s= -> true }T   \ (taken: once)
+T{ s" /shown" get body-of s" no message" s= -> true }T        \ (another visitor's: none)
 T{ s" /get" with-sid body-of s" none" s= -> true }T
 testing CSRF: the session's token sent back by a form or a header; a wrong one, or none, refused
 s" /put?v=again" get keep-sid

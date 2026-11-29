@@ -27,5 +27,17 @@ testing /metrics: the requests counted, a metric of the program's
 T{ s" requests" metrics-json json-int@ drop 4 >= -> true }T
 T{ s" answer" metrics-json json-int@ -> 42 true }T
 T{ s" errors_5xx" metrics-json json-int@ -> 1 true }T   \ (the 503 of /ready)
+testing /metrics to a scraper (Accept: text/plain): Prometheus's text format, each number a line with its TYPE
+: scraped ( -- a n )  s" /metrics" s\" Accept: text/plain;version=0.0.4;q=0.5,*/*;q=0.1\r\n" get-with ;
+T{ scraped s" Content-Type: text/plain; version=0.0.4" has? -> true }T
+: labels ( -- s len )  [: s\" {node=\"" %s  node %n  s\" \"} " %s ;] build string ;
+: line? ( name n value n -- flag )   \ the scraped text has the line: name{node="this node"} value
+    {: a n va vn :}  [: a n %s  labels %s  va vn %s  10 %c ;] build string {: la ln :}  scraped la ln has? ;
+T{ scraped s" # TYPE clankforth_requests_total counter" has? -> true }T
+T{ scraped s" # TYPE clankforth_answer gauge" has?  s" clankforth_answer" s" 42" line? -> true true }T
+T{ s" clankforth_errors_5xx_total" s" 1" line? -> true }T
+[: 7 ;] s" queue.depth-now" metric
+T{ s" clankforth_queue_depth_now" s" 7" line? -> true }T   \ (a name made one: _ for . and -)
+T{ s" /metrics" get s" Content-Type: application/json" has? -> true }T   \ (no Accept: JSON, as before)
 
 test-summary

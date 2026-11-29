@@ -37,16 +37,17 @@ s\" \r\n\r\n" >string drop permanent constant blank-line
 \ a map of what the route's :names matched; out: the answer's headers so far; status: 0 until it is answered;
 \ streaming: how its body goes, once respond-start began it; taken: the connection is another protocol's now (a
 \ WebSocket's); data: its route's (route-with); attrs: what the handler and the words around it keep for the request
-\ (req-attr: its session, its user ...); typed: the Content-Type said (a string), or 0
+\ (req-attr: its session, its user ...); typed: the Content-Type said (a string), or 0; sent: what the answer wrote,
+\ for a request with no connection (conn 0: http.test's)
 TUPLE: request  method path query version headers body params conn out status keep typed streaming taken data attrs
-    coded ;   \ (coded: a Content-Encoding said by the handler - its body not gzipped again)
+    coded sent ;   \ (coded: a Content-Encoding said by the handler - its body not gzipped again)
 
 : empty-string ( -- s )  s" " >string drop ;
 s" " >string drop permanent constant no-text   \ (what a request's text is till it is read: one string, every request's)
 \ A request with nothing in it, then what a new one holds - apart, so a connection's actor can keep the request
 \ itself (its last words see it) while what it holds is the scratch region's: rescued whole, a kept connection's
 \ actor held every request's strings and maps till the connection ended (`dispose` frees the tuple, not its slots').
-: blank-request ( -- req )  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 <request> ;
+: blank-request ( -- req )  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 <request> ;
 : fill-request ( conn req -- req )
     swap >>conn  no-text >>method  no-text >>path  no-text >>query  no-text >>version
     <map> >>headers  no-text >>body  <map> >>params  <bytes> >>out  <map> >>attrs ;
@@ -67,7 +68,7 @@ s" " >string drop permanent constant no-text   \ (what a request's text is till 
     {: a n :}  [: a n >seq [: {: c :}  c 32 <  c 127 = or if  [char] ?  else  c  then  emit ;] each ;] with-scratch ;
 \ the client has gone - nothing more can be sent it (a handler streaming asks). One that only ended its own sending
 \ (a request, then a half-close) still gets its answer.
-: req-gone? ( req -- flag )  conn>> net-gone? ;
+: req-gone? ( req -- flag )  conn>> ?dup if  net-gone?  else  false  then ;   \ (none: a test's request)
 \ what the request keeps by a name till it is answered - its session, its user (any value; an object made in the
 \ handler lives as long as the request does)
 : req-attr ( name n req -- x true | false )  attrs>> s-at ;
@@ -163,9 +164,12 @@ variable date-at   create date-text 32 allot   variable date-n
         date-text date-n @ ;] atomically ;
 : log ( status req -- )
     {: status r :}  http-log @ if  r req-method type space r req-path type space status . cr  then ;
-\ (to a client that has gone - its connection let go while the handler waited - nothing: not an error)
-: send-out ( a n req -- )  {: a n r :}  r req-gone? if  exit  then  a n r conn>> net-write ;
 PRIVATE>
+\ bytes to the client as they are (to one that has gone - its connection let go while the handler waited - nothing:
+\ not an error); to a request with no connection, kept in its `sent` (http.test's)
+: send-out ( a n req -- )
+    {: a n r :}  r conn>> 0= if  a n r sent>> b-append exit  then
+    r req-gone? if  exit  then  a n r conn>> net-write ;
 
 \ the status line and the headers so far (Date, and Connection: close if the connection goes after), the request
 \ answered: a new bytes, the caller's to send and dispose. The ground every answer stands on.
@@ -262,6 +266,7 @@ PRIVATE>
 \ that takes none of it in http-idle-ms: that one's connection is closed (it kept its handler waiting for ever)
 : respond-drained ( req -- )
     {: r | n was since :}
+    r conn>> 0= if  exit  then   \ (a test's request: what it is sent is kept, nothing waits)
     begin  r conn>> net-pending to n  n http-stream-ahead >  r req-gone? 0= and  while
         was 0=  n was <  or if  n to was  ms-now to since
         else  ms-now since - http-idle-ms >= if  r conn>> net-close  exit  then  then
@@ -310,6 +315,7 @@ PRIVATE>
 : on-post ( pattern n xt router -- )  {: pa pn xt rt :}  s" POST" pa pn xt rt route ;
 : on-put ( pattern n xt router -- )  {: pa pn xt rt :}  s" PUT" pa pn xt rt route ;
 : on-delete ( pattern n xt router -- )  {: pa pn xt rt :}  s" DELETE" pa pn xt rt route ;
+: on-patch ( pattern n xt router -- )  {: pa pn xt rt :}  s" PATCH" pa pn xt rt route ;
 : on-any ( pattern n xt router -- )  {: pa pn xt rt :}  s" *" pa pn xt rt route ;
 : on-missing ( xt router -- )  swap in-handler >>fallback drop ;   \ what answers a path no route has (else a 404)
 
@@ -340,6 +346,7 @@ false value http-trust-proxy   \ set: the client's address the last of X-Forward
     http-trust-proxy if  s" x-forwarded-for" r req-header if
         {: xa xn :}  xa xn  xa xn s" ," s-find-last 1+  xn  s-slice s-trim >string exit
     then  then
+    r req-conn 0= if  s" 127.0.0.1" >string exit  then   \ (a test's request: no connection, this machine's)
     r req-conn conn-peer {: pa pn :}  pa pn s" :" s-find-last {: at :}   \ (its port off: after the last colon)
     pa  at 0< if  pn  else  at  then  >string  pa dispose ;
 

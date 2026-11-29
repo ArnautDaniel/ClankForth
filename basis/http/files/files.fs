@@ -106,7 +106,7 @@ PRIVATE>
     mt >http-date {: d dn :}  d dn s" Last-Modified" r header!  d dispose
     s" if-modified-since" r req-header if
         http-date> if  mt >= if   \ (the browser's copy as late as the file)
-            304 r answer-head to b  s\" \r\n" b b-append  b b-data r req-conn net-write  b dispose  exit
+            s" " 304 r respond  exit   \ (no body, length or type: respond's 304)
         then then
     then
     p pn mime-type r content-type!

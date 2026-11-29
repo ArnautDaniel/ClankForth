@@ -24,15 +24,36 @@ s" request-id" >string drop constant id-key
 : health ( req -- )  {: r :}  s\" {\"status\":\"ok\"}" 200 r respond-json ;
 : ready ( req -- )
     {: r :}  all-ready? if  s\" {\"status\":\"ready\"}" 200  else  s\" {\"status\":\"not ready\"}" 503  then  r respond-json ;
+: latency-avg-ms ( -- n )  requests @ if  request-us @ requests @ / 1000 /  else  0  then ;
+\ each number /metrics says: xt ( n name n counter? -- ) - a counter only grows; the rest are gauges
+: each-number ( xt -- )
+    {: xt :}
+    time-now started - s" uptime_s" false xt execute
+    actors-alive s" actors" false xt execute  objects s" objects" false xt execute
+    requests @ s" requests" true xt execute  failures @ s" errors_5xx" true xt execute
+    latency-avg-ms s" latency_ms_avg" false xt execute  slowest-us @ 1000 / s" latency_ms_max" false xt execute
+    extra-metrics length 0 ?do  i 1+ extra-metrics nth execute  i extra-metrics nth string false xt execute  2 +loop ;
+: metrics-json ( -- s len )
+    <map> {: m :}  node s" node" m s-at!  [: drop m s-at! ;] each-number  m >json ;
+
+\ ---- Prometheus's text format (what a scraper asks for: text/plain, or OpenMetrics') ----
+: name-char? ( c -- flag )
+    {: c :}  c [char] a [char] z 1+ within  c [char] A [char] Z 1+ within or  c [char] 0 [char] 9 1+ within or
+    c [char] _ = or ;
+: %name ( a n -- )  >seq [: dup name-char? 0= if  drop [char] _  then ;] map % ;   \ (a program's name made one)
+: %number-line ( n name n counter? -- )   \ # TYPE clankforth_x gauge, then clankforth_x{node="0"} n
+    {: v a n counter? :}
+    s" # TYPE clankforth_" %s  a n %name  counter? if  s" _total counter"  else  s"  gauge"  then  %s  10 %c
+    s" clankforth_" %s  a n %name  counter? if  s" _total" %s  then
+    s\" {node=\"" %s  node %n  s\" \"} " %s  v %n  10 %c ;
+: metrics-text ( -- s len )  [: ['] %number-line each-number ;] build string ;
+: wants-text? ( req -- flag )   \ (curl's and a browser's */* get JSON, as before)
+    {: r :}  s" accept" r req-header 0= if  false exit  then  {: a n :}
+    a n s" text/plain" s-find 0>=  a n s" openmetrics" s-find 0>= or ;
 : metrics ( req -- )
-    {: r | m :}  <map> to m
-    node s" node" m s-at!  time-now started - s" uptime_s" m s-at!
-    actors-alive s" actors" m s-at!  objects s" objects" m s-at!
-    requests @ s" requests" m s-at!  failures @ s" errors_5xx" m s-at!
-    requests @ if  request-us @ requests @ / 1000 /  else  0  then  s" latency_ms_avg" m s-at!
-    slowest-us @ 1000 / s" latency_ms_max" m s-at!
-    extra-metrics length 0 ?do  i 1+ extra-metrics nth execute  i extra-metrics nth string m s-at!  2 +loop
-    m >json 200 r respond-json ;
+    {: r :}  r wants-text? if
+        s" text/plain; version=0.0.4; charset=utf-8" r content-type!  metrics-text 200 r respond
+    else  metrics-json 200 r respond-json  then ;
 
 : other-char? ( c -- flag )   \ a byte no request id holds
     {: c :}  c [char] a [char] z 1+ within  c [char] A [char] Z 1+ within or  c [char] 0 [char] 9 1+ within or
@@ -62,7 +83,8 @@ s" request-id" >string drop constant id-key
 PRIVATE>
 
 \ GET /health (alive: 200), /ready (200 - or 503 while draining or a ready-check says false), /metrics (this node's
-\ numbers as JSON: requests, 5xx, latency, actors, objects, uptime, and those metric added)
+\ numbers as JSON: requests, 5xx, latency, actors, objects, uptime, and those metric added - in Prometheus's text
+\ format to a scraper, whose Accept says text/plain or OpenMetrics)
 : ops-routes ( router -- )
     {: rt :}  s" /health" ['] health rt on-get  s" /ready" ['] ready rt on-get  s" /metrics" ['] metrics rt on-get ;
 \ each request given an id (its X-Request-Id, else a new one - said back in X-Request-Id) and timed; a JSON line to
