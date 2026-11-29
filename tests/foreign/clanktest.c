@@ -38,6 +38,11 @@ EXPORTED int divide(long long a, long long b, long long *quotient, long long *re
     return 0;
 }
 EXPORTED void fill_bytes(unsigned char *p, int n, int value) { memset(p, value, (size_t)n); }
+/* (slow ones, for SLOW-FUNCTION: what they were given read after a wait - the asker killed meanwhile; bytes written) */
+static char peeked_text[17];
+EXPORTED long slow_peek(const char *s) { nap(300); memcpy(peeked_text, s, 16); peeked_text[16] = 0; return 0; }
+EXPORTED const char *peeked(void) { return peeked_text; }
+EXPORTED int slow_fill(unsigned char *p, int n) { nap(20); memset(p, 'z', (size_t)n); return n; }
 struct point {
     int32_t x, y;
 };

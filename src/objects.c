@@ -3762,6 +3762,17 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
 }
 
 /* a string's or a byte buffer's bytes, by its reference (the text a word is given as `ref len`); NULL: x is neither */
+/* a bytes object's own memory, C's to write into; NULL if x isn't one (a string can't be changed) */
+char *forth_bytes_writable(Forth *f, Cell x, size_t *len) {
+    const ObjectSlot *sl = object_of(f, x);
+
+    if (sl == NULL || sl->kind != OBJ_BYTES || ((const Bytes *)sl->at)->p == NULL) {
+        return NULL;
+    }
+    *len = (size_t)((const Bytes *)sl->at)->n;
+    return (char *)((const Bytes *)sl->at)->p;
+}
+
 const char *forth_object_bytes(Forth *f, Cell x, size_t *len) {
     const ObjectSlot *sl = object_of(f, x);
 

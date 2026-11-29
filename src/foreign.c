@@ -209,36 +209,87 @@ static void doforeign(Forth *f, Word *w) {
 }
 
 /* A slow function's word: in an actor's handler the call is made on a worker thread (jobs.c) while the handler waits
- * and its node's other actors go on; elsewhere, here. Its arguments go as cells: what they point at must stay where
- * it is till the call is over (a handler's objects do; net-input's bytes don't). */
-static void run_call(ForthJob *j) {   /* ctx: the function; data: its arguments; result: what it gave */
+ * and its node's other actors go on; elsewhere, here. A string's or bytes' argument goes as a copy of its bytes the job
+ * owns: the actor killed while it waits, its objects are freed - the worker still running the function on them read
+ * another object's memory. Bytes the function wrote are copied back once it is over, to an asker still there.
+ *
+ * The job's data: its n argument cells (a string's or bytes' pointing into the copies further on), then each one's
+ * object (0: a number) and length, then the copies, each with a 0 after it (C's text). */
+static void run_call(ForthJob *j) {   /* ctx: the function; data: as above; arg: n; result: what it gave */
     Cell args[FOREIGN_ARGS_MAX] = {0};
 
-    if (j->data_n > 0) {
-        memcpy(args, j->data, j->data_n);
-    }
+    memcpy(args, j->data, (size_t)j->arg * sizeof(Cell));
     j->result = (long long)call_cells(j->ctx, args, (int)j->arg);
+}
+static void slow_args(Forth *f, Word *w, ForthJob *j) {   /* (the arguments, from the stack, into the job's data) */
+    Cell args[FOREIGN_ARGS_MAX] = {0}, refs[FOREIGN_ARGS_MAX] = {0};
+    size_t lens[FOREIGN_ARGS_MAX] = {0}, total, at;
+    int n = (int)w->body[BODY_ARGS], i;
+    char *d;
+
+    for (i = n - 1; i >= 0; i--) {
+        args[i] = forth_pop(f);
+        if (FORTH_IS_REF(args[i]) && forth_object_bytes(f, args[i], &lens[i]) == NULL) {
+            forth_job_free(j);
+            forth_error(f, "%s: an object given to C that is no string, nor bytes", w->name);
+        }
+        refs[i] = FORTH_IS_REF(args[i]) ? args[i] : 0;
+    }
+    total = (size_t)n * (2 * sizeof(Cell) + sizeof(size_t));
+    for (i = 0; i < n; i++) {
+        total += refs[i] ? lens[i] + 1 : 0;
+    }
+    if ((d = malloc(total ? total : 1)) == NULL) {
+        forth_job_free(j);
+        forth_error(f, "%s: out of memory", w->name);
+    }
+    at = (size_t)n * (2 * sizeof(Cell) + sizeof(size_t));
+    for (i = 0; i < n; i++) {
+        if (refs[i]) {
+            size_t len;
+            const char *bytes = forth_object_bytes(f, refs[i], &len);
+
+            memcpy(d + at, bytes, lens[i]);
+            d[at + lens[i]] = 0;
+            args[i] = (Cell)(d + at);
+            at += lens[i] + 1;
+        }
+    }
+    memcpy(d, args, (size_t)n * sizeof(Cell));
+    memcpy(d + (size_t)n * sizeof(Cell), refs, (size_t)n * sizeof(Cell));
+    memcpy(d + (size_t)n * 2 * sizeof(Cell), lens, (size_t)n * sizeof(size_t));
+    j->data = d;
+    j->data_n = total;
+    j->arg = n;
+}
+static void copy_back(Forth *f, const ForthJob *j) {   /* (what the function wrote into a bytes argument: the asker's) */
+    int n = (int)j->arg, i;
+    const Cell *args = (const Cell *)j->data, *refs = args + n;
+    const size_t *lens = (const size_t *)(refs + n);
+
+    for (i = 0; i < n; i++) {
+        size_t now;
+        char *b = refs[i] ? forth_bytes_writable(f, refs[i], &now) : NULL;
+
+        if (b != NULL) {
+            memcpy(b, (const char *)args[i], now < lens[i] ? now : lens[i]);
+        }
+    }
 }
 static void doforeign_slow(Forth *f, Word *w) {
     ForthJob *j = forth_job_taken(f, slow_job);   /* (threaded: run again as its task goes on, the call made) */
 
     if (j == NULL) {
-        Cell args[FOREIGN_ARGS_MAX] = {0};
-        int n = take_args(f, w, args);
-
         j = forth_job_new(f, run_call, slow_job);
         j->ctx = (const void *)w->body[BODY_FUNCTION];
-        j->arg = n;
-        if (n > 0) {
-            j->data = forth_job_copy(f, j, args, (size_t)n * sizeof(Cell));
-            j->data_n = (size_t)n * sizeof(Cell);
-        }
+        slow_args(f, w, j);
         if (!forth_job_may(f, w)) {
             j->run(j);
         } else if ((j = forth_job_wait(f, j)) == NULL) {
             return;
         }
     }
+    copy_back(f, j);
     push_result(f, (Cell)j->result, w->body[BODY_RESULT]);
     forth_job_free(j);
 }

@@ -645,6 +645,7 @@ const char *forth_object_string(Forth *f, Cell x, size_t *len);   /* a string ob
 #define FORTH_REF_MARK 4u
 #define FORTH_IS_REF(x) ((UCell)(x) >> 60 == FORTH_REF_MARK)
 const char *forth_object_bytes(Forth *f, Cell x, size_t *len);   /* a string's or bytes' bytes; NULL if x is neither */
+char *forth_bytes_writable(Forth *f, Cell x, size_t *len);        /* a bytes object's, to write into; NULL else */
 /* (for system.c, and any file that makes objects) a new string object, list, byte buffer - in the running task's
  * region; a list's item added; a byte buffer's bytes (an error if b isn't one) */
 Cell forth_new_string(Forth *f, const char *s, size_t len);   /* (its reference) */

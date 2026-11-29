@@ -97,4 +97,25 @@ T{ pinged @  busy-when-pinged @ with-threads? = -> true true }T
 settle
 T{ worked @  result @ -> true 42 }T
 
+testing SLOW-FUNCTION's text and bytes: the job's own copy - the asker killed while it waits, its objects freed and
+testing  their memory another's, the function still reads what it was given; bytes it wrote, the asker's after
+lib SLOW-FUNCTION: slow_peek ( s -- cell )
+lib FUNCTION: peeked ( -- cell )
+lib SLOW-FUNCTION: slow_fill ( b n -- int )
+message peek ( -- )   message fill ( -- )
+variable bytes-filled
+behaviour peeker
+    on peek ( -- )  s" AAAAAAAAAAAAAAAAAAAAAAAA" >string drop  slow_peek drop ;
+    on fill ( -- )  <bytes> {: b :}  4 0 do  0 b b-push  loop  b 4 slow_fill drop  b b-data s" zzzz" s= bytes-filled ! ;
+end-behaviour
+peeker -1 s" peeker" spawn constant pk
+list constant others
+: others-made ( -- )  2000 0 do  s" BBBBBBBBBBBBBBBBBBBBBBBB" >string drop rescue-all others push  loop ;
+: wait-ms ( ms -- )  {: ms :}  ms-now ms + {: end :}  begin  ms-now end <  while  deliver  1 sleep-ms  repeat ;
+pk send peek  deliver  50 wait-ms  pk kill  others-made  500 wait-ms
+T{ peeked z>string s" AAAAAAAAAAAAAAAA" s= -> true }T
+peeker -1 s" filler" spawn constant fl
+0 bytes-filled !  fl send fill  deliver  300 wait-ms
+T{ bytes-filled @ -> true }T
+
 test-summary
