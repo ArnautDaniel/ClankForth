@@ -181,7 +181,9 @@ end-behaviour
   field leads to, is not the actor's to keep - `rescue-all` it (the program's own, kept till `dispose`).
   `collect-always! ( flag -- )` (or `CLANKFORTH_COLLECT_ALWAYS` in the environment) looks through at every
   handler's end: a test run so shows at once what a slip would show one day under load; `objects-collected ( -- n
-  )` counts what was let go.
+  )` counts what was let go on this node - each node (a Forth on its thread) counts its own actors' collections,
+  so asked from a test's prompt it says nothing of a page or a connection that runs on another node (an HTTP
+  server's connections go to the least busy one): ask it from a handler of the actor's node.
 - `actor-objects ( id -- n )` counts what an actor holds - what it rescued, and its running or waiting handler's;
   `.actor-objects ( id -- )` by kind; `.actors` shows the count. An actor whose count only grows is a leak to look at.
 
