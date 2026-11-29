@@ -39,8 +39,10 @@ tasks change, the pages spread over the nodes, each reading its node's replica.
 
 `live-view name ... end-live-view` declares one - the constant `name` - naming the words it is made of:
 
-- `mount: word` - `( params -- )`: the page opened. `params` is a map of strings: the route's `:names` and the query's
-  names. Load what the page shows into its state; `db-watch` what it shows, so its changes come.
+- `mount: word` - `( params -- )`: the page opened. `params` is a map: the route's `:names` (strings), the query's
+  names under `"query"` (a map of strings of its own: `s" page" s" query" p json-map json-text`) - apart, so a query's
+  name can't pose as what `request:` puts beside them (`?as-user=7` read where the session's user was meant) - and
+  what `request:` put there. Load what the page shows into its state; `db-watch` what it shows, so its changes come.
 - `render: word` - `( -- )` (required): its HTML, from its state - `html`'s words, templates (docs/html.md).
 - `event: name word` - `( value -- )`: an event of that name from the browser (below); `value` is what came with it (a
   string, a map of a form's fields, or null). After it, the page renders again, and the browser is answered - with

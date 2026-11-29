@@ -330,18 +330,19 @@ end-behaviour
 \ ---- routes ----
 250 constant render-piece-ms   \ the first render's wait, a piece at a time (the page alive, its deadline: looked at between)
 <PRIVATE
-: params-of ( req -- m )   \ the route's :names and the query's names, decoded (a map of strings)
-    {: r | m :}  <map> to m
-    r req-query nip if   \ (the query's first: a route's :name of the same name wins, set after)
+: params-of ( req -- m )   \ the route's :names (decoded strings); the query's under "query", a map of its own
+    {: r | m q :}  <map> to m  <map> to q   \ (apart: a query's name can't pose as what request: puts beside the route's -
+    r req-query nip if                    \  ?as-user=7 was a user's view of a page, read where the session's was meant)
         " =" {: eq :}
         r req-query >seq " &" split [: eq split1 {: name value :}
             value 0<>  name empty? 0= and if
                 value string url-decode {: va vn :}
                 name string url-decode {: ka kn :}
-                va vn >string drop  ka kn m s-at!
+                va vn >string drop  ka kn q s-at!
             then ;] each
     then
     r params>> [: {: k v :}  v string >string drop  k string m s-at! ;] map-each
+    q s" query" m s-at!
     m ;
 \ A page waits live-join-ms for its script to join it - and a GET costs a client nothing: asked over and over by one
 \ who never joins, the pages waiting were as many as it cared to ask for (280,000 of them, 800 MB, in a minute). So

@@ -184,6 +184,10 @@ db <session-store> constant sessions          \ (db: the database, or the node's
   string object, a map ...), `session-string! ( a n key n sess -- )`, `session-forget ( key n sess -- )`. A change is
   written at once; the first one gives a session with nothing in it its id, and the answer its cookie - so before
   the answer.
+- `session-update ( xt sess -- )`: several changes, one write - xt `( sess -- )` changes it (`session!`,
+  `session-forget`, `log-in`, `flash!`) and it is saved once after: one record written to the store's node, one
+  cookie sent (each `session!` is a write, and `log-in` after them another id - two `Set-Cookie` in one answer). A
+  sign-in fills the session and signs in, in one step. xt failing: nothing written, its changes undone.
 - `log-in ( user n sess -- )`: the session given a new id - the old one deleted (one someone else fixed in the browser
   isn't the one signed in) - and the user kept in it. `session-user ( sess -- user n true | false )`. `log-out ( sess
   -- )`: the session deleted, its cookie forgotten.
@@ -198,8 +202,10 @@ db <session-store> constant sessions          \ (db: the database, or the node's
   write takes it for the session's own; `log-in` forgets it.
 - `flash! ( a n sess -- )`: a message for the next page this session is shown - a form posted, then a redirect to a
   page that says "Saved" (POST, redirect, GET). `flash ( sess -- s len true | false )` takes it: read once, then
-  forgotten, so a reload doesn't show it again. A second `flash!` before it is taken replaces the first. (A live view
-  has its own: a region of its state.)
+  forgotten, so a reload doesn't show it again. A second `flash!` before it is taken replaces the first.
+  `flash-into ( req params store -- )`: a live page shown after a plain POST - an upload, answered by a redirect to
+  the page - takes it into its params as `"flash"`, in its view's `request:` word (`r p sessions flash-into true`);
+  its mount reads `s" flash" p json-text`. (A live page's own messages, after its events: a region of its state.)
 - `sweep-sessions ( store -- n )`: the sessions whose time is up deleted (a timer's, an hour or a day apart).
 
 Guards (hooks of `http.sessions`'s):
@@ -452,8 +458,13 @@ T{ tested-status  s" Location" tested-header drop s" /posts/1" s= -> 303 true }T
   )` (the fields as a form sends them, `a=1&b=2`).
 - `tested-status ( -- n )`, `tested-header ( name n -- a n true | false )` (by its name, any case), `tested-body ( --
   a n )` (a streamed answer's in its chunks' frames), `tested-answer ( -- a n )` (all of it, as written).
+- **Cookies, as a browser keeps them**: what an answer's `Set-Cookie` sets is kept and sent with the requests after
+  (`Max-Age=0` forgets one); a `Cookie:` among the caller's headers is sent instead. `test-cookie ( name n -- a n
+  true | false )`, `test-cookies-clear ( -- )`. So a test signs in and goes on as that user.
+- `Host: test` - or the caller's own `Host:` (a route only for a local host, tested); `test-client ( a n -- )` the
+  address the requests after come from (`client-address`: `127.0.0.1` till then).
 - The handler runs in an actor of the vocabulary's own, so it may `await` other actors as a connection's does. One
-  request at a time; the answer is kept till the next. `client-address` is `127.0.0.1`. Not a WebSocket's handshake:
+  request at a time; the answer is kept till the next. Not a WebSocket's handshake:
   that takes a connection (test those with a socket: tests/test_http_websocket.fs).
 
 ## Operating it (http.ops)

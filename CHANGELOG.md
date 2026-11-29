@@ -9,6 +9,15 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **http.live: the query's names under `"query"`** - a breaking change (docs/hosts.md). A page's `params` held the
+  route's `:names`, the query's and what `request:` adds in one map: `?as-user=7` posed as the session's user. The
+  query is a map of its own now (Atlas's N22-1).
+- **http.test**: cookies kept and sent as a browser does (`test-cookie`, `test-cookies-clear`), a caller's `Host:` in
+  place of `test`, `test-client` for the address requests come from - a test can sign in and go on (R24-1).
+- **http.sessions**: `session-update ( xt sess -- )` - several changes and a sign-in, one write, one cookie (a
+  sign-in was 11-17 writes and two `Set-Cookie`; their order a security matter); `flash-into` takes the flash into a
+  live page's params from its `request:` word (an upload's outcome, after a redirect) (N22-7, R24-2).
+
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not
     `$ff`, `'A'`, `3.`); `json-number` reads one from a field that is text (a form's, a route's).

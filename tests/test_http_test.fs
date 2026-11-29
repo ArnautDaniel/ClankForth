@@ -1,7 +1,7 @@
 \ http.test (basis/http/test): a router's requests answered without a socket - the route, the hooks, the handler, a
 \ form, a redirect, a 404 and a 405, a handler that awaits another actor, a streamed answer - and nothing kept
 IN: test-http-test
-USING: tester actors net http http.test ;
+USING: tester actors net http http.cookies http.test ;
 
 <router> constant site
 : hello ( req -- )  {: r :}  s" hello" 200 r respond ;
@@ -25,6 +25,13 @@ s" /admin/x" ' secret site on-get
 s" /admin" ' refuse-admin site before-under
 s" /stream" ' streamed site on-get
 s" /clock" ' ask-clock site on-get
+: set-sid ( req -- )  {: r :}  s" abc" s" sid" s" Path=/" r set-cookie!  s" set" 200 r respond ;
+: drop-sid ( req -- )  {: r :}  s" sid" s" /" r expire-cookie!  s" gone" 200 r respond ;
+: echo-sid ( req -- )  {: r :}  s" sid" r req-cookie 0= if  s" none"  then  200 r respond ;
+: echo-host ( req -- )  {: r :}  s" host" r req-header drop  200 r respond ;
+: echo-addr ( req -- )  {: r :}  r client-address  200 r respond ;
+s" /set" ' set-sid site on-get   s" /drop" ' drop-sid site on-get   s" /sid" ' echo-sid site on-get
+s" /host" ' echo-host site on-get   s" /addr" ' echo-addr site on-get
 
 : header? ( name n -- flag )  tested-header dup if  nip nip  then ;
 
@@ -53,6 +60,19 @@ s" /paged" ' show-page site on-get
 T{ s" /paged?page=3" site test-get  tested-body s" page 3" s= -> true }T
 T{ s" /paged" site test-get  tested-body s" page 1" s=  s" /paged?page=x" site test-get  tested-body s" page 1" s= -> true true }T
 T{ s" /paged?page=-4" site test-get  tested-body s" page 1" s= -> true }T
+
+testing cookies: kept from an answer's Set-Cookie and sent with the next, as a browser does; one expired, gone
+T{ s" /sid" site test-get  tested-body s" none" s= -> true }T
+T{ s" /set" site test-get  s" sid" test-cookie  -rot s" abc" s= -> true true }T
+T{ s" /sid" site test-get  tested-body s" abc" s= -> true }T
+T{ s" /sid" s" GET" 2swap s\" Cookie: sid=mine\r\n" s" " site test-request  tested-body s" mine" s= -> true }T   \ (the caller's own)
+T{ s" /drop" site test-get  s" sid" test-cookie -> false }T
+T{ s" /set" site test-get  test-cookies-clear  s" /sid" site test-get  tested-body s" none" s= -> true }T
+testing the Host: test's, or the caller's; the client's address: 127.0.0.1, or test-client's
+T{ s" /host" site test-get  tested-body s" test" s= -> true }T
+T{ s" GET" s" /host" s\" Host: localhost:8080\r\n" s" " site test-request  tested-body s" localhost:8080" s= -> true }T
+T{ s" /addr" site test-get  tested-body s" 127.0.0.1" s= -> true }T
+T{ s" 203.0.113.9" test-client  s" /addr" site test-get  tested-body s" 203.0.113.9" s=  s" 127.0.0.1" test-client -> true }T
 
 testing nothing kept but the last answer
 objects constant warmed   \ (the first requests' lasting things made: the date's text, the driver's answer ...)

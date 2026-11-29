@@ -15,8 +15,9 @@ USING: actors accessors http http.cookies http.uploads jsondb json crypto crypto
 TUPLE: session-keeping  db coll cookie max-age secure ;
 \ a request's session: its store and request, its id in the database (0: none yet), the data it holds (a map),
 \ when it ends (seconds since 1970)
-TUPLE: req-session  store req id data expires token rev sent anon ;   \ (token: its cookie's; rev: its record's, read;
-                                                 \ sent: cookie set; anon: a visitor's CSRF token - below)
+TUPLE: req-session  store req id data expires token rev sent anon held ;   \ (token: its cookie's; rev: its record's,
+                                                 \ read; sent: cookie set; anon: a visitor's CSRF token - below; held:
+                                                 \ inside session-update - 1, nothing changed; 2, its save owed)
 
 1209600 constant two-weeks
 \ the database's sessions: in "sessions", the cookie "sid", two weeks, Secure (change one: >>max-age ...)
@@ -87,6 +88,7 @@ s" flash" >string drop constant flash-key
     {: ja jn s :}  ja jn  s coll-of  s id>> string  s db-of  db-put 0= if  true db-error (abort")  then  s swap >>rev drop ;
 : save ( sess -- )
     {: s | m :}
+    s held>> if  s 2 >>held drop  exit  then   \ (inside session-update: one save, at its end)
     s id>> 0= if  s adopt-anon-token  s new-id  0 s swap >>rev drop  then
     s now s store>> max-age>> + >>expires drop
     <map> to m  s data>> s" data" m s-at!  s expires>> s" expires" m s-at!
@@ -124,7 +126,7 @@ PRIVATE>
 : session ( req store -- sess )
     {: r st :}
     attr-name string r req-attr if  exit  then
-    st r 0 <map> 0 0 0 false 0 <req-session> {: s :}
+    st r 0 <map> 0 0 0 false 0 0 <req-session> {: s :}
     s load
     s attr-name string r req-attr!  s ;
 
@@ -134,6 +136,16 @@ PRIVATE>
 : session-string! ( a n key n sess -- )  {: a n ka kn s :}  a n >string drop ka kn s session! ;
 : session-forget ( key n sess -- )  {: ka kn s :}  ka kn s data>> s-delete-at  s id>> if  s save  then ;
 
+\ several changes, one write: xt ( sess -- ) changes the session (session!, session-forget, log-in, flash!) and it is
+\ saved once after - one record written, one cookie sent (each session! a write to the store's node, and log-in
+\ after them another id: two Set-Cookie in one answer). xt failing: nothing written, its changes undone, the error
+\ thrown on
+: session-update ( xt sess -- )
+    {: xt s :}  s data>> json-copy {: before :}  s 1 >>held drop
+    [: s xt execute ;] catch {: e :}
+    s held>> 2 = {: owed :}  s 0 >>held drop
+    e if  s before >>data drop  e throw  then   \ (failed: what it changed undone here too, not only unwritten)
+    owed if  s save  then ;
 \ the user signed in: the session given a new id (the old one deleted), the user's id kept in it
 : log-in ( user n sess -- )
     {: ua un s :}
@@ -158,6 +170,10 @@ PRIVATE>
     {: s :}  flash-key string s session@ 0= if  false exit  then
     dup string? 0= if  drop false exit  then
     string >string {: m mn :}  flash-key string s session-forget  m mn true ;
+\ a live page shown after a plain POST (an upload, answered by a redirect to it): the flash taken into its params as
+\ "flash" - in its view's request: word, `r p sessions flash-into  true` - and its mount reads it there
+: flash-into ( req params store -- )
+    {: r p st :}  r st session flash if  >string drop  s" flash" p s-at!  then ;
 
 <PRIVATE
 32 constant pad-bytes

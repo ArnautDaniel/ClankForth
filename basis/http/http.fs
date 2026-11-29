@@ -352,7 +352,9 @@ false value http-trust-proxy   \ set: the client's address the last of X-Forward
     http-trust-proxy if  s" x-forwarded-for" r req-header if
         {: xa xn :}  xa xn  xa xn s" ," s-find-last 1+  xn  s-slice s-trim >string exit
     then  then
-    r req-conn 0= if  s" 127.0.0.1" >string exit  then   \ (a test's request: no connection, this machine's)
+    r req-conn 0= if   \ (a test's request: no connection - the address http.test was told, else this machine's)
+        s" client-address" r req-attr if  string >string exit  then  s" 127.0.0.1" >string exit
+    then
     r req-conn conn-peer {: pa pn :}  pa pn s" :" s-find-last {: at :}   \ (its port off: after the last colon)
     pa  at 0< if  pn  else  at  then  >string  pa dispose ;
 
