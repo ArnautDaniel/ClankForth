@@ -7,7 +7,7 @@ holds its node's number over 32 bits, so a cell must be 64.
 ## Building on the Pi
 
 ```sh
-sudo apt install cmake gcc libssl-dev        # libssl-dev only for TLS (https, TDS 8): leave it out to go without
+sudo apt install cmake gcc libssl-dev zlib1g-dev libmimalloc-dev
 git clone https://github.com/ArnautDaniel/ClankForth.git && cd ClankForth
 cmake -S . -B build && cmake --build build --parallel
 cd build && ctest                            # the tests: a minute or two on a Pi 4
@@ -18,17 +18,11 @@ cd build && ctest                            # the tests: a minute or two on a P
 
 | what | how | what it saves |
 |---|---|---|
-| no stack checker | `-DCLANKFORTH_CHECKER=OFF` | the checker's code; definitions compile faster (a stack comment is a comment) |
-| no TLS | `-DCLANKFORTH_TLS=OFF` (or no OpenSSL found) | OpenSSL not linked: a smaller process, nothing to keep patched |
-| no zlib | `-DCLANKFORTH_ZLIB=OFF` (or no zlib found) | zlib not linked: compression by the system's own code, a half to a third as fast |
-| built for size | `-DCMAKE_BUILD_TYPE=MinSizeRel` | the binary: about 650 KB stripped (x86-64), everything in it |
+| built for size | `-DCMAKE_BUILD_TYPE=MinSizeRel` | a smaller binary |
 | a smaller dictionary | `CLANKFORTH_DICTIONARY_MB=4 ./clankforth app.fs` | the space reserved for words and data (16 MB at first; the whole web stack, jsondb and sql take about half a megabyte) |
 | one node | don't `start-node` | a thread and a Forth each: a node per core is for a server's load, not a sensor's |
 
-```sh
-cmake -S . -B build-small -DCMAKE_BUILD_TYPE=MinSizeRel -DCLANKFORTH_CHECKER=OFF -DCLANKFORTH_TLS=OFF -DCLANKFORTH_ZLIB=OFF
-cmake --build build-small --parallel && strip build-small/clankforth
-```
+It is the one build everywhere: OpenSSL, zlib and mimalloc are always there.
 
 - **No native code on ARM**: the native backend (machine code for each definition) is x86-64 only. On ARM every word
   runs threaded - the same language and results, slower in tight loops; `.native` says which a system has.

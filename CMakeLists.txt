@@ -29,59 +29,24 @@ include(cmake/embed.cmake)
 clankforth_embed("${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c" "${CMAKE_CURRENT_SOURCE_DIR}/core"
                  "${CMAKE_CURRENT_SOURCE_DIR}/basis")
 
-# the Forth system: forth.h, the actor kernel (actors.h), and the tool's main for hosts' own tools (forth_tool_main)
-# the stack checker (src/effects.c) can be left out: a smaller system that checks no stack comment (a host's release,
-# a target short of room). Scripts load the same: its words that scripts say (`holds:`) stay, doing nothing.
-option(CLANKFORTH_CHECKER "the stack checker: `;` checks a definition's code against its stack comment" ON)
-if(CLANKFORTH_CHECKER)
-    set(CLANKFORTH_EFFECTS src/effects.c)
-else()
-    set(CLANKFORTH_EFFECTS src/effects_none.c)
+# the Forth system: forth.h, the actor kernel (actors.h), and the tool's main for hosts' own tools (forth_tool_main).
+# One build, on Linux (epoll) and Windows (a completion port), x86-64 and ARM64: OpenSSL (TLS, and crypto's work),
+# zlib (compression) and - the clankforth program's - mimalloc, each required.
+if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
+    message(FATAL_ERROR "ClankForth builds on Linux and Windows")
 endif()
-add_library(clankforth STATIC src/forth.c src/objects.c ${CLANKFORTH_EFFECTS} src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/foreign.c src/crypto.c src/compress.c src/tool.c
+add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/foreign.c src/crypto.c src/compress.c src/tool.c
             "${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c")
 target_include_directories(clankforth PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-# TLS on the net vocabulary (tls-listen, tls-connect): with OpenSSL where it is found; without, plain TCP only
-# Linux: the sockets waited for with epoll - a wait's cost is what happened, not how many sockets are held (OFF: poll,
-# as on the other systems)
-option(CLANKFORTH_EPOLL "Linux: net waits for its sockets with epoll" ON)
-# Windows: the same, with a completion port (OFF: WSAPoll, which looks at every socket held at each wake)
-option(CLANKFORTH_IOCP "Windows: net waits for its sockets with a completion port" ON)
-set(CLANKFORTH_WAIT poll)   # (what `net-waits` is to say: the tests check the build did as it was asked)
-if(CLANKFORTH_EPOLL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_compile_definitions(clankforth PRIVATE CLANKFORTH_EPOLL)
-    set(CLANKFORTH_WAIT epoll)
-elseif(CLANKFORTH_IOCP AND WIN32)
+if(WIN32)   # (net.c: the sockets waited for with a completion port; on Linux, epoll)
     target_compile_definitions(clankforth PRIVATE CLANKFORTH_IOCP)
-    set(CLANKFORTH_WAIT iocp)
+else()
+    target_compile_definitions(clankforth PRIVATE CLANKFORTH_EPOLL)
 endif()
-message(STATUS "clankforth: net waits for its sockets with ${CLANKFORTH_WAIT}")
-option(CLANKFORTH_TLS "TLS on net's sockets, with OpenSSL (where it is found)" ON)
-if(CLANKFORTH_TLS)
-    find_package(OpenSSL QUIET)
-    if(OPENSSL_FOUND)
-        target_compile_definitions(clankforth PRIVATE CLANKFORTH_TLS)
-        target_link_libraries(clankforth PUBLIC OpenSSL::SSL OpenSSL::Crypto)
-        message(STATUS "clankforth: TLS with OpenSSL ${OPENSSL_VERSION}")
-    else()
-        message(STATUS "clankforth: no OpenSSL found - net without TLS")
-    endif()
-endif()
-# compression (src/compress.c: gzip, deflate - a web server's pages, a WebSocket's messages): zlib's work where zlib is
-# found; without (or OFF: a board, a host that wants nothing more to link), the system's own code - the same words
-option(CLANKFORTH_ZLIB "compression by zlib (where it is found)" ON)
-set(CLANKFORTH_COMPRESSED_BY clankforth)   # (what `compressed-by` is to begin with: the tests check the build did as asked)
-if(CLANKFORTH_ZLIB)
-    find_package(ZLIB QUIET)
-    if(ZLIB_FOUND)
-        target_compile_definitions(clankforth PRIVATE CLANKFORTH_ZLIB)
-        target_link_libraries(clankforth PUBLIC ZLIB::ZLIB)
-        set(CLANKFORTH_COMPRESSED_BY zlib)
-        message(STATUS "clankforth: compression by zlib ${ZLIB_VERSION_STRING}")
-    else()
-        message(STATUS "clankforth: no zlib found - compression by its own code")
-    endif()
-endif()
+find_package(OpenSSL REQUIRED)
+target_link_libraries(clankforth PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+find_package(ZLIB REQUIRED)
+target_link_libraries(clankforth PUBLIC ZLIB::ZLIB)
 target_link_libraries(clankforth PUBLIC m)
 # nodes (src/nodes.c): Forths on threads of their own, messaging each other's actors - where there are POSIX threads
 find_package(Threads)
@@ -131,19 +96,13 @@ endif()
 add_executable(clankforth-tool src/main.c)
 set_target_properties(clankforth-tool PROPERTIES OUTPUT_NAME clankforth)
 target_link_libraries(clankforth-tool PRIVATE clankforth)
-# the clankforth program's malloc: mimalloc's where it is found - the objects' blocks, a region's lists, a connection's
-# buffers are made and let go by the thousand a second (the work queue's pages: 6% fewer instructions, 8% less memory
-# at its peak). The program's only: a host linking the library keeps its own allocator. Not with the sanitizers
-# (they have their own malloc to watch with).
-option(CLANKFORTH_MIMALLOC "the clankforth program's malloc by mimalloc (where it is found)" ON)
-if(CLANKFORTH_MIMALLOC AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize")
-    find_package(mimalloc CONFIG QUIET)
-    if(mimalloc_FOUND AND TARGET mimalloc)
-        target_link_libraries(clankforth-tool PRIVATE mimalloc)
-        message(STATUS "clankforth: the program's malloc by mimalloc ${mimalloc_VERSION}")
-    else()
-        message(STATUS "clankforth: no mimalloc found - the system's malloc")
-    endif()
+# the clankforth program's malloc on Linux: mimalloc's - the objects' blocks, a region's lists, a connection's buffers
+# are made and let go by the thousand a second (the work queue's pages: 6% fewer instructions, 8% less memory at its
+# peak). The program's only: a host linking the library keeps its own allocator. Not with the sanitizers or the
+# fuzzers (their own malloc is what they watch with); not on Windows (MinGW's malloc isn't replaced by linking it).
+if(NOT WIN32 AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize" AND NOT CLANKFORTH_FUZZ)
+    find_package(mimalloc CONFIG REQUIRED)
+    target_link_libraries(clankforth-tool PRIVATE mimalloc)
 endif()
 
 if(CLANKFORTH_TESTS)
@@ -165,10 +124,6 @@ if(CLANKFORTH_TESTS)
     # a program's nodes as processes (as-nodes): the tool run as a program runs it, by a test told where it is
     add_test(NAME pool_of_nodes COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool_driver.fs" --
              "$<TARGET_FILE:clankforth-tool>" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool/pool.fs")
-    # the wait this build was configured for: tests/test_net_many.fs checks `net-waits` says the same
-    set_tests_properties(test_net_many PROPERTIES ENVIRONMENT "CLANKFORTH_EXPECT_WAIT=${CLANKFORTH_WAIT}")
-    # ... and whose its compression is: tests/test_compression.fs checks `compressed-by` begins the same
-    set_tests_properties(test_compression PROPERTIES ENVIRONMENT "CLANKFORTH_EXPECT_COMPRESSED_BY=${CLANKFORTH_COMPRESSED_BY}")
     if(CLANKFORTH_FOREIGN)   # a library for tests/test_c.fs to load (beside the tool: where the tests run)
         add_library(clanktest SHARED tests/foreign/clanktest.c)
     endif()

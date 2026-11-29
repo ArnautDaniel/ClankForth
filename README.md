@@ -8,7 +8,7 @@ database, SQL Server. An improvement here (error reports, safety checks, speed) 
 ## The language
 
 - Indirect threaded, jonesforth-style, with the rest of the language in Forth (`core/prelude.fs`), built in. On
-  x86-64 (Linux, the BSDs, Windows with MinGW) each colon definition is translated to machine code as well
+  x86-64 (Linux, Windows with MinGW) each colon definition is translated to machine code as well
   (subroutine threading, `src/native.c`).
 - Vocabularies as in Factor: `IN:`, `USING:`, `<PRIVATE ... PRIVATE>`; a file sees only what it asks for.
 - Stack effects as in Factor: `;` checks a definition's code against its stack comment `( a b -- c )` and warns
@@ -67,7 +67,7 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
 - **C libraries**: `LIBRARY: zlib libz.so.1` and `zlib FUNCTION: crc32 ( crc bytes n -- uint )` - a library loaded
   as the program runs, its functions words ([docs/c.md](docs/c.md)).
 - **The rest**: `crypto` (SHA-256, HMAC, PBKDF2, secure random bytes, RSA signatures, JWTs), `compression` (DEFLATE,
-  gzip - zlib's work where the build finds it), `json`, `base64`, `checksums`, `calendar`, `logging`, `urls.encoding`, `tester`.
+  gzip - zlib's work), `json`, `base64`, `checksums`, `calendar`, `logging`, `urls.encoding`, `tester`.
 
 ## Building
 
@@ -81,11 +81,10 @@ cd build && ctest                 # the language's tests
 On a Raspberry Pi (64-bit Raspberry Pi OS) or another small board: [docs/small-devices.md](docs/small-devices.md) -
 CI runs the suite on ARM64; there every word is threaded (the native backend is x86-64's).
 
-Options: `-DCLANKFORTH_CHECKER=OFF` (no stack checker - a smaller system that reads a stack comment as a comment;
-`effects-checked?` says which), `-DCLANKFORTH_ZLIB=OFF` (compression by the system's own code where zlib is found
-too; `compressed-by` says whose), `-DCLANKFORTH_FUZZ=ON` with clang (the fuzzers, docs/forth.md's Tests),
-`-DCLANKFORTH_WERROR=ON` (as CI builds), `-DCLANKFORTH_MIMALLOC=OFF` (the `clankforth` program on the system's
-malloc where mimalloc is found), `-DCLANKFORTH_TLS=OFF` (no TLS, and crypto by the system's own code, not OpenSSL's). A `Dockerfile` at the top builds a container for a web app (docs/http.md).
+One build, on Linux (x86-64, ARM64) and Windows (MinGW): it needs OpenSSL, zlib and, on Linux, mimalloc (the
+`clankforth` program's malloc) - `apt install libssl-dev zlib1g-dev libmimalloc-dev`; on Windows, MSYS2's UCRT64
+`openssl` and `zlib`. Options: `-DCLANKFORTH_FUZZ=ON` with clang (the fuzzers, docs/forth.md's Tests),
+`-DCLANKFORTH_WERROR=ON` (as CI builds). A `Dockerfile` at the top builds a container for a web app (docs/http.md).
 
 ## In a host
 

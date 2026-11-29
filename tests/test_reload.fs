@@ -56,7 +56,6 @@ testing reload of a vocabulary not loaded yet: loaded; of a name with no file, a
 T{ s" reload base64" evaluate  s" base64:>base64" find-word 0<> -> true }T
 T{ s" reload no-such-vocabulary" ' evaluate catch nip nip -> -1 }T
 
-checker-tests
 testing a word reloaded with another effect: a warning, for the calls compiled for the old one
 T{ warnings warned - -> 1 }T   \ (shape's, and use-shape compiled for it)
 

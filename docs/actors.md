@@ -269,8 +269,7 @@ errors actor to ask one that failed to put itself right.
     spent, the task stops there and goes on at its next turn, as Forth's words do between any two. With machine code
     under the task (x86-64); threaded (ARM, `CLANKFORTH_THREADED`) a word can't stop in its middle - it gives way
     after it.
-  - *or the work is a worker's* - a text of more than 8 KB compressed or inflated (4 KB by the system's own code),
-    as a file's reading is: the handler waits, its node goes on.
+  - *or the work is a worker's* - a text of more than 8 KB compressed or inflated, as a file's reading is: the handler waits, its node goes on.
   - and what is short - a page gzipped, a record read - is counted when it is done: a handler doing it over and
     over gives way as one doing as much in Forth would.
 
@@ -408,7 +407,7 @@ serve
   program goes on. So what is before `as-nodes` runs in the supervisor and in every node: say it early. Every node
   is the same program, with its own Forth, actors, memory and files - nothing shared.
 - **One port, every node**: each node says `http-listen` on the program's port. Where the system spreads a port's
-  connections over the processes listening on it (Linux, the BSDs), it does. Where it can't (Windows), the
+  connections over the processes listening on it (Linux), it does. Where it can't (Windows), the
   supervisor listens on the port for them all and hands each connection it accepts to a node, in turn; while no node
   is there for them - all being started again - they wait in the system's queue, unaccepted. A program sees no
   difference. (A port of 0 - any free one - and a repl's are a node's own.)

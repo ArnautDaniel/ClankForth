@@ -1,6 +1,6 @@
 # The language's tests: gcc and clang, each a plain build and one with the address and undefined-behaviour
-# sanitizers; a warning stops the build. Built with what the runner has (cmake's own generator): nothing is
-# installed first, so a run doesn't hang on the package mirrors being reachable. (The hosts' suites need their own
+# sanitizers; a warning stops the build. One build everywhere: OpenSSL, zlib and (on Linux, the clankforth program's)
+# mimalloc required - the runners have the first two; mimalloc is installed. (The hosts' suites need their own
 # libraries and the games' data: they are run where those are, with tools/check-hosts.sh.)
 name: Tests
 
@@ -34,6 +34,14 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0
           CLANKFORTH_COLLECT_ALWAYS: 1
         run: cd build && ctest --output-on-failure
+      - name: Native code against threaded code (random definitions, four ways)
+        if: matrix.compiler == 'gcc' && matrix.flags == ''
+        run: cd build && python3 ../tools/native-diff.py ./clankforth 1 10
+      - name: live.js parses (it lives in Forth strings - a slip there shows only in a browser)
+        if: matrix.compiler == 'gcc' && matrix.flags == ''
+        run: |
+          cd build && printf 'USING: http.live ;\nlive-js string type\n' > dump.fs && ./clankforth dump.fs > live.js
+          node --check live.js
 
   # ARM64 Linux (a 64-bit Raspberry Pi's machine): no native backend there - every word threaded - the tests all the
   # same; and the build a small board would use (no checker, no zlib, sized for space)
@@ -41,48 +49,33 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+      - name: mimalloc
+        run: sudo apt-get install -y libmimalloc-dev
       - name: Build
         run: cmake -S . -B build -DCLANKFORTH_WERROR=ON && cmake --build build --parallel
       - name: Test
         run: cd build && ctest --output-on-failure
-      - name: A small board's build (no checker, MinSizeRel, a 4 MB dictionary)
-        run: >
-          cmake -S . -B build-small -DCMAKE_BUILD_TYPE=MinSizeRel -DCLANKFORTH_CHECKER=OFF -DCLANKFORTH_ZLIB=OFF -DCLANKFORTH_WERROR=ON
-          && cmake --build build-small --parallel && cd build-small && CLANKFORTH_DICTIONARY_MB=4 ctest --output-on-failure
 
-  # Windows with MinGW (the runner's gcc): the native backend's other calling convention, tasks' stacks as fibers
+  # Windows with MinGW (MSYS2's UCRT64: its gcc, OpenSSL and zlib): the native backend's other calling convention,
+  # tasks' stacks as fibers, a completion port
   windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
       - name: Build
-        run: >
-          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_C_COMPILER=gcc -DCLANKFORTH_WERROR=ON
-          && cmake --build build --parallel
-      - name: Test
-        working-directory: build
-        run: ctest --output-on-failure
-
-  # the system without its stack checker (CLANKFORTH_CHECKER=OFF): it builds, and the tests that aren't the checker's
-  # pass (each file ends at `checker-tests` there) - and without epoll: net waiting with poll on Linux, as it does on
-  # the other systems - and without zlib: compression by the system's own code (the other builds use zlib's) - and
-  # without OpenSSL: no TLS, and crypto's hashes, HMAC, PBKDF2 and RSA by its own code (the others use OpenSSL's)
-  minimal:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build
-        run: >
-          cmake -S . -B build -DCLANKFORTH_CHECKER=OFF -DCLANKFORTH_EPOLL=OFF -DCLANKFORTH_ZLIB=OFF -DCLANKFORTH_TLS=OFF -DCLANKFORTH_WERROR=ON
-          && cmake --build build --parallel
+        run: cmake -S . -B build -G Ninja -DCLANKFORTH_WERROR=ON && cmake --build build --parallel
       - name: Test
         run: cd build && ctest --output-on-failure
-      - name: Native code against threaded code (random definitions, four ways)
-        run: cd build && python3 ../tools/native-diff.py ./clankforth 1 10
-      - name: live.js parses (it lives in Forth strings - a slip there shows only in a browser)
-        run: |
-          cd build && printf 'USING: http.live ;\nlive-js string type\n' > dump.fs && ./clankforth dump.fs > live.js
-          node --check live.js
 
   # the fuzzer builds and runs (tests/fuzz_eval.c): the tests' files as its inputs, once each. Fuzzing itself is
   # done by hand: what it finds needs reading (a number used as an address far from any is the language's).
@@ -130,6 +123,8 @@ jobs:
       SA_PASSWORD: "Clank-Forth-CI-2026!"   # (a throwaway server's, in this job only)
     steps:
       - uses: actions/checkout@v4
+      - name: mimalloc
+        run: sudo apt-get install -y libmimalloc-dev
       - name: Build
         run: cmake -S . -B build -DCLANKFORTH_WERROR=ON && cmake --build build --parallel
       - name: Certificates - a test CA, and the server's signed by it

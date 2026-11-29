@@ -75,12 +75,6 @@ T{ ' noise each-length? -> true }T
 T{ 4096 noise gzip nip  4096 4096 16 / + < -> true }T    \ (what won't compress grows little: stored)
 T{ 200000 rows deflate nip  200000 6 / < -> true }T      \ (rows numbered: a sixth or less)
 
-testing whose work it is: zlib's or the system's own, as the build was configured (it tells the test; by hand, either)
-: by-as-built? ( -- flag )
-    s" CLANKFORTH_EXPECT_COMPRESSED_BY" getenv 0= if  true exit  then  {: s n :}
-    compressed-by {: w wn :}  w wn s n s-starts?  s dispose  w dispose ;
-T{ by-as-built? -> true }T
-
 testing nothing left behind: what a round trip makes goes with its scratch
 T{ objects  [: big there-and-back? drop ;] with-scratch  objects = -> true }T
 T{ objects  [: s" not gzip at all, really" 100 gunzip drop  bad-crc 100 gunzip drop  big gzip 100 gunzip drop ;] with-scratch  objects = -> true }T

@@ -32,8 +32,8 @@ back as it was read, an answer sent to a browser as it is.
 
 ## What it promises
 
-- **A write is answered once it is on the disk**: its line written to the log and `file-sync`ed (fdatasync; on macOS
-  F_FULLFSYNC, past the drive's cache). A crash, of the program or of the machine, loses no write that was answered.
+- **A write is answered once it is on the disk**: its line written to the log and `file-sync`ed (fdatasync;
+  `_commit` on Windows). A crash, of the program or of the machine, loses no write that was answered.
 - **Writes that come together are synced together** (group commit): the first write after a sync sends the actor a
   `db-flush`, which comes after every request already in its mailbox - so all of those go to the disk in one write
   and one fsync. A hundred writers waiting at once cost one fsync, not a hundred.

@@ -5,7 +5,7 @@
  * (`serve`, or a host's own loop calling forth_net_poll). A host gives its scripts these words with forth_net; the
  * tool does. Scripts say USING: net ; Docs: docs/net.md.
  *
- * Built with OpenSSL (CLANKFORTH_TLS), a connection may be TLS's: tls-listen's accepted ones, tls-connect's. The
+ * A connection may be TLS's (OpenSSL's): tls-listen's accepted ones, tls-connect's. The
  * handshake goes on in the loop as the bytes come; the words and messages are the same as for plain TCP.
  *
  * A repl (`repl-listen`, on this machine only): each connection a session no actor owns, whose lines are run as the
@@ -25,11 +25,9 @@
 #include <string.h>
 #include <time.h>
 
-#ifdef CLANKFORTH_TLS
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
-#endif
 
 #ifdef _WIN32
 #ifndef _WIN32_WINNT
@@ -170,14 +168,12 @@ typedef struct Conn {
     int own_next, own_prev;   /* its owner's other connections (slots, -1 none): found as the owner dies */
     struct addrinfo *addrs;   /* connect's: the host's addresses (freed once connected) ... */
     struct addrinfo *next_addr;   /* ... and the next to try if this one is refused (an IPv6 one with no one there) */
-#ifdef CLANKFORTH_TLS
     SSL *ssl;           /* a TLS connection's (NULL: plain TCP) */
     SSL_CTX *ctx;       /* a TLS listener's: its certificate, for the connections it accepts */
     int tls_ready;      /* the handshake done */
     int tls_want_write; /* OpenSSL waits to write (the poll asks for room to) */
     int tls_client;     /* tls-connect's: net-connected told once the handshake is done */
     size_t record_max;  /* tls-record-max!: a TLS record's bytes at most (0: OpenSSL's own, 16 KB) */
-#endif
 } Conn;
 
 static void ended(Forth *f, Conn *c, int slot);   /* (the other end gone, or an error: net-closed told) */
@@ -229,10 +225,8 @@ struct ForthNet {
     HANDLE edge_wait;   /* ... and the wait on it that then wakes the port */
     int watches_gone;   /* reads still out for connections closed since (each freed as it comes back) */
 #endif
-#ifdef CLANKFORTH_TLS
     SSL_CTX *client_ctx;   /* tls-connect's (made as first wanted; tls-ca! makes it again) */
     char ca_file[HOST_BYTES * 4];   /* tls-ca!'s: the certificates trusted ("" the system's) */
-#endif
 };
 
 #define N (f->net)
@@ -476,12 +470,10 @@ static int conn_new(Forth *f, Sock s, int state, int owner) {
     c->pending = NULL;
     c->pending_n = 0;
     c->addrs = c->next_addr = NULL;
-#ifdef CLANKFORTH_TLS
     c->ssl = NULL;
     c->ctx = NULL;
     c->tls_ready = c->tls_want_write = c->tls_client = 0;
     c->record_max = 0;
-#endif
     return slot;
 }
 
@@ -507,7 +499,6 @@ static void conn_free(Forth *f, Conn *c) {
     c->pending = NULL;
     c->pending_n = 0;
     c->lingering = c->held = 0;
-#ifdef CLANKFORTH_TLS
     if (c->ssl != NULL) {
         if (c->tls_ready && !c->ended) {
             SSL_shutdown(c->ssl);   /* (its close_notify, as the socket takes it: not waited for) */
@@ -520,7 +511,6 @@ static void conn_free(Forth *f, Conn *c) {
         SSL_CTX_free(c->ctx);
         c->ctx = NULL;
     }
-#endif
     if (c->sock != BAD_SOCK) {
         sock_close(c->sock);
     }
@@ -1090,12 +1080,10 @@ static void conn_linger(Forth *f, Conn *c) {
         conn_free(f, c);
         return;
     }
-#ifdef CLANKFORTH_TLS
     if (c->ssl != NULL && c->tls_ready) {
         SSL_shutdown(c->ssl);
         c->tls_ready = 0;   /* (said: not again when it is freed) */
     }
-#endif
     shutdown(c->sock, SHUT_WR);
     c->lingering = c->closing = 1;
     c->held = 0;
@@ -1147,11 +1135,9 @@ static void p_net_shut(Forth *f, Word *w) {
     Conn *c = conn_arg(f, forth_pop(f), "net-shut");
 
     (void)w;
-#ifdef CLANKFORTH_TLS
     if (c->ssl != NULL) {
         forth_error(f, "net-shut: not a TLS connection's (its sending ends as it closes: net-close)");
     }
-#endif
     if (c->state == CONN_LISTENER || c->ended || c->closing || c->shut_out) {
         return;
     }
@@ -1185,15 +1171,12 @@ static void p_conn_peer(Forth *f, Word *w) {   /* conn-peer ( conn -- s len ) "a
 }
 
 /* net-waits ( -- s len ) how this build waits for its sockets: "epoll" (Linux), "iocp" (Windows: a completion
- * port), or "poll" - which looks at every socket held at each wake. What a host that builds the sources itself
- * asks, to know it defined what its system has (CLANKFORTH_EPOLL, CLANKFORTH_IOCP). A new string. */
+ * port). A new string. */
 static void p_net_waits(Forth *f, Word *w) {
 #if defined(CLANKFORTH_EPOLL)
     static const char how[] = "epoll";
-#elif defined(CLANKFORTH_IOCP)
-    static const char how[] = "iocp";
 #else
-    static const char how[] = "poll";
+    static const char how[] = "iocp";
 #endif
 
     (void)w;
@@ -1336,9 +1319,7 @@ static void p_cancel_timer(Forth *f, Word *w) {   /* cancel-timer ( timer -- ) (
 static short conn_events(const Conn *c) {
     int wants_out = c->out_at < c->out_n;
 
-#ifdef CLANKFORTH_TLS
     wants_out = wants_out || (c->ssl != NULL && c->tls_want_write);
-#endif
     return c->state == CONN_CONNECTING ? POLLOUT : c->state == CONN_LISTENER ? POLLIN
            : c->lingering ? POLLIN
            : (short)((c->in_n >= c->in_max || c->shut ? 0 : POLLIN) | (wants_out ? POLLOUT : 0));
@@ -1526,19 +1507,6 @@ static VOID CALLBACK edge_seen(PVOID ctx, BOOLEAN timed_out) {
     (void)timed_out;
     PostQueuedCompletionStatus(net->iocp, 0, IOCP_EDGE, NULL);
 }
-#else
-/* its socket among those polled, asked what it wants now (a shadow listener has none of its own: not there) */
-static int polled(struct ForthNet *net, int slot) {
-    Conn *c = &net->conns[slot];
-
-    if (c->state == CONN_FREE || c->sock == BAD_SOCK || c->hung) {
-        unpolled(net, c);
-        return 1;
-    }
-    fds_put(net, slot, conn_events(c));
-    return 1;
-}
-static void unpolled(struct ForthNet *net, Conn *c) { fds_drop(net, c); }
 #endif
 #endif
 
@@ -1547,7 +1515,6 @@ static void unpolled(struct ForthNet *net, Conn *c) { fds_drop(net, c); }
 #define IO_WAIT (-1)    /* conn_recv / conn_send: nothing now (the poll says when) */
 #define IO_FAILED (-2)  /* an error: the connection ended */
 
-#ifdef CLANKFORTH_TLS
 /* the handshake taken on: 1 done, 0 not yet (OpenSSL waits to read, or to write), -1 failed (why kept: net-why) */
 static int tls_handshake(Conn *c) {
     int r = SSL_do_handshake(c->ssl), e;
@@ -1606,18 +1573,15 @@ static long tls_result(Conn *c, int r) {   /* what SSL_read / SSL_write's r mean
     default: ERR_clear_error(); return IO_FAILED;
     }
 }
-#endif
 
 /* bytes read: how many, 0 the other end closed, IO_WAIT, IO_FAILED */
 static long conn_recv(Conn *c, uint8_t *buf, size_t n) {
     long got;
 
-#ifdef CLANKFORTH_TLS
     if (c->ssl != NULL) {
         c->tls_want_write = 0;
         return tls_result(c, SSL_read(c->ssl, buf, n > INT32_MAX ? INT32_MAX : (int)n));
     }
-#endif
     got = (long)recv(c->sock, (char *)buf, (int)(n > INT32_MAX ? INT32_MAX : n), 0);
     if (got >= 0) {
         return got;
@@ -1628,7 +1592,6 @@ static long conn_recv(Conn *c, uint8_t *buf, size_t n) {
 static long conn_send(Conn *c, const uint8_t *buf, size_t n) {
     long sent;
 
-#ifdef CLANKFORTH_TLS
     if (c->ssl != NULL) {
         long r;
 
@@ -1639,7 +1602,6 @@ static long conn_send(Conn *c, const uint8_t *buf, size_t n) {
         r = tls_result(c, SSL_write(c->ssl, buf, n > INT32_MAX ? INT32_MAX : (int)n));
         return r == 0 ? IO_FAILED : r;
     }
-#endif
     sent = (long)send(c->sock, (const char *)buf, (int)(n > INT32_MAX ? INT32_MAX : n), SEND_FLAGS);
     if (sent > 0) {
         return sent;
@@ -1866,7 +1828,6 @@ static void accepted(Forth *f, int slot, Sock s, const struct sockaddr_storage *
         repl_session(f, c);
         return;
     }
-#ifdef CLANKFORTH_TLS
     if (N->conns[slot].ctx != NULL) {   /* (a TLS listener's: the handshake as the client's bytes come) */
         SSL *ssl = SSL_new(N->conns[slot].ctx);
 
@@ -1879,7 +1840,6 @@ static void accepted(Forth *f, int slot, Sock s, const struct sockaddr_storage *
         SSL_set_accept_state(ssl);
         N->conns[c].ssl = ssl;
     }
-#endif
     tell(f, N->conns[c].owner, N->k_accepted, conn_handle(N, slot), conn_handle(N, c), 2);
 }
 static void accept_all(Forth *f, int slot) {
@@ -1926,11 +1886,9 @@ static void read_all(Forth *f, int slot) {
         c->held = 1;
         return;
     }
-#ifdef CLANKFORTH_TLS
     if (!tls_go(f, slot)) {
         return;
     }
-#endif
     for (;;) {
         long got;
         size_t want;
@@ -1978,11 +1936,9 @@ static void read_all(Forth *f, int slot) {
 static void write_some(Forth *f, int slot) {
     Conn *c = &N->conns[slot];
 
-#ifdef CLANKFORTH_TLS
     if (!tls_go(f, slot)) {
         return;
     }
-#endif
     while (c->out_at < c->out_n) {
         long sent = conn_send(c, c->out + c->out_at, c->out_n - c->out_at);
 
@@ -2025,11 +1981,9 @@ static void connect_done(Forth *f, int slot) {
             unpolled(N, c);   /* (another socket: asked about anew) */
             sock_close(c->sock);
             c->sock = s;
-#ifdef CLANKFORTH_TLS
             if (c->ssl != NULL) {
                 SSL_set_fd(c->ssl, (int)s);
             }
-#endif
             return;   /* (the poll says how this one goes) */
         }
     }
@@ -2041,12 +1995,10 @@ static void connect_done(Forth *f, int slot) {
     freeaddrinfo(c->addrs);
     c->addrs = c->next_addr = NULL;
     c->state = CONN_OPEN;
-#ifdef CLANKFORTH_TLS
     if (c->ssl != NULL) {   /* (tls-connect's: told once its handshake is done) */
         tls_go(f, slot);
         return;
     }
-#endif
     tell(f, c->owner, N->k_connected, conn_handle(N, slot), 0, 1);
 }
 
@@ -2087,11 +2039,9 @@ static void conn_ready(Forth *f, int slot, short ev) {
                 unpolled(N, &N->conns[slot]);
             }
         }
-#ifdef CLANKFORTH_TLS
         else if ((ev & POLLOUT) && N->conns[slot].ssl != NULL && N->conns[slot].tls_want_write) {
             read_all(f, slot);   /* (a handshake, or a read, that waited to write) */
         }
-#endif
         if ((ev & POLLOUT) && N->conns[slot].state == CONN_OPEN && !N->conns[slot].ended) {
             write_some(f, slot);
         }
@@ -2118,15 +2068,6 @@ static int sockets_ready(Forth *f, long ms) {
         }
         N->fds[i].revents = 0;   /* (seen to) */
         any = 1;
-#ifndef CLANKFORTH_IOCP
-        if (N->fd_conn[i] < 0) {   /* (the wake pair) */
-            wake_drain(N);
-#ifdef SHARE_PORTS
-            share_take(f);   /* (connections handed from the node that bound a shared port) */
-#endif
-            continue;
-        }
-#endif
         conn_ready(f, N->fd_conn[i], ev);
     }
     return any;
@@ -2245,7 +2186,7 @@ int forth_net_poll(Forth *f, long ms) {
             conn_ready(f, slot, epoll_says(events[i].events));
         }
     }
-#elif defined(CLANKFORTH_IOCP)
+#else
     {
         OVERLAPPED_ENTRY packets[IOCP_ENTRIES];
         ULONG got = 0;
@@ -2294,8 +2235,6 @@ int forth_net_poll(Forth *f, long ms) {
             any |= sockets_ready(f, 0);
         }
     }
-#else
-    any |= sockets_ready(f, ms);
 #endif
     now = now_ms();
     while (N->nheap > 0 && N->timers[N->heap[0]].due <= now) {   /* (the timers due: the soonest first) */
@@ -2355,7 +2294,6 @@ static void p_serve(Forth *f, Word *w) {
     }
 }
 
-#ifdef CLANKFORTH_TLS
 /* ---- TLS ---- */
 
 static void tls_fail(Forth *f, SSL_CTX *ctx, const char *word, const char *what) {
@@ -2539,7 +2477,6 @@ static void p_tls_connect_as(Forth *f, Word *w) {
     (void)w;
     tls_connect(f, a, n, port, na, nn, aa, an, "tls-connect-as");
 }
-#endif
 
 void forth_net_free(Forth *f) {
     int i;
@@ -2591,9 +2528,7 @@ void forth_net_free(Forth *f) {
         close(N->epoll);
     }
 #endif
-#ifdef CLANKFORTH_TLS
     SSL_CTX_free(N->client_ctx);
-#endif
     free(N->conns);
     free(N->tend);
     free(N->timers);
@@ -2617,12 +2552,10 @@ void forth_net(Forth *f) {
         {"after-together", p_after_together, "( ms step -- timer )"},
         {"cancel-timer", p_cancel_timer, "( timer -- )"}, {"net-poll", p_net_poll, "( ms -- flag )"},
         {"serve", p_serve, "( -- )"},
-#ifdef CLANKFORTH_TLS
         {"tls-listen", p_tls_listen, "( port cert n key n -- listener )"},
         {"tls-connect", p_tls_connect, "( host n port -- conn )"}, {"tls-ca!", p_tls_ca, "( path n -- )"},
         {"tls-connect-as", p_tls_connect_as, "( host n port name n alpn n -- conn )"},
         {"tls-record-max!", p_tls_record_max, "( n conn -- )"},
-#endif
     };
     Vocab *was = forth_current(f), *v;
 
@@ -2671,7 +2604,7 @@ void forth_net(Forth *f) {
             forth_error(f, "forth_net: no epoll to wait for the sockets with (%s)", strerror(why));
         }
     }
-#elif defined(CLANKFORTH_IOCP)
+#else
     N->iocp = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
     N->edge = CreateEventW(NULL, FALSE, FALSE, NULL);   /* (set by a socket's event, unset as its wait is told) */
     if (N->iocp == NULL || N->edge == NULL ||
@@ -2681,12 +2614,6 @@ void forth_net(Forth *f) {
         forth_net_free(f);   /* (no net half made) */
         forth_error(f, "forth_net: no completion port to wait for the sockets with (error %lu)", why);
     }
-#else
-    N->fds[0].fd = N->wake[0];   /* (the first of the sockets polled, always) */
-    N->fds[0].events = POLLIN;
-    N->fds[0].revents = 0;
-    N->fd_conn[0] = -1;
-    N->nfds = 1;
 #endif
     N->k_accepted = forth_actors_declare(f, "net-accepted", 2);
     N->k_received = forth_actors_declare(f, "net-received", 1);

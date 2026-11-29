@@ -55,8 +55,6 @@ T{ count-made -> 0 }T
 T{ rescued x>> -> 7 }T
 T{ 1 2 <point> dup clone  2dup = >r  x>> swap x>> r> -> 1 1 false }T
 
-\ (from here: the stack checker's - a system built without it ends the file here)
-checker-tests
 
 testing a method's effect is its generic's: a comment that says otherwise, or code that does, is a warning
 : warns ( addr len -- n )  warnings {: before :}  evaluate  warnings before - ;

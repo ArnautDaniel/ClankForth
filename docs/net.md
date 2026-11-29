@@ -97,18 +97,14 @@ dies with its process.
 
 **Many connections.** What a round of the loop does is for the connections something happened to - a word named
 them, bytes came, their actor died - not for every one held: ten thousand quiet sockets cost a round nothing. On
-Linux the wait itself is `epoll`'s, so a wake costs what happened, whatever the number held (a build with
-`-DCLANKFORTH_EPOLL=OFF` waits with `poll`). On Windows it is a completion port's: each connection's read is asked
-of the port (a read of no bytes, ended by the system when there is something to read), and the port tells those
-that ended; the few sockets it can't tell of that way - listeners, those connecting, those whose bytes didn't all
-go - are polled, an event of theirs waking the port (`-DCLANKFORTH_IOCP=OFF`: `WSAPoll` for all). With `poll`
-(macOS, the BSDs) the system looks at every socket at each wake (measured on Linux: 0.3 to 1.3 ms a wake for 5000
-sockets) - little for a quiet server, a share of a busy one's time.
+Linux the wait itself is `epoll`'s, so a wake costs what happened, whatever the number held. On Windows it is a
+completion port's: each connection's read is asked of the port (a read of no bytes, ended by the system when there
+is something to read), and the port tells those that ended; the few sockets it can't tell of that way - listeners,
+those connecting, those whose bytes didn't all go - are polled, an event of theirs waking the port.
 
 ## TLS
 
-In a build with OpenSSL (`CLANKFORTH_TLS`, on where OpenSSL is found: the build says which), a connection may be
-TLS's - the words and the messages are the same as for plain TCP; the handshake goes on in the loop as the bytes
+A connection may be TLS's (OpenSSL's) - the words and the messages are the same as for plain TCP; the handshake goes on in the loop as the bytes
 come.
 
 - `tls-listen ( port cert n key n -- listener )`: as `listen`, each connection it accepts TLS - the certificate (its
@@ -124,15 +120,14 @@ come.
 - `tls-ca! ( path n -- )`: the certificates `tls-connect` trusts from then, from this file (PEM); "" the system's (the
   default).
 
-A build without OpenSSL has none of these words (`s" tls-listen" find-word` says). TLS 1.2 at least. With TLS
-compiled in, `SIGPIPE` is ignored once a TLS context is made (OpenSSL writes to the socket itself).
+TLS 1.2 at least. `SIGPIPE` is ignored once a TLS context is made (OpenSSL writes to the socket itself).
 
 ## Nodes and hosts
 
 Each node has its own sockets: a node started by `start-node` from the tool has the vocabulary too (the host's setup
 gives it), and its loop waits on its sockets and its inbox at once - a message from another node wakes it as a socket
 does. A server uses every core with a listener on each node, all on one port (`cores` says how many there are):
-where the system allows it (Linux, the BSDs: `SO_REUSEPORT`) it spreads the connections over them; where it doesn't
+where the system allows it (Linux: `SO_REUSEPORT`) it spreads the connections over them; where it doesn't
 (Windows) the node that bound the port accepts each connection and hands it to the nodes listening on it in turn
 (itself among them) - each takes it as its own listener's. A connection stays on the node that accepted it. A port
 is this process's alone (Windows: `SO_EXCLUSIVEADDRUSE` - another process listening on it is refused, not let in
