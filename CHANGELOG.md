@@ -56,6 +56,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
     `totp-verify`, which refuses a code's step used before. docs/libraries.md.
   - Pages of a list: `req-page` (http: `?page=`), `page-number` (json.query), `pager` and `page-count` (html: the
     previous/next links and "Page 2 of 7").
+  - `jsondb.forms`: a form checked against a schema for a jsondb record - `form-schema ... field: title text
+    required max: 200 ... end-form-schema`, then `schema-form ( form old schema -- record errors )`; kinds text,
+    int, bool, date, email, choice; `validate:`. docs/jsondb.md.
   - `on-patch`, beside `on-put` and `on-delete`.
   - `http.files`' 304 goes through `respond` (it wrote to the connection itself).
 
