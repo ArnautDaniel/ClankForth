@@ -241,4 +241,11 @@ testing an unknown word: the vocabularies it is in said (loaded, or the library'
 T{ s" : uses-sql ( -- )  0 0 0 0 sql-query drop ;" unknown-says  s" in vocabulary sql: add it to USING:" s-find 0>= -> true }T
 T{ s" : uses-nothing ( -- )  no-such-word-anywhere ;" unknown-says  s" in vocabulary" s-find -> -1 }T
 
+testing catch-n: its n arguments dropped on a throw (the error alone left); what xt leaves, and 0, when it ends
+: sum3 ( a b c -- n )  + + ;
+: fail3 ( a b c -- n )  drop drop drop  -7 throw ;
+T{ 1 2 3 ' sum3 3 catch-n -> 6 0 }T
+T{ 1 2 3 ' fail3 3 catch-n -> -7 }T
+T{ 9  1 2 3 ' fail3 3 catch-n -> 9 -7 }T   \ (what was under them untouched)
+
 test-summary

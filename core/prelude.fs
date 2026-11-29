@@ -247,3 +247,9 @@ IN: forth
 
 \ format's text onto what is being built (build's), no string of its own left: `n s" {} items" %format`
 : %format ( x .. a n -- )  format {: s n :}  s n %s  s dispose ;
+
+\ xt run as catch runs it, its n arguments under it: on a throw they are dropped too - the error alone is left, not
+\ the caller counting what to drop (`catch if 2drop 2drop drop`: wrong the day the word takes one more). Its effect
+\ is xt's: x1 .. xn xt n -- what xt leaves and 0, or the error
+: catch-n ( x1..xn xt n -- ... 0 | err )
+    {: xt n :}  xt catch dup if  {: e :}  n 0 ?do  drop  loop  e  then ;

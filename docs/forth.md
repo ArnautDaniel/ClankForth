@@ -122,6 +122,8 @@ OpenMizzurna are two.
   handler - may wait inside it (`wait`, `yield`, `await`): it goes on there in a later turn, and an error after the
   wait is still the `catch`'s. (No wait inside a word called from C, though: `map-each`'s, a `sort`'s comparison, a
   `change-` accessor's. Threaded, 16 catches within each other may each be waited in; one deeper is as those.)
+  `x1 .. xn xt n catch-n`: the same, the n arguments dropped on a throw - the error alone left - so the caller doesn't
+  count what to drop (`catch if 2drop 2drop drop`: wrong the day the word takes one more).
   `x throw` raises one of the script's own: `catch` gives x (0 throws nothing). A string object thrown is the
   message; anything else - a number, a tuple saying what went wrong - is said as a number (`thrown: 42`). (A string made in a `with-scratch`
   and thrown out of it is gone by the `catch`: its text is in `error-message`.)

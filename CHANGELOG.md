@@ -46,6 +46,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   private half (N22-8).
 - **The stack checker counts `format`'s (and `%format`'s) holes** against a literal template just before it - `{}` a cell, `{s}` two,
   `{f}` a float (N22-10). It found jsondb.forms' `kind-named` leaving nothing on its error's way.
+- `catch-n ( x1..xn xt n -- ... 0 | err )`: catch, its n arguments dropped on a throw (N22-11).
+- **sharing** (new): `once-per ( key n ms xt -- v )` - one look for a node's many askers (N22-25); `shared-swap!`,
+  `shared@`, `shared-with` - a node's replaceable value, never freed under a reader (N22-26).
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not

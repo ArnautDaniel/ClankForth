@@ -21,6 +21,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `json.query` | a query written in Forth - `where$=`, `sorted-by`, `page` - for jsondb and `sql.model` | docs/jsondb.md |
 | `jsondb` | a JSON database that is an actor: fsynced log, snapshot, indexes (needs `system`) | docs/jsondb.md |
 | `azure.identity` | a managed identity's access tokens (SQL Database, Key Vault ...), kept till near their end (needs `net`) | docs/sql.md |
+| `sharing` | what a node's actors share: one look for many askers (`once-per`), a value replaced while others read it (needs `system`) | below |
 | `sql` and its parts | SQL Server from actors: a pool, parameters, models, watching; locked to its database (needs `net`) | docs/sql.md |
 
 A new library gets its own folder in `basis/`, its parts vocabularies of their own, and a test
@@ -186,6 +187,20 @@ Amounts as whole cents - exact from a decimal's text, back as text with thousand
 `decimal>cents ( a n -- n true | false )`: SQL Server's money and decimals come as text (`"1234.5000"`): a sign,
 digits, a point and up to two digits (more only if zeros) - false for anything else, a third digit not 0 included
 (no whole number of cents: not rounded away). `cents>text ( n -- s len )`: `123450` is `1,234.50`, `-5` is `-0.05`.
+
+## sharing
+
+What a node's actors share (each node has its own). Values are JSON's: numbers, strings, maps, lists.
+
+- `once-per ( key n ms xt -- v )`: xt `( -- v )` run once for many askers - the first runs it; those that ask while it
+  runs, or within ms after, take its answer, a copy each (their own). n pages open on one company: one look for a
+  notice, not n. One that fails is thrown to its asker; the next asker runs it again. `once-forget ( key n -- )`: the
+  key's answer let go - the next asker looks again (after a write that makes it wrong).
+- A value replaced while others read it, in a `shared-variable`: `v var shared-swap!` puts in a copy of its own and
+  lets the one before go; `var shared@ ( -- v )` gives a copy, the caller's (in its region, as a handler's things
+  are); `xt var shared-with` gives xt `( v -- )` the value itself, no copy - no other actor runs meanwhile, so it
+  can't be replaced under xt: keep it short, nothing that waits. (Not a value swapped in `atomically` and freed later
+  "when no handler reads it".)
 
 ## logging
 
