@@ -84,7 +84,7 @@ static int set_nonblocking(Sock s) { return fcntl(s, F_SETFL, fcntl(s, F_GETFL, 
 #define BUF_START 4096                  /* a connection's buffers begin this big, doubling as they need - and are let go
                                          * once empty, so an idle connection holds none */
 /* (one port, several nodes: below) */
-#if defined(CLANKFORTH_NODES) && !defined(SO_REUSEPORT)
+#if !defined(SO_REUSEPORT)
 #define SHARE_PORTS 1
 #include <pthread.h>
 static void share_forget(int entry);

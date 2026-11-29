@@ -51,7 +51,7 @@ struct ForthForeign {
 
 /* ---- the loader ---- */
 
-#if defined(FOREIGN_LOADER) && defined(_WIN32)
+#if defined(_WIN32)
 static void *library_open(const char *path, char *why, size_t n) {
     void *lib = path[0] != '\0' ? (void *)LoadLibraryA(path) : (void *)GetModuleHandleA(NULL);
 
