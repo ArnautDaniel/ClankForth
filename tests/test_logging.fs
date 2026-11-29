@@ -16,6 +16,9 @@ settle
 : time-first? ( -- flag )  logs read-file {: s sn :}  s sn s" T" s-find 10 =  s dispose ;
 T{ s" Z first" has?  s" Z second" has?  time-first? -> true true true }T
 T{ logs read-file nip -> 20 1 + 5 + 1 +  20 1 + 6 + 1 + + }T   \ (each line: the time, a space, the text, a newline)
+testing a line with a line's end or an escape in it (a client's path, a name): each a space - one line, nobody's forged
+s\" one\nZ forged\x1b[2Jline\tend" the-log log  settle
+T{ s" Z one Z forged [2Jline end" has?  s\" \nZ forged" has?  s\" \x1b" has? -> true false false }T
 testing the file rotated as it grows: the old ones numbered, so many kept
 60 to log-max-bytes  2 to log-keep
 : lines ( n -- )  0 ?do  s" a line of some length" the-log log  settle  loop ;

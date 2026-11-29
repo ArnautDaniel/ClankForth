@@ -11,6 +11,7 @@
 #define K (f->actors)
 
 #define ROUNDS_MAX 64           /* delivery rounds in one frame before the rest waits */
+#define LEFT_SAID_MS 1000       /* ... said so often at most (ms) */
 #define STATE_TYPES_MAX 128
 #define BEHAVIOURS_MAX 256
 #define HANDLER_TIMES_MAX 256   /* handlers .handler-times keeps (a behaviour and a kind each) */
@@ -158,6 +159,8 @@ struct ForthActors {
     int spare_head, spare_n;
     Message *queue;
     int queue_n, queue_cap;
+    long long left_said_ms;   /* when "messages still queued" was last said, and the deliveries it was true of since */
+    long left_unsaid;
     Task *tasks[TASKS_KEPT];   /* tasks no handler has: the next handlers' (task_take) */
     int ntasks;
     Slots busy;             /* the slots of actors whose handler waits - what a frame and a loop's step look at ... */
@@ -1040,9 +1043,17 @@ static void deliver(Forth *f) {
         memmove(K->queue, K->queue + n, (size_t)(K->queue_n - n) * sizeof(Message));
         K->queue_n -= n;
     }
-    if (K->queue_n > 0) {
-        forth_printf(f, "actors: %d messages still queued after %d rounds (they wait for the next frame)\n", K->queue_n,
-                     ROUNDS_MAX);
+    if (K->queue_n > 0) {   /* (said once a second at most: a client's requests sent together are such a chain - each
+                             *  answer leads to the next - and each was a line of the log, thousands a second) */
+        long long now = wall_ms();
+
+        K->left_unsaid++;
+        if (now - K->left_said_ms >= LEFT_SAID_MS) {
+            forth_printf(f, "actors: %d messages still queued after %d rounds (they wait for the next; so %ld times "
+                         "since this was last said)\n", K->queue_n, ROUNDS_MAX, K->left_unsaid);
+            K->left_said_ms = now;
+            K->left_unsaid = 0;
+        }
     }
     K->delivering = 0;
 }

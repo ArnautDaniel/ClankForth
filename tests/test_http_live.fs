@@ -234,6 +234,14 @@ get-page
 T{ waits  page-alive? -> false }T
 60000 to live-join-ms
 
+testing pages opened and never joined: no more of them waiting than live-waiting-max (a GET costs a client nothing)
+: settles ( -- )  10 0 do  10 net-poll drop  deliver  loop ;
+: opened-unjoined ( n -- waiting )   \ so many pages asked for, none joined: the page actors there after
+    live-waiting-max {: n most :}  3 to live-waiting-max
+    actors-alive {: before :}  n 0 do  get-page  loop  settles
+    actors-alive before -  most to live-waiting-max ;
+T{ 10 opened-unjoined 3 <= -> true }T
+
 testing in-live-page? from an actor that isn't a page: false, not an error (its state another type, or none); actor-type
 message ask-page ( -- )
 variable was-page

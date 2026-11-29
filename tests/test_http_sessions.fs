@@ -121,6 +121,53 @@ db <session-store> false >>secure constant plain-sessions
 s" /plain" ' plain site on-get
 T{ s" /plain" get  2dup s" Max-Age=1209600" has?  -rot s" Secure" has? -> true false }T
 
+testing a visitor with no session, shown a CSRF token (a sign-in form's): nothing written for it - the token is in a
+testing  cookie of its own (__Host-sid-csrf), compared with what the form sends back
+create anon 128 allot   variable anon-n   create anon-form 128 allot   variable anon-form-n
+: keep-anon ( a n -- )   \ the visitor's cookie an answer set, kept (none: 0 bytes of it)
+    {: a n :}  a n s" Set-Cookie: __Host-sid-csrf=" s-find {: at :}
+    at 0< if  0 anon-n !  exit  then
+    a n at 28 + n at - 28 - s-slice {: va vn :}
+    va vn s" ;" s-find {: semi :}  semi 0< if  vn to semi  then
+    va anon semi move  semi anon-n ! ;
+: visit ( -- records sid-set? )   \ a form drawn for someone with no cookie at all: the records it added, a sid set?
+    s" sessions" db db-count {: before :}
+    s" /csrf" get {: a n :}  a n keep-anon  a n body-of {: ba bn :}  ba anon-form bn move  bn anon-form-n !
+    s" sessions" db db-count before -  a n s" Set-Cookie: sid=" has? ;
+T{ visit  anon-n @  anon-form-n @ -> 0 false 43 86 }T
+T{ s" /csrf" get s" Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600; Secure" has? -> true }T
+: post-anon ( cookie n field n -- status )
+    {: ca cn fa fn :}  fn 5 +  ca cn  fa fn
+    s\" POST /form HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nCookie: __Host-sid-csrf={s}\r\n\r\ncsrf={s}" format
+    {: q qn :}  q qn fetch status-of  q dispose ;
+T{ anon anon-n @  anon-form anon-form-n @  post-anon -> 200 }T
+T{ s" 8sjiAvk503A1N4V431c7oiYArzsfBdsNCsP3WjuEY18"  anon-form anon-form-n @  post-anon -> 403 }T   \ (another's cookie)
+T{ s" x"  anon-form anon-form-n @  post-anon -> 403 }T
+T{ anon anon-n @  s" wrong"  post-anon -> 403 }T
+testing ... the same token to a visitor who has the cookie (no cookie set again), and nothing written still
+: again-with ( -- set-again? records )
+    s" sessions" db db-count {: before :}
+    anon anon-n @ s\" Cookie: __Host-sid-csrf={s}\r\n" format {: h hn :}  s" /csrf" h hn get-with {: a n :}  h dispose
+    a n s" Set-Cookie" has?  a n body-of {: ba bn :}  ba anon-form bn move  bn anon-form-n !
+    s" sessions" db db-count before - ;
+T{ again-with -> false 0 }T
+T{ anon anon-n @  anon-form anon-form-n @  post-anon -> 200 }T
+testing ... its first value written: the session takes the visitor's token for its own (the form drawn before answers)
+: first-write ( -- a n )   \ a value put by the visitor: the answer (its sid kept)
+    anon anon-n @ s\" Cookie: __Host-sid-csrf={s}\r\n" format {: h hn :}  s" /put?v=cart" h hn get-with  h dispose  2dup keep-sid ;
+T{ first-write s" Set-Cookie: sid=" has? -> true }T
+T{ anon-form anon-form-n @ post-form status-of -> 200 }T   \ (by the sid alone now)
+testing ... signing in: the visitor's token no one's, its cookie forgotten
+: sign-in-with ( -- a n )
+    sid  anon anon-n @  s\" Cookie: sid={s}; __Host-sid-csrf={s}\r\n" format {: h hn :}  s" /login?u=9" h hn get-with  h dispose  2dup keep-sid ;
+T{ sign-in-with s" Set-Cookie: __Host-sid-csrf=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure" has? -> true }T
+T{ anon-form anon-form-n @ post-form status-of -> 403 }T
+: post-both ( -- status )   \ the signed-in session's cookie, the visitor's old cookie and its form's token
+    anon-form-n @ 5 +  sid  anon anon-n @  anon-form anon-form-n @
+    s\" POST /form HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nCookie: sid={s}; __Host-sid-csrf={s}\r\n\r\ncsrf={s}" format
+    {: q qn :}  q qn fetch status-of  q dispose ;
+T{ post-both -> 403 }T
+
 testing require-user: paths under it only for a user signed in (401 else); require-csrf: changes only with the token
 <router> constant members
 : inside ( req -- )  {: r :}  s" inside" r answer ;

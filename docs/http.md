@@ -65,6 +65,8 @@ One sent in a message is the receiver's (docs/actors.md, An actor's objects).
 - `req-data ( req -- x )`: what its route was given (`route-with`).
 - `req-attr ( name n req -- x true | false )`, `req-attr! ( x name n req -- )`: what the request keeps by a name
   till it is answered - its session (`http.sessions`), the user a check before the handler found.
+- `type-shown ( a n -- )`: text a client sent, typed with a `?` for each control character - what a handler says of
+  a request (its path, a name) is a line of the log, and a terminal's to whoever reads it.
 - `req-gone? ( req -- flag )`: the client has gone, nothing more can be sent it - what a handler that streams, or
   waits long, asks (its connection's `net-closed` is kept till the handler is done). A client that only ended its
   own sending once it had asked (a half-close) hasn't: it gets its answer.
@@ -186,7 +188,10 @@ db <session-store> constant sessions          \ (db: the database, or the node's
   new each time (other bytes in every page, the same token): a page's size compressed tells nothing of it (BREACH).
   `csrf-ok? ( req sess -- flag )`: the request sent it (compared all the way: `same-bytes?`) - check it before any
   POST, PUT or DELETE changes anything. `log-in` forgets the session's token: one seen before the sign-in isn't the
-  user's.
+  user's. A visitor with no session yet - one a sign-in form is drawn for - has a token too, and nothing is written
+  for it: it is in a cookie of its own (`__Host-sid-csrf`: the session's cookie's name and `-csrf`, `__Host-` before
+  it when the store is Secure - HttpOnly, SameSite=Lax), compared with what the form sends back. The session's first
+  write takes it for the session's own; `log-in` forgets it.
 - `sweep-sessions ( store -- n )`: the sessions whose time is up deleted (a timer's, an hour or a day apart).
 
 Guards (hooks of `http.sessions`'s):

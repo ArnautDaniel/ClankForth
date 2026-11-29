@@ -176,7 +176,8 @@ that come together written together (one write); the file rotated as it grows.
 
 - `log-open ( path n -- logger )`: the file (made if it isn't there, written at its end) and its actor, here - from
   the interpreter. Register its name for the other nodes.
-- `log ( a n logger -- )`: a line (`2026-11-22T09:05:00Z ` before it). A write that fails is said, and the site goes on.
+- `log ( a n logger -- )`: a line (`2026-11-22T09:05:00Z ` before it; a line's end or a control character in what it
+  is given - a client's path, a name - is written as a space: one line, and no terminal's command). A write that fails is said, and the site goes on.
 - `log-max-bytes` (10 MiB): the file rotated then - `log` becomes `log.1`, `log.1` `log.2` ... up to `log-keep` (5).
 - Killed, its last words write what came and close the file. `http.logging`'s `access-log`: a line each request.
 

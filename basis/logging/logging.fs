@@ -43,7 +43,11 @@ end-state
 : add ( s -- )   \ a line with its time; written once those come with it are in
     {: s | b :}  lg-pending @ to b
     time-now >iso-date {: t tn :}  t tn b b-append  t dispose
-    32 b b-push  s string b b-append  newline b b-push
+    32 b b-push
+    \ (a line is a line: what it was given may be a client's - a path, a name - and a line end in it was a line of the
+    \  log's that nobody wrote, an escape a terminal's command to whoever reads it. Each a space.)
+    s [: {: c :}  c 32 <  c 127 = or if  32  else  c  then  b b-push ;] each
+    newline b b-push
     lg-flushing @ 0= if  true lg-flushing !  self send log-flush  then ;
 : last-words ( -- )  flush  lg-file @ ?dup if  file-close  0 lg-file !  then ;
 PRIVATE>

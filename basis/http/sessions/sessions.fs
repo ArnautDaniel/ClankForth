@@ -15,7 +15,8 @@ USING: actors accessors http http.cookies http.uploads jsondb json crypto crypto
 TUPLE: session-keeping  db coll cookie max-age secure ;
 \ a request's session: its store and request, its id in the database (0: none yet), the data it holds (a map),
 \ when it ends (seconds since 1970)
-TUPLE: req-session  store req id data expires token rev sent ;   \ (token: its cookie's; rev: its record's, read; sent: cookie set)
+TUPLE: req-session  store req id data expires token rev sent anon ;   \ (token: its cookie's; rev: its record's, read;
+                                                 \ sent: cookie set; anon: a visitor's CSRF token - below)
 
 1209600 constant two-weeks
 \ the database's sessions: in "sessions", the cookie "sid", two weeks, Secure (change one: >>max-age ...)
@@ -48,12 +49,44 @@ s" csrf" >string drop constant csrf-key
     random-token to tn to t
     t tn id-of s swap >>id drop
     t tn s set-token ;
+\ A visitor with no session yet has a CSRF token all the same - a sign-in form's - and it is kept in a cookie of its
+\ own, nowhere else: the form sends it back, and the two are compared (another site's page can do neither). It was a
+\ session made and written for two weeks, for every request of anyone's that drew a form: a store filled from
+\ outside. The cookie is the session's name and "-csrf": HttpOnly, SameSite=Lax - and, Secure, `__Host-` before it
+\ (the browser then takes it from this host alone: no sibling site sets one for it).
+-1 constant anon-dropped   \ (the slot's: signed in since - a token seen before that is no one's)
+32 constant token-bytes-kept
+: anon-cookie ( sess -- s len )   \ (a new string)
+    {: s :}  s store>> secure>> if  s" __Host-"  else  s" "  then  s store>> cookie>> string  s" {s}{s}-csrf" format ;
+: anon-attrs ( sess age -- s len )
+    {: s age :}  age  s store>> secure>> if  s" ; Secure"  else  s" "  then  s" Path=/; HttpOnly; SameSite=Lax; Max-Age={}{s}" format ;
+: token-shaped? ( a n -- flag )   \ as random-token makes one: base64url of so many bytes
+    {: a n | b bn :}  a n base64> 0= if  false exit  then  to bn to b  bn token-bytes-kept =  b dispose ;
+: anon-token ( sess -- a n true | false )   \ the visitor's, if the request brought one (or one was made for it)
+    {: s :}
+    s anon>> anon-dropped = if  false exit  then
+    s anon>> ?dup if  string true exit  then
+    s anon-cookie s req>> req-cookie 0= if  false exit  then  {: ta tn :}
+    ta tn token-shaped? 0= if  false exit  then
+    ta tn >string drop s swap >>anon drop  s anon>> string true ;
+: new-anon-token ( sess -- a n )   \ one made, its cookie set (the answer's: before it is sent)
+    {: s :}  random-token {: ta tn :}
+    ta tn  s anon-cookie  s  s store>> max-age>> anon-attrs  s req>> set-cookie!
+    ta tn >string drop s swap >>anon drop  s anon>> string ;
+: drop-anon-token ( sess -- )   \ signed in: the visitor's token no one's, its cookie (if it had one) forgotten
+    {: s :}  s anon-token if  2drop  s" "  s anon-cookie  s 0 anon-attrs  s req>> set-cookie!  then
+    anon-dropped s swap >>anon drop ;
+\ a session about to be written for the first time takes the visitor's token for its own: the forms drawn before
+\ still answer
+: adopt-anon-token ( sess -- )
+    {: s :}  csrf-key string s data>> s-at if  drop exit  then
+    s anon-token if  >string drop csrf-key string s data>> s-at!  then ;
 \ what it holds written (a new id first if it has none): {"data": ..., "expires": ...}
 : put ( json n sess -- )   \ (a session new to the store, or one read whose record moved on: written over)
     {: ja jn s :}  ja jn  s coll-of  s id>> string  s db-of  db-put 0= if  true db-error (abort")  then  s swap >>rev drop ;
 : save ( sess -- )
     {: s | m :}
-    s id>> 0= if  s new-id  0 s swap >>rev drop  then
+    s id>> 0= if  s adopt-anon-token  s new-id  0 s swap >>rev drop  then
     s now s store>> max-age>> + >>expires drop
     <map> to m  s data>> s" data" m s-at!  s expires>> s" expires" m s-at!
     m >json {: ja jn :}
@@ -90,7 +123,7 @@ PRIVATE>
 : session ( req store -- sess )
     {: r st :}
     attr-name string r req-attr if  exit  then
-    st r 0 <map> 0 0 0 false <req-session> {: s :}
+    st r 0 <map> 0 0 0 false 0 <req-session> {: s :}
     s load
     s attr-name string r req-attr!  s ;
 
@@ -105,6 +138,7 @@ PRIVATE>
     {: ua un s :}
     s id>> if  s coll-of s id>> string s db-of db-delete drop  0 s swap >>id drop  then
     csrf-key string s data>> s-delete-at   \ (a CSRF token someone saw before the sign-in: not this user's)
+    s drop-anon-token
     ua un user-key string s session-string! ;
 \ the user signed out: the session deleted, its cookie forgotten
 : log-out ( sess -- )
@@ -122,8 +156,16 @@ PRIVATE>
 : raw-token ( sess -- a n )   \ the session's CSRF token itself (made the first time)
     {: s :}
     csrf-key string s session@ if  string exit  then
+    s id>> 0= if   \ (no session written yet - a visitor's: its token in a cookie, nothing written for it)
+        s anon-token if  exit  then  s new-anon-token exit
+    then
     random-token csrf-key string s session-string!
     csrf-key string s session@ drop string ;
+\ the token a request's must be: the session's - or, no session written yet, the visitor's cookie's
+: wanted-token ( sess -- a n true | false )
+    {: s :}
+    csrf-key string s session@ if  string true exit  then
+    s id>> 0= if  s anon-token  else  false  then ;
 \ a token as a form sent it: masked (a pad, then the token xor the pad) - the token itself; or as it is
 : unmasked ( a n -- a' n' )
     {: a n :}  a n base64> 0= if  a n exit  then  {: b bn :}
@@ -142,7 +184,7 @@ PRIVATE>
 \ the request sent the session's CSRF token (compared all the way): a form's POST, a script's change
 : csrf-ok? ( req sess -- flag )
     {: r s | ga gn :}
-    csrf-key string s session@ 0= if  false exit  then  string {: ta tn :}
+    s wanted-token 0= if  false exit  then  {: ta tn :}
     csrf-key string r form-param if  to gn to ga
     else csrf-key string r part-text if  to gn to ga   \ (a multipart form's: an upload's)
     else s" x-csrf-token" r req-header if  to gn to ga

@@ -60,6 +60,10 @@ s" " >string drop permanent constant no-text   \ (what a request's text is till 
 : req-conn ( req -- conn )  conn>> ;
 : req-data ( req -- x )  data>> ;               \ what its route was given (route-with), 0 for none
 : head? ( req -- flag )  req-method s" HEAD" s= ;
+\ text a client sent, typed: no line's end in it and no escape (each a ?) - what is said of a request is a line of
+\ the log, and a terminal's to whoever reads it
+: type-shown ( a n -- )
+    {: a n :}  [: a n >seq [: {: c :}  c 32 <  c 127 = or if  [char] ?  else  c  then  emit ;] each ;] with-scratch ;
 \ the client has gone - nothing more can be sent it (a handler streaming asks). One that only ended its own sending
 \ (a request, then a half-close) still gets its answer.
 : req-gone? ( req -- flag )  conn>> net-gone? ;
@@ -408,7 +412,7 @@ PRIVATE>
     r rt befores-pass? if  r rt dispatch  then
     r streaming>> if  r respond-end  then
     r answered? 0= if
-        ." http: " r req-method type space r req-path type ." : no answer given" cr
+        ." http: " r req-method type-shown space r req-path type-shown ." : no answer given" cr
         r false >>keep drop  500 reason 500 r respond
     then
     rt afters>> [: {: h :}  r h data>> h xt>> execute ;] each ;

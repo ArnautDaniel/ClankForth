@@ -270,6 +270,9 @@ T{ s" /big" s\" Accept-Encoding: xgzip\r\n" get-with  s" Content-Encoding: gzip"
 T{ s" /big" s\" Accept-Encoding: gzipx;q=1\r\n" get-with  s" Content-Encoding: gzip" has? -> false }T
 T{ s" /big" s\" Accept-Encoding: xgzip;q=0, gzip\r\n" get-with  s" Content-Encoding: gzip" has? -> true }T
 T{ s" /big" s\" Accept-Encoding: br , gzip ; q=0.5\r\n" get-with  s" Content-Encoding: gzip" has? -> true }T
+testing type-shown: text a client sent, said with no line's end and no escape in it
+: shown ( a n -- s )  {: a n :}  [: a n type-shown ;] with-output ;
+T{ s\" /a\x1b[2J\r\nb\x7f" shown dup string s" /a?[2J??b?" s=  swap dispose -> true }T
 testing a request line's version whole (HTTP/1.1junk is none), and a Transfer-Encoding with a vertical tab before it
 T{ s\" GET / HTTP/1.1junk\r\nHost: t\r\nConnection: close\r\n\r\n" raw -> 400 }T
 T{ s\" GET / HTTP/1.9\r\nHost: t\r\nConnection: close\r\n\r\n" raw -> 400 }T
