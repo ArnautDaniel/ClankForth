@@ -947,10 +947,12 @@ static long long monotonic_ns(void) {
  * megabyte of JSON read and let go: the longest another actor waited 4.5 ms, with these 0.6 to 1.3. It is the whole
  * process's allocator: a server's choice (the tool makes it), not the library's for a host. */
 #if !defined(_WIN32)
-/* (mimalloc's, where the program links it - the tool; not a host linking only the library, nor a sanitizer's build) */
-#include <mimalloc.h>
-#pragma weak mi_collect
-#pragma weak mi_option_set
+/* (mimalloc's, where the program links it - the tool; not a host linking only the library, nor a sanitizer's build:
+ *  declared here, weak, so the library needs no mimalloc to build. Its purge delay is option 15 in 2.0 as in 2.1,
+ *  named decommit_delay in the one and purge_delay in the other) */
+void mi_collect(_Bool force) __attribute__((weak));
+void mi_option_set(int option, long value) __attribute__((weak));
+#define MI_OPTION_PURGE_DELAY 15
 #endif
 #define HEAP_TOP_KEPT (256L * 1024 * 1024)   /* the freed top of the heap free() keeps, the idle trim's to hand back */
 /* (with mimalloc - the clankforth program's malloc - its freed pages handed back as they are freed, not after a delay
@@ -959,7 +961,7 @@ static long long monotonic_ns(void) {
 void forth_memory_steady(void) {
 #if !defined(_WIN32)
     if (mi_option_set != NULL) {
-        mi_option_set(mi_option_purge_delay, 0);
+        mi_option_set(MI_OPTION_PURGE_DELAY, 0);
         return;
     }
 #endif
@@ -978,7 +980,7 @@ void forth_memory_trim(Forth *f) {
     _heapmin();                         /* (the C library's heap, where it has one of its own) */
 #else
     if (mi_collect != NULL) {   /* (the clankforth program's malloc is mimalloc's: what it keeps of what was freed) */
-        mi_collect(true);
+        mi_collect(1);
     }
 #if defined(__GLIBC__)
     else {
