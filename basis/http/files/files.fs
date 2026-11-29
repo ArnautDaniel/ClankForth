@@ -95,23 +95,34 @@ USING: net http system calendar accessors ;
     repeat ;
 PRIVATE>
 
-\ the file as the answer: its bytes, its type by its name, Last-Modified; 304 (no body) to a request whose
-\ If-Modified-Since is as late; 404 for no file there. A part of it to a request that asks for one (Range: 206 - a
+<PRIVATE
+\ a file's tag: its size and time (weak - the same bytes are promised, not the same encoding: gzipped or not)
+: etag-of ( size mt -- s len )  s\" W/\"{}-{}\"" format ;
+\ If-None-Match names the tag (or "*"): the browser's copy is this file
+: tag-matches? ( a n tag n -- flag )  {: a n ta tn :}  a n s" *" s=  a n ta tn s-find 0>= or ;
+PRIVATE>
+
+\ the file as the answer: its bytes, its type by its name, Last-Modified and an ETag; 304 (no body) to a request
+\ whose If-None-Match names the tag - or, saying none, whose If-Modified-Since is as late; 404 for no file there. Asked
+\ with a version (`?v=`, asset-url's) it is cached for a year: the next version is another URL. A part of it to a request that asks for one (Range: 206 - a
 \ download gone on with, a video sought in; 416 if the file has none of it). A file longer than http-file-whole-max
 \ is never read whole: it goes a piece at a time, as fast as the client takes it.
 : respond-file ( path n req -- )
     {: p pn r | mt b size first last kind :}
     p pn file-exists? 0=  p pn dir? or if  r not-found exit  then
-    p pn file-modified to mt
+    p pn file-modified to mt  p pn file-size to size
     mt >http-date {: d dn :}  d dn s" Last-Modified" r header!  d dispose
-    s" if-modified-since" r req-header if
+    size mt etag-of {: ta tn :}  ta tn s" ETag" r header!
+    s" v" r query-param if  2drop  s" public, max-age=31536000, immutable" s" Cache-Control" r header!  then
+    s" if-none-match" r req-header if   \ (said: it decides, not the date - RFC 9110)
+        ta tn tag-matches? if  s" " 304 r respond  exit  then   \ (no body, length or type: respond's 304)
+    else s" if-modified-since" r req-header if
         http-date> if  mt >= if   \ (the browser's copy as late as the file)
-            s" " 304 r respond  exit   \ (no body, length or type: respond's 304)
+            s" " 304 r respond  exit
         then then
-    then
+    then then
     p pn mime-type r content-type!
     s" bytes" s" Accept-Ranges" r header!
-    p pn file-size to size
     s" range" r req-header if  size range-of to kind to last to first  then
     kind range-none <> if  r mt range-holds? 0= if  range-none to kind  then  then   \ (a part of another file
                                                 \  asked for: the whole of this one - even where it has no such part)
@@ -149,8 +160,33 @@ PRIVATE>
 PRIVATE>
 
 \ GET (and HEAD) of prefix/... answered by the file of that path in the folder (a folder's index.html)
+list constant mounts   \ each folder served and its prefix, in pairs (prefix, folder): asset-url's
 : serve-files ( dir n prefix n router -- )
     {: d dn p pn rt :}
     p pn s" /*" s+ {: pat patn :}
-    s" GET" pat patn ['] serve-from-folder  d dn >string drop rescue-all  rt route-with
-    pat dispose ;
+    d dn >string drop rescue-all {: folder :}
+    s" GET" pat patn ['] serve-from-folder  folder  rt route-with
+    pat dispose
+    p pn >string drop rescue-all mounts push  folder mounts push ;
+
+<PRIVATE
+\ the file a URL path names, in a folder serve-files serves: its path, or false (no folder serves it, or no file)
+: mounted-file ( path n -- s len true | false )
+    {: a n :}
+    mounts length 0 ?do
+        i mounts nth string {: pa pn :}  i 1+ mounts nth string {: da dn :}
+        a n pa pn s-starts?  n pn > and if  a n pn 1 s-slice s" /" s= if
+            a n pn n pn - s-slice {: ra rn :}
+            ra rn safe? if  da dn ra rn s+ {: f fn :}
+                f fn file-exists?  f fn dir? 0= and if  f fn true unloop exit  then  f dispose
+            then
+        then then
+    2 +loop  false ;
+PRIVATE>
+\ the URL of a file serve-files serves, with its version - its time and size: `/static/app.css?v=1732896000-2048` -
+\ answered with a year's caching (respond-file): a page that links its stylesheet and scripts so has them fetched
+\ once, and again only once they change. A path no folder serves (or no file): as it is. A new string.
+: asset-url ( path n -- s len )
+    {: a n :}  a n mounted-file 0= if  a n >string exit  then  {: f fn :}
+    f fn file-modified  f fn file-size  f dispose  {: mt size :}
+    a n mt size s" {s}?v={}-{}" format ;

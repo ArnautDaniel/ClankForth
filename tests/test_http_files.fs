@@ -55,6 +55,24 @@ T{ s" /static/.well-known/security.txt" get status-of -> 200 }T
 testing If-Modified-Since: 304 with no body when the browser's copy is as late; an older one gets the file
 T{ s" /static/css/site.css" get-since  2dup status-of -rot body-of nip -> 304 0 }T
 T{ s" /static/css/site.css" s\" If-Modified-Since: Sun, 06 Nov 1994 08:49:37 GMT\r\n" get-with status-of -> 200 }T
+testing an ETag (its size and time); If-None-Match naming it, or *: 304 - it decides, not the date; another's: the file
+: css-mt ( -- n )  s" http-files-test/css/site.css" file-modified ;
+: css-tag ( -- s len )  css-mt s\" W/\"6-{}\"" format ;
+: inm ( tag n -- a n )  s\" If-None-Match: {s}\r\n" format {: h hn :}  s" /static/css/site.css" h hn get-with  h dispose ;
+T{ s" /static/css/site.css" get  css-tag s" ETag: " 2swap s+ has? -> true }T
+T{ css-tag inm status-of  s" *" inm status-of  s\" W/\"1-2\"" inm status-of -> 304 304 200 }T
+: inm-and-old-date ( -- status )   \ (the tag matches, the date is older than the file: the tag decides)
+    css-tag s\" If-None-Match: {s}\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n" format {: h hn :}
+    s" /static/css/site.css" h hn get-with status-of  h dispose ;
+T{ inm-and-old-date -> 304 }T
+testing asset-url: a served file's URL with its version (time and size), answered with a year's caching; a path no
+testing  folder serves, or no file, or one reaching out of it: as it is
+: versioned ( -- s len )  css-mt s" /static/css/site.css?v={}-6" format ;
+T{ s" /static/css/site.css" asset-url versioned s= -> true }T
+T{ s" /elsewhere/site.css" asset-url s" /elsewhere/site.css" s=  s" /static/none.css" asset-url s" /static/none.css" s= -> true true }T
+T{ s" /static/../http-files-secret.txt" asset-url s" /static/../http-files-secret.txt" s= -> true }T
+T{ versioned get  s" Cache-Control: public, max-age=31536000, immutable" has? -> true }T
+T{ s" /static/css/site.css" get  s" immutable" has? -> false }T
 testing respond-file in a handler; mime-type
 T{ s" /one" get body-of s" body{}" s= -> true }T
 T{ s" a/b.PNG" mime-type s" image/png" s= -> true }T

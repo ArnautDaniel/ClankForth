@@ -298,8 +298,14 @@ serve
   Every file's answer says `Accept-Ranges: bytes`. Several ranges at once, or one not of bytes, are passed over:
   the whole file (as a server may).
 - Each with its type by its name (`mime-type ( path n -- a n )`: html, css, js, json, svg, png, jpeg, gif, webp, ico,
-  wasm, fonts, pdf, xml, mp4, webm, mp3 ...; `application/octet-stream` else), `Last-Modified`, and 304 (no body) to a
-  request whose `If-Modified-Since` is as late.
+  wasm, fonts, pdf, xml, mp4, webm, mp3 ...; `application/octet-stream` else), `Last-Modified` and an `ETag` (its
+  size and time, weak: `W/"2048-1732896000"`), and 304 (no body) to a request whose `If-None-Match` names it (or
+  `*`) - or, saying none, whose `If-Modified-Since` is as late.
+- **Your own stylesheets and scripts, cached for a year**: `asset-url ( path n -- s len )` gives a served file's URL
+  with its version - its time and size - `s" /static/app.css" asset-url` is `/static/app.css?v=1732896000-2048`; a
+  request with a `?v=` is answered `Cache-Control: public, max-age=31536000, immutable`. A page that links them so
+  has them fetched once, and again only once a deploy changes them (another version, another URL). A path no folder
+  of `serve-files`' serves, or no file: as it is.
 
 ## WebSockets (`http.websocket`)
 

@@ -50,6 +50,10 @@ Changes not yet released are listed under **Unreleased**; a release renames that
     page, shown once (POST, redirect, GET).
   - `http.ops`: `/metrics` in Prometheus's text format to a scraper (its `Accept` text/plain or OpenMetrics); JSON
     to the rest, as before.
+  - `http.files`: an `ETag` on every file (`If-None-Match`: 304), and `asset-url ( path n -- s len )` - a served
+    file's URL with its version (`?v=` its time and size), answered with a year's immutable caching.
+  - `crypto.totp`: authenticator-app codes (RFC 6238) - a secret, its `otpauth://` URI for a QR code, and
+    `totp-verify`, which refuses a code's step used before. docs/libraries.md.
   - `on-patch`, beside `on-put` and `on-delete`.
   - `http.files`' 304 goes through `respond` (it wrote to the connection itself).
 
