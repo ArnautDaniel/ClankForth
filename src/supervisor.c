@@ -308,6 +308,7 @@ typedef struct Welcome {         /* the listening end's answer */
     uint8_t mac[MAC_BYTES];
 } Welcome;
 #define LINKS_IN_MAX (2 * FORTH_NODES_MAX)   /* connections from other nodes at once (a node started again: a new one) */
+#define LINK_PROVE_MS 5000   /* a connection that hasn't proved itself in this long is let go (it holds a place of few) */
 
 typedef struct Peer {            /* another node, as the supervisor last said */
     int known;
@@ -323,6 +324,7 @@ typedef struct In {              /* a connection from another node (the reading 
     Hello hello;                 /* ... what it said */
     uint8_t nonce[NONCE_BYTES];  /* ... the nonce it was answered with */
     int said;                    /* it has proved itself: its frames are taken */
+    long long since;             /* when it was accepted (now_ms): unproved past LINK_PROVE_MS, let go */
     int place;                   /* ... from which node */
     uint8_t *buf;
     size_t n, cap;
@@ -868,14 +870,27 @@ static void *link_main(void *arg) {
     for (;;) {
         Watch w;
         int at_in[LINKS_IN_MAX], at_control, at_listener;
+        int wait_ms = -1;   /* (one unproved: looked at again by its deadline - LINKS_IN_MAX of them held, silent,
+                             *  turned every node's own connection away) */
 
+        for (i = 0; i < LINKS_IN_MAX; i++) {
+            if (sLink.in[i].s != NO_SOCK && !sLink.in[i].said) {
+                long long left = sLink.in[i].since + LINK_PROVE_MS - now_ms();
+
+                if (left <= 0) {
+                    in_close(&sLink.in[i]);
+                } else if (wait_ms < 0 || left < wait_ms) {
+                    wait_ms = (int)left;
+                }
+            }
+        }
         w.n = 0;
         at_control = watch(&w, sMe.control);
         at_listener = watch(&w, sLink.listener);
         for (i = 0; i < LINKS_IN_MAX; i++) {
             at_in[i] = watch(&w, sLink.in[i].s);
         }
-        if (poll_socks(w.fds, w.n, -1) < 0) {
+        if (poll_socks(w.fds, w.n, wait_ms) < 0) {
             if (errno == EINTR) {
                 continue;
             }
@@ -893,6 +908,7 @@ static void *link_main(void *arg) {
             }
             if (s != NO_SOCK && i < LINKS_IN_MAX) {
                 sLink.in[i].s = s;
+                sLink.in[i].since = now_ms();
             } else if (s != NO_SOCK) {
                 sock_close(s);
             }
