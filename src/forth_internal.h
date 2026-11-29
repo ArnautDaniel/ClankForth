@@ -243,6 +243,7 @@ struct Forth {
     int nsbuf;
 
     struct FileName *file_names;   /* the files included: their names last as long as the system (errors name them) */
+    struct Deprecated *deprecated; /* the words marked deprecated", each with what to use instead (WORD_DEPRECATED) */
     struct ForthActors *actors;   /* the actor kernel's (actors.h), if the host has it */
     struct ForthObjects *objects; /* the objects the scripts make (lists, tuples, strings), and their regions */
     struct ForthTuples *tuples;   /* the tuple classes, their slots, the generic words */
@@ -378,6 +379,7 @@ Word *forth_parse_find(Forth *f, const char *who);
 /* text as a whole number (the base, $ # % too) or a float: 1 if it is one */
 int forth_parse_int(Forth *f, const char *s, size_t n, Cell *out);
 int forth_parse_float(const char *s, size_t n, Float *out);
+#define WORD_DEPRECATED 64   /* (a Word's flags, the system's own: forth.h's go to 32) deprecated": compiled, it warns */
 void forth_objects_cells(Forth *f, void (*see)(Cell x, void *ctx), void *ctx);   /* (objects.c) */
 int forth_format_needs(const char *fmt, size_t n, int *cells, int *floats);   /* (objects.c) a template's cells, floats */
 /* x's digits in the base (a buffer of the system's: used before the next) */

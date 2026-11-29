@@ -51,6 +51,11 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   `shared@`, `shared-with` - a node's replaceable value, never freed under a reader (N22-26).
 - docs/actors.md: `objects-collected` counts the node's own collections (R20).
 - `unused-words ( -- )`: the program's words nothing refers to - no definition's code, variable or object (N22-9).
+- **docs/stability.md**: what breaks a program, how such a change is made (a minor release before 1.0, said in
+  CHANGELOG and docs/hosts.md, an old name kept a release with `deprecated"`), and what runs before a release.
+  `deprecated" text"` marks the word defined last: each compiling of it warns (never an error under strict).
+- **tests/soak_live.fs**: 20 live pages taking events, a timer starting itself again and a watched collection's
+  changes for `SOAK_SECONDS` (5 under ctest), each page's state checked, the objects counted back.
 - **`map-each`, `sort-by`, `sort`, `sort-strings` give way in their middle**: between entries, between comparisons, or
   by the clock - a walk of 200,000 entries or a sort of 300,000 items was one turn, its node held (Atlas's D). A
   sort's copy is a byte buffer of the task's region (let go with it, a task killed meanwhile).

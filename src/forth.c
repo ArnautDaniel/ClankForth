@@ -2261,6 +2261,57 @@ static void quotation_made(Forth *f) {
     }
 }
 
+/* ---- deprecated": a word on its way out, said where it is compiled - a release's renaming a morning's work, not
+ * a word found failing only when run ---- */
+struct Deprecated {
+    struct Deprecated *next;
+    const Word *w;
+    char text[];   /* what to use instead */
+};
+static void warning_text(Forth *f, char *line, size_t size, const char *fmt, va_list ap);
+static void deprecated_line(Forth *f, char *line, size_t size, const char *fmt, ...) {
+    va_list ap;
+
+    va_start(ap, fmt);
+    warning_text(f, line, size, fmt, ap);
+    va_end(ap);
+}
+/* (said, counted - never an error, strict or not: a word deprecated is one that still works, for a release, so a
+ *  program loaded under strict goes on loading while it moves to the new one) */
+static void deprecated_said(Forth *f, const Word *w) {
+    const struct Deprecated *d;
+    char line[512];
+
+    for (d = f->deprecated; d != NULL && d->w != w; d = d->next) {
+    }
+    forth_flush_warning(f);
+    deprecated_line(f, line, sizeof(line), "%s:%.*s is deprecated: %s", w->vocab->name, (int)w->len, w->name,
+                    d != NULL ? d->text : "");
+    f->warnings++;
+    forth_type(f, line, strlen(line));
+}
+/* deprecated" ( "text<quote>" -- ) the word defined last is on its way out: each compiling of it warns, saying text
+ * (what to use instead) - kept a release, then gone (docs/stability.md) */
+PRIM(p_deprecated) {
+    size_t len;
+    const char *text = parse_until(f, '"', &len);
+    struct Deprecated *d;
+
+    if (f->latest == NULL || f->latest->len == 0) {
+        forth_error(f, "deprecated\": no word to say it of");
+    }
+    d = malloc(sizeof(*d) + len + 1);
+    if (d == NULL) {
+        forth_error(f, "deprecated\": out of memory");
+    }
+    d->w = f->latest;
+    memcpy(d->text, text, len);
+    d->text[len] = 0;
+    d->next = f->deprecated;
+    f->deprecated = d;
+    f->latest->flags |= WORD_DEPRECATED;
+}
+
 static void interpret(Forth *f) {
     for (;;) {
         size_t n;
@@ -2327,6 +2378,9 @@ static void interpret(Forth *f) {
                                w->effect.kind == EFFECT_HIGHER ? ", running a token" : "", other->vocab->name, (int)n, s,
                                other->effect.in, other->effect.out,
                                other->effect.kind == EFFECT_HIGHER ? ", running a token" : "");
+                }
+                if (w->flags & WORD_DEPRECATED) {
+                    deprecated_said(f, w);
                 }
                 if ((w->flags & WORD_COMPILED_ONLY) && w->operands > 0) {   /* (named, nothing lays its operands) */
                     forth_error(f, "%.*s: the compiler's word, laid down with its operands by the words that use it "
@@ -5674,7 +5728,7 @@ static void define_core(Forth *f) {
         {"vocabs", p_vocabs, "( -- )"}, {"vocab-words", p_vocab_words, "( \"name\" -- )"}, {"IN:", p_in, "( -- )"},
         {"USING:", p_using, "( -- )"}, {"reload", p_reload, "( \"name\" -- )"},
         {"reloading?", p_reloading_q, "( -- flag )"}, {"vocab-files", p_vocab_files, "( -- l )"}, {"USE:", p_use, "( -- )"}, {"<PRIVATE", p_private_begin, "( -- )"},
-        {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"unused-words", p_unused_words, "( -- )"}, {"catch", p_catch, NULL},
+        {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"unused-words", p_unused_words, "( -- )"}, {"deprecated\"", p_deprecated, "( -- )"}, {"catch", p_catch, NULL},
         {"error-message", p_error_message, "( -- addr len )"}, {"(task-var)", p_task_var, "( i -- addr )"},
         {"(task-var-new)", p_task_var_new, "( -- i )"}, {"atomically", p_atomically, "( xt -- )"},
         {"n>str", p_n_to_str, "( n -- addr len )"}, {"($)", p_text_buf, "( -- addr )"}, {"($len)", p_text_len, "( -- addr )"},
@@ -5833,6 +5887,12 @@ void forth_free(Forth *f) {
     free(f->shared_index);
     free(f->meant_shared);
     free(f->views);
+    while (f->deprecated != NULL) {
+        struct Deprecated *d = f->deprecated;
+
+        f->deprecated = d->next;
+        free(d);
+    }
     while (f->file_names != NULL) {
         struct FileName *n = f->file_names;
 

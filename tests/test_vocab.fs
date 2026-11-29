@@ -117,4 +117,13 @@ list constant holder   ' held-only holder push
 T{ s" test-vocab:never-called" listed?  s" test-vocab:called" listed?  s" test-vocab:held-only" listed? -> true false false }T
 T{ s" forth:" listed?  s" json:" listed? -> false false }T   \ (the core's, the library's: not the program's)
 
+testing deprecated": each compiling of the word warns (what to use instead) - never an error, strict or not; it runs
+: old-way ( -- n )  1 ;  deprecated" use new-way (1.0 removes it)"
+T{ s" : uses-old ( -- n )  old-way ;" warns  uses-old -> 1 1 }T
+: strict-old ( -- n err )  true strict!  s" : uses-old2 ( -- n )  old-way ;" ['] warns catch  false strict! ;
+strict-old constant strict-err constant strict-warned
+T{ strict-warned strict-err uses-old2 -> 1 0 1 }T
+: said ( -- s )  [: s" : uses-old3 ( -- n )  old-way ;" evaluate ;] with-output ;   \ (what is printed)
+T{ said string s" test-vocab:old-way is deprecated: use new-way (1.0 removes it)" s-find 0>= -> true }T
+
 test-summary
