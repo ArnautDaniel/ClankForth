@@ -996,10 +996,12 @@ typedef struct Handed {
 } Handed;
 
 /* a line not yet a node's: it has said nothing, or not all of its hello */
+#define CALLER_HELLO_MS 5000   /* a caller's hello comes with its call: one silent so long is no node */
 typedef struct Caller {
     Sock s;
     char buf[POOL_LINE_MAX];
     size_t n;
+    long long since;   /* when it called (now_ms): one that hasn't said its hello in CALLER_HELLO_MS is let go */
 } Caller;
 
 typedef struct Pool {
@@ -1419,11 +1421,31 @@ static void pool_lines(Pool *p) {
 
         for (i = 0; s != NO_SOCK && i < FORTH_NODES_MAX && p->caller[i].s != NO_SOCK; i++) {
         }
-        if (s != NO_SOCK && i < FORTH_NODES_MAX) {
+        if (s != NO_SOCK && i == FORTH_NODES_MAX) {   /* (no place: the one that has waited longest without its hello
+                                                       *  gives up its own - the new caller may be a node started
+                                                       *  again, and one turned away here ended as if told to) */
+            int k;
+
+            for (i = 0, k = 1; k < FORTH_NODES_MAX; k++) {
+                if (p->caller[k].since < p->caller[i].since) {
+                    i = k;
+                }
+            }
+            sock_close(p->caller[i].s);
+        }
+        if (s != NO_SOCK) {
             p->caller[i].s = s;
             p->caller[i].n = 0;
-        } else if (s != NO_SOCK) {
-            sock_close(s);
+            p->caller[i].since = now_ms();
+            at_caller[i] = -1;   /* (what this wait saw there, if anything, was the one before's) */
+        }
+    }
+    for (i = 0; i < FORTH_NODES_MAX; i++) {   /* (a caller that says nothing: anyone on the machine can call - and
+                                               *  sixty-four that only held their lines kept every node out) */
+        if (p->caller[i].s != NO_SOCK && now_ms() - p->caller[i].since > CALLER_HELLO_MS) {
+            sock_close(p->caller[i].s);
+            p->caller[i].s = NO_SOCK;
+            at_caller[i] = -1;
         }
     }
     for (i = 0; i < FORTH_NODES_MAX; i++) {

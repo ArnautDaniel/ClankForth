@@ -144,7 +144,9 @@ live-close
    an actor that isn't a live page, or a secret that isn't the page's, is refused (403) - a socket can't be bound to
    any actor by its address. The script sends the secret first too: the socket is that page's from then. The page's
    GET answer is `Cache-Control: no-store`. A page whose script
-   doesn't join in `live-join-ms` (60 s: a bot's) goes; one whose mount hasn't rendered in `live-mount-ms` (10 s) is
+   doesn't join in `live-join-ms` (60 s: a bot's) goes - sooner if `live-waiting-max` (10000) pages have been opened
+   on its node since (a GET costs a client nothing: the pages waiting for a join are no more than that, about 3 KB
+   each); one whose mount hasn't rendered in `live-mount-ms` (10 s) is
    killed, its GET answered 500. The socket may land on another node than the page: its
    owner is the page, wherever it is.
 3. Events go in, the regions that changed come back: `{"r": [["id", "<html>"], ...], "redirect": "..."}`.

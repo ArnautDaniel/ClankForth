@@ -15,6 +15,7 @@ IN: http.live
 USING: actors net http http.websocket html json jsondb crypto crypto.tokens accessors system urls.encoding checksums.crc32 ;
 
 60000 value live-join-ms   \ a page whose script hasn't joined it in this long goes (a bot's, a page with no script)
+10000 value live-waiting-max   \ pages opened since a page was, more than this: it goes if nothing has joined it yet
 4000 value live-check-ms   \ a socket's upgrade asking its page (on any node) whether it is one: so long for an answer
 10000 value live-mount-ms  \ a page that hasn't rendered in this long: its request answered 500
 
@@ -63,6 +64,8 @@ message live-html ( s -- )              \ its first render: the whole page
 message live-check ( secret asker -- )  \ to an actor a socket names as its page: is this your secret?
 message live-checked ( ok -- )          \ ... its answer (only a live page gives one)
 quiet-message live-check   quiet-message live-checked
+message live-unjoined ( -- )            \ to a page: live-waiting-max more have been opened since - go, if not joined
+quiet-message live-unjoined
 message live-info ( x -- )              \ to a page, from anyone: its view's info: word, then it renders again
 message live-test-event ( name value asker -- )   \ (http.live.test's) an event run as the browser's would be ...
 message live-test-look ( asker -- )               \ ... or none: the page as it is now
@@ -260,13 +263,17 @@ task-variable answering
     body whole {: s :}
     s string >string drop asker send live-html
     live-join-ms after lp-timer ! ;
+\ a name a browser sent, said: its first bytes, none of them a line's end or an escape (it is whatever was sent - a
+\ line of the log forged, written as it came)
+64 constant said-most
+: say-name ( a n -- )  said-most min type-shown ;
 : run-event ( name n value -- )   \ an event to its word (its view's guard asked first)
     {: na nn v | found :}
     lp-view @ guard>> ?dup if  na nn rot execute 0= if   \ (refused: said, nothing run)
-        na nn lp-view @ name>> string s" live: event {s} refused by {s}'s guard" format type cr  exit
+        ." live: event "  na nn say-name  ."  refused by "  lp-view @ name>> string type  ." 's guard" cr  exit
     then then
     lp-view @ events>> [: {: e :}  found 0=  e name>> string na nn s= and if  e to found  then ;] each
-    found if  v found xt>> execute  else  ." live: no event " na nn type ."  in " lp-view @ name>> string type cr  then ;
+    found if  v found xt>> execute  else  ." live: no event " na nn say-name ."  in " lp-view @ name>> string type cr  then ;
 \ (http.live.test's) the page drawn now, told to the asker as JSON: its body's HTML, each region's, its state, where
 \ it was told to go - a page tested needs no socket: its wait for one stopped
 : test-seen ( asker -- )
@@ -305,6 +312,7 @@ behaviour live-page
     on ws-opened ( ws -- )  drop ;   \ (it joins with its first message)
     on ws-text ( s ws -- )  {: s ws :}  s ws browser-said  s dispose ;   \ (the socket's string the page's: let go)
     on ws-closed ( ws -- )  lp-ws @ = if  self kill  then ;
+    on live-unjoined ( -- )  lp-ws @ 0= if  lp-timer @ ?dup if  cancel-timer  0 lp-timer !  then  self kill  then ;
     on db-changed ( c id rev json -- )
         lp-view @ changed>> ?dup if  execute  refresh  else  2drop 2drop  then ;
     on live-info ( x -- )  lp-view @ info>> ?dup if  execute  refresh  else  drop  then ;
@@ -332,12 +340,24 @@ end-behaviour
     then
     r params>> [: {: k v :}  v string >string drop  k string m s-at! ;] map-each
     m ;
+\ A page waits live-join-ms for its script to join it - and a GET costs a client nothing: asked over and over by one
+\ who never joins, the pages waiting were as many as it cared to ask for (280,000 of them, 800 MB, in a minute). So
+\ the node remembers the last live-waiting-max pages it opened, in a ring: a page opened that many pages ago is told
+\ to go if nothing has joined it. A browser joins in a moment; only pages no one is behind are let go.
+list rescue-all constant opened-pages   shared-variable opened-at
+: page-opened ( page -- )
+    {: page | old :}  nobody to old
+    [:  opened-at @ live-waiting-max 1 max mod {: at :}
+        at opened-pages length < if  at opened-pages nth to old  page at opened-pages nth!  else  page opened-pages push  then
+        at 1+ opened-at ! ;] atomically
+    old nobody <> if  old alive? if  old send live-unjoined  then  then ;
 \ a view's GET: its page actor spawned, mounted and rendered - the whole page the answer
 : open-page ( req view -- )
     {: r v | page t0 p :}
     r params-of to p
     v request>> ?dup if  r p rot execute 0= if  exit  then  then
     live-page live-state s" live" spawn to page
+    page page-opened
     p v page send live-start
     ms-now to t0
     begin

@@ -9,6 +9,28 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **A security sweep** (one review: who can send what, and what it costs - each finding run first).
+  - A database of 150,000 records took 40 s to open, and the time grew as the square of its size: each line of its
+    file was a look for a tab through every line after it (from the change to sequences). A quarter of a second
+    now. Anyone who could make records - below - could make every restart minutes long.
+  - A visitor shown a CSRF token - a sign-in form's - was given a session, written for two weeks: 50,000 requests
+    of anyone's were 7 MB of records. A visitor's token is in a cookie of its own now (`__Host-sid-csrf`), nothing
+    written till the session has something to hold. docs/http.md, Sessions.
+  - A live page waits a minute for its script to join it, and a GET costs a client nothing: 280,000 pages waiting,
+    800 MB, from one client in a minute. A node keeps `live-waiting-max` (10000) of the pages it opened last; one
+    opened before them goes if nothing has joined it (the same flood: 37 MB, and level).
+  - Another user of the machine could hold the supervisor's 64 lines for callers, saying nothing: a node started
+    again found no place, took its line's end for the supervisor's, and ended - "done", and not started again. A
+    caller silent for 5 s is let go, and with no place left the one that has waited longest gives up its own.
+  - A live event's name, and a request's path in a log, were written as they came: a line end in one was a line of
+    the log nobody wrote, an escape a command to the terminal of whoever read it. logging's `log` writes a control
+    character as a space; `type-shown ( a n -- )` (http) types a client's text with `?` for each.
+  - "messages still queued after 64 rounds" was said for every chain of a client's requests sent together - three
+    lines of the log for fifty requests: once a second at most.
+  Found sound, and left: the TLS client's checks, OIDC's and JWT's, the constant-time comparisons, the random
+  bytes, SQL's parameters and names, the nodes' link (its HMAC). tests/test_http_sessions.fs, test_http_live.fs,
+  test_jsondb.fs, test_logging.fs, test_http.fs; the supervisor's by the review's script.
+
 - **A sweep of the whole runtime for bugs** (six reviews at once - objects, actors, messages, the compiler, the
   network, the data formats - each finding run before it was believed; tests failing before with each fix).
   - *What an actor keeps, found in one step.* The look through an actor's region at its handler's end gave way in

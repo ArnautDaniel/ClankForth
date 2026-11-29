@@ -358,7 +358,9 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
 : replay-line ( in from upto -- )   \ a line's ops: a tab between each
     {: in from upto :}
     begin  from upto <=  while
-        tab-char in from index-from {: at :}  at 0<  at upto > or if  upto to at  then
+        \ (the tab looked for in the line, not from here to the file's end: a line of one op has none, and each
+        \  such line was a look through all the lines after it - 150,000 records opened in 40 s)
+        in from upto text-of s\" \t" s-find {: found :}  found 0< if  upto  else  from found +  then {: at :}
         in from at replay-op
         at 1+ to from
     repeat ;

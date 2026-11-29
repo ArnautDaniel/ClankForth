@@ -189,6 +189,19 @@ T{ s\" P users 1 1 {\"a\":1}" opens-with? -> true }T
 T{ s\" P users a\"b 1 {}" opens-with?  s\" P us\x01ers 1 1 {}" opens-with? -> false false }T
 T{ s" P users 1 $10 {}" opens-with?  s" P users 1 1.5 {}" opens-with?  s" S users 'a'" opens-with? -> false false false }T
 
+testing a log of many lines, an op each, opened in the time its size takes (each line was a look for a tab through
+testing  all the lines after it: 150,000 records opened in 40 s, now a quarter of one)
+: many-lines ( n -- )   \ a log of n puts, a line each, written by hand
+    {: n | b :}  <bytes> to b
+    s" V clankdb 1" log-line {: va vn :}  va vn b b-append  va dispose
+    n 0 do
+        i s\" P users u{} 1 {{\"n\":1,\"note\":\"a record long enough that a hundred thousand of them are megabytes\"}}" format {: oa on :}  oa on log-line {: la ln :}  la ln b b-append  la dispose  oa dispose
+    loop
+    crash-dir string wipe  crash-dir string make-dir  b b-data s" log.jsonl" crash-file write-file  b dispose ;
+: opened-in ( -- ms records )
+    ms-now  crash-dir string db-open {: d :}  ms-now swap -  s" users" d db-count  d db-close  crash-dir string wipe ;
+T{ 100000 many-lines  opened-in  swap 8000 < -> 100000 true }T
+
 testing a last line a crash cut short: left out (said), the rest read; the log written clean again
 s" 1" s" things" s" t5" db3 db-put 2drop
 db3 db-close
