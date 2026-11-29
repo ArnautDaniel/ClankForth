@@ -241,6 +241,8 @@ testing format after a literal template: its holes counted - {} a cell, {s} two,
 T{ s\" : fmt-ok ( n a n -- s n )  s\" {} of {s}\" format ;" warns -> 0 }T
 T{ s\" : fmt-short ( -- s n )  s\" {} items\" format ;" warns -> 1 }T
 T{ s\" : fmt-long ( n m -- s n )  s\" {s}\" format nip ;" warns -> 1 }T
+T{ s\" : pfmt ( n -- s )  [: s\" {} items\" %format ;] forth:build ;" warns -> 0 }T
+T{ s\" : pfmt-short ( -- )  s\" {} items\" %format ;" warns -> 1 }T
 T{ s\" : fmt-float ( F: x -- ) ( -- s n )  s\" {.2f} {{}}\" format ;" warns -> 0 }T
 testing  a template reached through a jump (each way its own): not counted - nothing said
 T{ s\" : fmt-ways ( a n k -- s n )  {: a n k :}  k if  a n s\" {s}!\"  else  a n k s\" {s}{}\"  then  format ;" warns -> 0 }T

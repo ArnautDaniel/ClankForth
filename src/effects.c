@@ -732,8 +732,9 @@ static int flow_walk(Flow *fl, FlowState s) {
             s.ip += CELLS_FOR((size_t)n);
             have_lit = 0;
             continue;
-        } else if (last_text != NULL && w->len == 6 && w->vocab == f->core && memcmp(w->name, "format", 6) == 0) {
-            /* (format after a literal template: its effect is the template's - ( x.. a n -- s n ), a {} one cell, a
+        } else if (last_text != NULL && w->vocab == f->core &&
+                   ((w->len == 6 && memcmp(w->name, "format", 6) == 0) || (w->len == 7 && memcmp(w->name, "%format", 7) == 0))) {
+            /* (format - or %format - after a literal template: its effect is the template's - ( x.. a n -- s n ), a {} one cell, a
              *  {s} two, a {f} a float - so a hole too many or too few is said, as any word's effect is) */
             int cells, floats;
 
@@ -741,9 +742,10 @@ static int flow_walk(Flow *fl, FlowState s) {
                 return FLOW_UNKNOWN;
             }
             {
-                ForthEffect e = EFFECT_OF((int8_t)(cells + 2), 2, (int8_t)floats, 0);
+                int out = w->len == 6 ? 2 : 0;   /* (format leaves its text; %format adds it to what is built) */
+                ForthEffect e = EFFECT_OF((int8_t)(cells + 2), (int8_t)out, (int8_t)floats, 0);
 
-                flow_apply(fl, &s, &e, 2);
+                flow_apply(fl, &s, &e, out);
             }
         } else if (w == f->w_exit || w == f->w_does) {
             return flow_end(fl, &s);
