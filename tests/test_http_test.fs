@@ -74,6 +74,21 @@ T{ s" GET" s" /host" s\" Host: localhost:8080\r\n" s" " site test-request  teste
 T{ s" /addr" site test-get  tested-body s" 127.0.0.1" s= -> true }T
 T{ s" 203.0.113.9" test-client  s" /addr" site test-get  tested-body s" 203.0.113.9" s=  s" 127.0.0.1" test-client -> true }T
 
+testing routes passed over by their first segment and their number: the root, a * that takes none, a :name first
+<router> constant paths
+: say-root ( req -- )  {: r :}  s" root" 200 r respond ;
+: say-star ( req -- )  {: r :}  s" *" r req-param drop  s" star [{s}]" format  200 r respond ;
+: say-name ( req -- )  {: r :}  s" who" r req-param drop  s" name {s}" format  200 r respond ;
+s" /files/*" ' say-star paths on-get   s" /:who/x" ' say-name paths on-get   s" /" ' say-root paths on-get
+s" /files/a/b" ' say-root paths on-post
+T{ s" /" paths test-get  tested-body s" root" s= -> true }T
+T{ s" /files" paths test-get  tested-body s" star []" s= -> true }T
+T{ s" /files/a/b" paths test-get  tested-body s" star [a/b]" s= -> true }T
+T{ s" /ann/x" paths test-get  tested-body s" name ann" s= -> true }T
+T{ s" /files/x" paths test-get  tested-body s" star [x]" s= -> true }T   \ (the first that fits: /files/*)
+T{ s" /ann/y" paths test-get  tested-status  s" /ann" paths test-get  tested-status -> 404 404 }T
+T{ s" DELETE" s" /files/a/b" s" " s" " paths test-request  tested-status  s" Allow" tested-header drop s" GET, POST" s= -> 405 true }T
+
 testing nothing kept but the last answer
 objects constant warmed   \ (the first requests' lasting things made: the date's text, the driver's answer ...)
 T{ s" /hello" site test-get  s" /users/7" site test-get  s" /clock" site test-get  s" /stream" site test-get

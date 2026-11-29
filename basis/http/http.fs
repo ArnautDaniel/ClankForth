@@ -295,8 +295,11 @@ PRIVATE>
 : take-connection ( req -- )  true >>taken drop ;
 
 \ ---- routes ----
-\ a route: its method ("*" any), its pattern's segments, its handler ( req -- ), what it gives the handler (req-data)
-TUPLE: http-route  verb segments action data ;
+\ a route: its method ("*" any), its pattern's segments, its handler ( req -- ), what it gives the handler (req-data);
+\ first: its first segment if that is plain text (else 0), count: its segments' number (-1: it ends in "*") - a path
+\ that can't fit passed over by them, not by the segments compared one by one (60 routes were 124 000 instructions
+\ a request before the last)
+TUPLE: http-route  verb segments action data first count ;
 \ befores and afters: the hooks run round every handler (a list of http-hook each)
 TUPLE: http-router  routes fallback befores afters ;
 : <router> ( -- router )  list 0 list list <http-router> ;
@@ -314,8 +317,16 @@ PRIVATE>
 
 \ requests with this method to paths of this pattern handled by xt ( req -- ), x its req-data. A segment of the
 \ pattern ":name" matches any one segment (`req-param` gives it); a last "*" matches what is left, none or more
+<PRIVATE
+: first-plain ( segs -- s | 0 )   \ the pattern's first segment, if it is plain text (no :name, no *)
+    {: segs :}  segs length 0= if  0 exit  then
+    0 segs nth {: s :}  s string s" :" s-starts?  s string s" *" s= or if  0  else  s  then ;
+: segment-count ( segs -- n )   \ how many a path has to fit, -1 any number (the last a *)
+    {: segs :}  segs length dup if  dup 1- segs nth string s" *" s= if  drop -1  then  then ;
+PRIVATE>
 : route-with ( method n pattern n xt x router -- )
-    {: ma mn pa pn xt x rt :}  ma mn >string drop  pa pn segments  xt in-handler x <http-route>  rt routes>> push ;
+    {: ma mn pa pn xt x rt :}  pa pn segments {: segs :}
+    ma mn >string drop  segs  xt in-handler x  segs first-plain  segs segment-count  <http-route>  rt routes>> push ;
 : route ( method n pattern n xt router -- )  {: ma mn pa pn xt rt :}  ma mn pa pn xt 0 rt route-with ;
 : on-get ( pattern n xt router -- )  {: pa pn xt rt :}  s" GET" pa pn xt rt route ;
 : on-post ( pattern n xt router -- )  {: pa pn xt rt :}  s" POST" pa pn xt rt route ;
@@ -383,6 +394,13 @@ false value http-trust-proxy   \ set: the client's address the last of X-Forward
     loop
     pat length segs length = ;
 
+\ the path can't fit the route: a number of segments not the route's, or a first segment not its plain one
+: passed-over? ( segs route -- flag )
+    {: segs ro :}  ro count>> {: c :}
+    c 0>=  c segs length <> and if  true exit  then
+    ro first>> ?dup 0= if  false exit  then  {: f :}
+    segs length 0= if  true exit  then
+    0 segs nth string  f string s= 0= ;
 : verb-fits? ( a n req -- flag )
     {: va vn r :}  va vn s" *" s=  va vn r req-method s= or  va vn s" GET" s= r head? and or ;
 PRIVATE>
@@ -393,7 +411,7 @@ PRIVATE>
     r req-path segments to segs  <bytes> to allow
     rt routes>> length 0 ?do
         i rt routes>> nth {: ro :}
-        segs ro r fits? if
+        segs ro passed-over? 0=  if  segs ro r fits?  else  false  then if
             ro verb>> string {: va vn :}
             va vn r verb-fits? if  r ro data>> >>data drop  r ro action>> execute  unloop exit  then
             allow b-length if  s" , " allow b-append  then  va vn allow b-append

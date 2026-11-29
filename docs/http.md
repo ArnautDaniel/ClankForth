@@ -147,7 +147,9 @@ or `on-get`, `on-post`, `on-put`, `on-patch`, `on-delete`, `on-any ( pattern n x
 xt x router -- )` gives the handler x (`req-data`). A pattern's segments match the path's (empty ones left out:
 `/a//b/` is `/a/b`): `:name` any one segment, a last `*` what is left (none or more). The first route that fits
 answers; HEAD takes a GET route. A path that fits routes of other methods only is a 405 with `Allow`; one that fits
-none is `on-missing ( xt router -- )`'s handler, or a 404.
+none is `on-missing ( xt router -- )`'s handler, or a 404. A route whose number of segments, or plain first segment,
+can't be the path's is passed over without its segments compared (60 routes before `/ping` cost a quarter of what
+they did).
 
 ## Cookies (`http.cookies`)
 
