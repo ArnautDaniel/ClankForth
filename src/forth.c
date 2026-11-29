@@ -966,10 +966,19 @@ int forth_task_may_wait(Forth *f, const Word *w) {
      * that cell is it, called directly, not through execute) */
     return forth_native_in_coroutine(f) || (f->t->ip != NULL && (const Word *)f->t->ip[-1] == w);
 }
-int forth_task_sleep(Forth *f, long ms) {
+/* the clock's time `ms` from `now` (none before now); a time past the last there can be is the last - a wait of
+ * "for ever" asked as the largest number is a long wait, not a sum that wrapped to the past */
+long long forth_ms_after(long long now, Cell ms) {
+    if (ms < 0) {
+        ms = 0;
+    }
+    return (long long)ms > LLONG_MAX - now ? LLONG_MAX : now + (long long)ms;
+}
+
+int forth_task_sleep(Forth *f, Cell ms) {
     struct ForthTaskSys *sys = task_sys(f, f->t);
 
-    sys->wake_ms = monotonic_ms() + ms;
+    sys->wake_ms = forth_ms_after(monotonic_ms(), ms);
     f->yielded = 1;
     if (forth_native_in_coroutine(f)) {
         do {   /* (not ready till its time: it shouldn't go on sooner, but if it does, it waits again) */
@@ -994,6 +1003,8 @@ int forth_task_slept(Forth *f) {
 long long forth_task_wake_ms(const Task *t) { return t->sys != NULL ? t->sys->wake_ms : 0; }
 /* it waits so many frames (`wait`): where nothing counts them, for ever */
 int forth_task_waits_frames(const Task *t) { return t->state == TASK_WAITING; }
+/* its last turn ended because its slice did (or a word of C's gave way in its middle) - no wait its code asked for */
+int forth_task_gave_way(const Task *t) { return t->sys != NULL && t->sys->gave_way; }
 int forth_task_urgent(Forth *f, const Task *t) {
     const struct ForthTaskSys *sys = t->sys;
 
@@ -1514,10 +1525,18 @@ PRIM(p_j) {
     PUSH(f->t->rs[f->t->rp - 4]);
 }
 PRIM(p_leave) {
+    Cell *to;
+
     if (f->t->rp < 3) {
         forth_error(f, "leave: not in a do loop");
     }
-    IP = (Cell *)f->t->rs[f->t->rp - 3];
+    to = (Cell *)f->t->rs[f->t->rp - 3];
+    /* (where the loop ends, as `do` wrote it: code. With no loop open it is whatever cells are there - a number, and
+     *  the next step was fetched from it) */
+    if ((uint8_t *)to < f->mem || (uint8_t *)to >= f->here || (uintptr_t)to % sizeof(Cell) != 0) {
+        forth_error(f, "leave: not in a do loop");
+    }
+    IP = to;
     f->t->rp -= 3;
 }
 PRIM(p_unloop) {
@@ -2587,6 +2606,19 @@ static void include_file(Forth *f, const char *path, size_t plen) {
 }
 
 /* a definition an error left unfinished: dropped, its space given back; back to interpreting */
+/* the compiler as it was (`compiling`), after an error: with no definition open and nothing being compiled, no
+ * quotation is open either - one begun at the prompt and failed (`[: 1 nosuch ;]` evaluated in a catch, or by a task)
+ * left its `[:` counted and its locals named: four of them, and the next was "nested too deep"; a task's left the
+ * interpreter compiling whatever came next */
+static void compiler_back(Forth *f, int compiling) {
+    f->compiling = compiling;
+    if (!f->compiling && f->defining == NULL) {
+        memset(&f->locals, 0, sizeof(f->locals));
+        f->nlocals_saved = 0;
+        f->nquoted = 0;
+        f->unmade = NULL;
+    }
+}
 static void drop_definition(Forth *f) {
     Word *d = f->defining;
 
@@ -2707,11 +2739,12 @@ int forth_include(Forth *f, const char *path) {
 int forth_call(Forth *f, Word *w) {
     jmp_buf jb, *prev = f->catch;
     int depth = f->depth, views = f->nviews, nsrc = f->nsrc;
+    volatile int compiling = f->compiling;
     Cell *ip = IP;
     Task *t = f->t;
     int rp = t->rp, fp = t->fp, lp = t->lp, closure_lp = t->closure_lp;   /* (a primitive's caller's, as it was) */
     int nmarks = t->nmarks, region = t->region;
-    Word *defining = f->defining;
+    Word *volatile defining = f->defining;   /* (read after a longjmp) */
 
     if (setjmp(jb) != 0) {
         forth_regions_unwind(f, t, region);
@@ -2732,6 +2765,7 @@ int forth_call(Forth *f, Word *w) {
         if (f->defining != defining) {   /* (a definition begun inside it, unfinished) */
             drop_definition(f);
         }
+        compiler_back(f, f->defining != NULL ? f->compiling : compiling);
         return -1;
     }
     f->catch = &jb;
@@ -2944,7 +2978,7 @@ PRIM(p_defer) {
     const char *name = parse_name(f, &len, "defer");
 
     new_word(f, name, len, dodefer);
-    comma(f, (Cell)forth_find(f, "noop", 4));
+    comma(f, (Cell)in_vocab(f->core, "noop", 4));
     f->deferred = f->latest;
     f->deferred_in = source(f);
     f->deferred_at = source(f)->pos;
@@ -3976,9 +4010,13 @@ PRIM(p_quote_begin) {
     Word *q;
 
     if (f->compiling) {
-        comma(f, (Cell)forth_find(f, "branch", 6));
+        comma(f, (Cell)f->w_branch);   /* (the compiler's own: a word of the program's named branch was laid here) */
         comma(f, 0);
         slot = (Cell *)(f->here - sizeof(Cell));
+    } else if (f->defining != NULL) {   /* (`[ [: ... ;] ]`: its header would land in the middle of the
+                                         *  definition's code) */
+        forth_error(f, "[: between [ and ], while %.*s is being compiled (write it in the definition, or before it)",
+                    (int)f->defining->len, f->defining->name);
     }
     align_here(f);
     q = allot(f, sizeof(Word));   /* not linked into a vocabulary: it has no name */
@@ -4422,16 +4460,22 @@ static int lay_in_place(Forth *f, Word *w, int k) {
         if (w == f->w_count) {
             lay_local(f, 0, at);
         }
-        if (w == f->w_any || w == f->w_all) {   /* ( x true | false ): the flag alone - all?: none found */
-            lay(f, "dup");
+        if (w == f->w_any || w == f->w_all) {   /* ( x true | false ): the flag alone - all?: none found. Laid as
+                                                 * `if drop true else false then` is: the shape the checker knows a
+                                                 * flagged word by (a `dup` after it, and the word wasn't checked) */
+            Cell *done;
+
             comma(f, (Cell)f->w_0branch);
             skip = (Cell *)f->here;
             comma(f, 0);
-            lay(f, "nip");
+            lay(f, "drop");
+            comma(f, (Cell)f->w_lit); comma(f, w == f->w_any ? -1 : 0);
+            comma(f, (Cell)f->w_branch);
+            done = (Cell *)f->here;
+            comma(f, 0);
             *skip = (Cell)f->here;
-            if (w == f->w_all) {
-                lay(f, "0=");
-            }
+            comma(f, (Cell)f->w_lit); comma(f, w == f->w_any ? 0 : -1);
+            *done = (Cell)f->here;
         } else if (w == f->w_find_index) {   /* ( x true | false ): its place - one was counted after it - or -1 */
             Cell *done;
 
@@ -4643,7 +4687,7 @@ static void place_back(Forth *f, const CatchPlace *p) {
     if (f->defining != defining) {   /* (a definition begun inside it, unfinished) */
         drop_definition(f);
     }
-    f->compiling = p->compiling_turns ? f->turn_compiling : p->compiling;
+    compiler_back(f, p->compiling_turns ? f->turn_compiling : p->compiling);
 }
 
 /* (threaded) a catch the task may wait in, begun: xt run next by the interpreter, then (catch-end); 0 if it is in
@@ -4939,6 +4983,7 @@ static int turn(Forth *f, Task *t) {
             if (f->defining != defining) {   /* (a definition it began, unfinished) */
                 drop_definition(f);
             }
+            compiler_back(f, (int)f->turn_compiling);   /* (a quotation it began: not the interpreter's to go on in) */
             forth_regions_unwind(f, t, 0);
             if (t->sys != NULL) {
                 t->sys->ncatch = 0;
@@ -5068,6 +5113,17 @@ int forth_task_ready(Forth *f, const Task *t) {
         return 0;
     }
     return t->state == TASK_READY || (t->state == TASK_WAITING && f->frame >= t->wake);
+}
+
+/* what the task waited for is no longer its: the job let go, the sleep over. A killed actor's last words run on the
+ * task its handler waited on - without this, their own write or sleep found the handler's finished one, and took it
+ * for theirs (their arguments left on the stack, their own work not done) */
+void forth_task_wait_over(Task *t) {
+    if (t->sys != NULL) {
+        forth_job_let_go(t->sys->job);
+        t->sys->job = NULL;
+        t->sys->wake_ms = 0;
+    }
 }
 
 void forth_task_free(Forth *f, Task *t) {
@@ -5237,7 +5293,8 @@ PRIM(p_restart) {   /* ( xt -- ) the running task starts over in xt: stacks empt
     yield_check(f, "restart");
     f->t->boot[0] = (Cell)to;
     f->t->boot[1] = (Cell)f->w_halt;
-    forth_regions_unwind(f, f->t, 0);
+    forth_regions_unwind(f, f->t, forth_actor_handler_region(f));   /* (a handler's: what it makes next is still
+                                                                      * its actor's - not the program's, for ever) */
     task_reset(f->t);
     IP = f->t->boot;
     forth_native_restart(f);   /* (a coroutine: its native frames dropped too) */

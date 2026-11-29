@@ -239,6 +239,21 @@ static int post_control(int what, Cell from, Cell to, Cell reason, const void *e
     return post(p, to);
 }
 
+/* `placed` ( address ) to the actor that asked for one made here (spawn-on awaits it), from C: no Forth to pack with
+ * or say an error to - a node ending says nobody was made */
+static void post_placed(Cell from, Cell to, Cell address) {
+    Packet *p = calloc(1, sizeof(Packet));
+
+    if (p != NULL) {
+        p->from = from;
+        p->to = (int)(to & FORTH_NODE_ID_MASK);
+        snprintf(p->kind, sizeof(p->kind), "placed");
+        p->n = 1;
+        p->a[0] = address;
+        post(p, to);
+    }
+}
+
 int forth_node_control(Forth *f, int what, Cell from, Cell to, Cell reason, const void *extra, size_t n) {
     (void)f;
     return post_control(what, from, to, reason, extra, n);
@@ -400,6 +415,8 @@ void forth_node_leave(Forth *f) {
             post_control(FORTH_NODE_DIED, me, p->from, FORTH_NO_ACTOR, NULL, 0);
         } else if (p->what == FORTH_NODE_LINK) {
             post_control(FORTH_NODE_EXIT, me, p->from, FORTH_NO_ACTOR, NULL, 0);
+        } else if (p->what == FORTH_NODE_SPAWN) {   /* (its asker awaits `placed`: nobody was) */
+            post_placed(me, p->from, FORTH_NO_ACTOR);
         }
         free(p);
     }

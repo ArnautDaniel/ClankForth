@@ -67,4 +67,14 @@ T{ s" : uses-area ( shape -- ) area ;" warns -> 1 }T
 T{ ' <point3> stack-effect -> 3 1 0 0 1 }T
 T{ ' <ball> stack-effect -> 1 1 1 0 1 }T
 
+testing TUPLE: with a slot whose accessors' names would be too long: an error that leaves nothing half made
+: defined-after ( -- )  ;   \ (in this vocabulary, as every word after the error must be)
+: long-slot ( -- flag )  [: s" TUPLE: thing a-slot-name-far-too-long-for-its-accessors ;" evaluate ;] catch 0<> ;
+T{ long-slot  error-message s" too long" s-find 0>= -> true true }T
+: after-the-error ( -- n )  42 ;
+: in-this-vocabulary? ( a n -- flag )   \ the word is among this vocabulary's (not `accessors`, where the error left it)
+    {: a n :}  [: s" vocab-words test-tuples" evaluate ;] with-output {: said :}  said string a n s-find 0>=  said dispose ;
+T{ after-the-error  s" after-the-error" in-this-vocabulary? -> 42 true }T
+T{ s" TUPLE: thing2 a-slot-name-far-too-long-for-its-accessors ;" ' evaluate catch 0<> nip nip -> true }T   \ (said again: no slot made of it the first time)
+
 test-summary

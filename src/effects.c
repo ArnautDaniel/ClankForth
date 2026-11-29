@@ -271,7 +271,7 @@ typedef struct FlowState {
 enum { FLOW_OK, FLOW_UNKNOWN, FLOW_HIGHER, FLOW_UNBALANCED };
 /* a way out with something of the word's own still on the return stack, over its return address: the run would
  * return into it (a crash) */
-enum { STRANDED_NOTHING, STRANDED_ITEMS, STRANDED_LOOP };
+enum { STRANDED_NOTHING, STRANDED_ITEMS, STRANDED_LOOP, STRANDED_LOOPLESS };   /* (the last: a leave, no loop open) */
 
 typedef struct Flow {
     Forth *f;
@@ -798,11 +798,13 @@ static int flow_walk(Flow *fl, FlowState s) {
             flow_apply(fl, &s, &item, 1);
         } else if (w == f->w_leave) {
             if (s.nloops == 0) {
+                fl->stranded = STRANDED_LOOPLESS;
                 return FLOW_UNKNOWN;
             }
             s.ip = s.loops[--s.nloops];
         } else if (w == f->w_unloop) {
             if (s.nloops == 0) {
+                fl->stranded = STRANDED_LOOPLESS;
                 return FLOW_UNKNOWN;
             }
             s.nloops--;
@@ -852,7 +854,11 @@ static int flow_walk(Flow *fl, FlowState s) {
                     fl->unsure |= fl->local_used[at];
                     fl->local_tag[at] = (Tag){TAG_NONE, 0};
                 } else {
-                    fl->local_tag[at] = item_tag(fl, &s, &tags, 0);
+                    Tag t = item_tag(fl, &s, &tags, 0);
+
+                    /* (a literal that is no word's token - a count's 0, a sum's - tells nothing: kept, it made a
+                     *  local stored twice, as every counter is, a word nothing of whose code was checked) */
+                    fl->local_tag[at] = t.kind == TAG_LIT && literal_word(f, t.v) == NULL ? (Tag){TAG_NONE, 0} : t;
                 }
                 fl->local_stored[at] = 1;
                 tags_pop(&tags, 1);
@@ -1092,6 +1098,9 @@ static void warn_stranded(Forth *f, const char *name, const Flow *found) {
     } else if (found->stranded == STRANDED_ITEMS) {
         forth_warn(f, "%s: it returns with %d still on the return stack (a >r with no r>: over its return address)",
                    name, found->stranded_items);
+    } else if (found->stranded == STRANDED_LOOPLESS) {
+        forth_warn(f, "%s: leave or unloop where no do loop of its own is open (it takes the return stack's cells "
+                   "for a loop's)", name);
     }
 }
 

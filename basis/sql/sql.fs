@@ -340,15 +340,20 @@ PRIVATE>
 : word-char? ( c -- flag )  {: c :}  c [char] a [char] z 1+ within  c [char] A [char] Z 1+ within or  c [char] 0 [char] 9 1+ within or  c [char] _ = or ;
 \ a USE statement in it (USE as a word of its own, then a name): its database would be another's - never sent
 s" use" >string drop permanent constant use-word
-: after-use? ( c -- flag )  {: c :}  c 32 =  c 9 = or  c 10 = or  c 13 = or  c [char] [ = or ;
-: uses-database? ( a n -- flag )
+[: s\" '\"[-/u" >seq contains? 0= ;] byte-class quiet   \ (what begins no text, no comment and no `use`)
+: uses-database? ( a n -- flag )   \ (text and comments passed over: 'do not use this' is none, USE/**/prod is one)
     {: a n | found :}
-    [: a n s-lower >seq {: in | at :}
-       begin  found 0=  if  in use-word at subseq-index-from dup to at  0>=  else  false  then  while
-           at 0= if  true  else  at 1- in nth word-char? 0=  then
-           at 3 + in length <  if  at 3 + in nth after-use?  else  false  then  and
-           if  true to found  then
-           at 1+ to at
+    [: a n s-lower >seq {: in | at past :}
+       begin  in quiet at span to at   found 0=  at in length < and  while
+           in at past-literal to past
+           past at > if  past to at
+           else
+               in use-word at seq-at?
+               at 0= if  true  else  at 1- in nth word-char? 0=  then  and
+               at 3 + in length <  if  at 3 + in nth word-char? 0=  else  false  then  and   \ (then a name, however begun)
+               if  true to found  then
+               at 1+ to at
+           then
        repeat ;] with-scratch
     found ;
 : refused ( sql -- a n true | false )   \ SQL the configuration won't send: why
@@ -359,6 +364,10 @@ s" use" >string drop permanent constant use-word
     then
     cfg dry-run>> if  s string s" commit" contains-text?  s string commit-text string same-text? 0= and if
         s" sql: a COMMIT in a dry run (sql-dry-run): refused" true exit
+    then then
+    \ (... nor a ROLLBACK: it ends the dry run's own transaction, and what follows it in the text is kept)
+    cfg dry-run>> if  s string s" rollback" contains-text?  s string rollback-text string same-text? 0= and if
+        s" sql: a ROLLBACK in a dry run (sql-dry-run): refused" true exit
     then then
     false ;
 : copied ( map|0 -- map|0 )   \ (a copy of its own, kept by the connection)

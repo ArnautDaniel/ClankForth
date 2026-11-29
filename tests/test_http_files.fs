@@ -43,6 +43,9 @@ T{ s" /static/" get body-of s" <h1>index</h1>" s= -> true }T
 T{ s" /static" get  s" Content-Type: text/html" has? -> true }T
 testing none there: 404; nothing outside the folder, however it is asked for
 T{ s" /static/nope.txt" get status-of -> 404 }T
+: long-path-status ( -- status )   \ (a path longer than the system takes: no file's - it was a failed handler, a 500)
+    [: s" /static/" %s  5000 0 do  [char] a %c  loop ;] build {: p :}  p string get status-of  p dispose ;
+T{ long-path-status -> 404 }T
 T{ s" /static/../http-files-secret.txt" get status-of -> 404 }T
 T{ s" /static/%2e%2e/http-files-secret.txt" get status-of -> 404 }T
 T{ s" /static/css/..%2f..%2fhttp-files-secret.txt" get status-of -> 404 }T

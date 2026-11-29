@@ -79,6 +79,10 @@ testing a request that is no handshake: 400; another version: 426
 T{ s" /ws" get status-of -> 400 }T
 T{ s\" GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: x\r\nSec-WebSocket-Version: 8\r\nConnection: close\r\n\r\n"
    fetch  2dup status-of -rot s" Sec-WebSocket-Version: 13" has? -> 426 true }T
+T{ s\" GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: \r\nSec-WebSocket-Version: 13\r\nConnection: close\r\n\r\n"
+   fetch status-of -> 400 }T   \ (a key of nothing)
+T{ s\" GET /ws HTTP/1.0\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+   fetch status-of -> 400 }T   \ (HTTP/1.0 has no Upgrade)
 testing another site's page (its Origin): refused, 403 - the site's own, or one allowed (ws-allow-origin), taken
 : with-origin ( a n -- code )   \ a handshake from a page of that origin: its status
     {: oa on :}
@@ -127,6 +131,15 @@ T{ handshake  open-ws  60 wait-for  reply b-clear  300 polls  s\" \x89\x00" hear
 30000 to ws-ping-ms
 : kill-if-alive ( id -- )  dup alive? if  kill  else  drop  then ;
 last-owner @ kill-if-alive  10 polls
+
+testing an owner's answers to a socket whose client has gone: let go with it (they were kept for ever, each one)
+\ (thousands of messages in one write, then the close: the socket is still reading them - over many slices - as its
+\  owner answers the first, and its end is already in its queue before those answers)
+: flood-and-go ( -- )
+    handshake  3000 0 do  s" 0123456789" text  loop  open-ws  3 polls
+    client enter  client-conn @ net-close  leave-actor
+    300 0 do  10 net-poll drop  deliver  loop  last-owner @ kill-if-alive  10 polls ;
+T{ objects  flood-and-go  objects swap - -> 0 }T
 
 testing nothing kept: the sockets' records and messages freed, their actors gone
 same-site-owner kill  allowed-owner kill

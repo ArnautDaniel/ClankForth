@@ -5,10 +5,11 @@ USING: actors net ;
 
 variable web-port
 <bytes> constant sending   <bytes> constant reply   variable closed   variable client-conn
+variable client-deaf   \ true: what comes is left where it is (a client that asks and doesn't read)
 
 behaviour web-client
     on net-connected ( conn -- )  sending b-data rot net-write ;
-    on net-received ( conn -- )  {: c :}  c net-input reply b-append  c net-input nip c net-consume ;
+    on net-received ( conn -- )  {: c :}  client-deaf @ if  exit  then  c net-input reply b-append  c net-input nip c net-consume ;
     on net-closed ( conn -- )  drop  1 closed ! ;
 end-behaviour
 web-client -1 s" client" spawn constant client

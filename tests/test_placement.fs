@@ -51,5 +51,14 @@ T{ worker node-load 500 > -> true }T
 T{ least-busy-node worker <> -> true }T
 T{ 999999 node-load -> -1 }T
 
+testing spawn-on a node that ends with the ask still on its way: nobody (the asker waited for ever)
+variable ending
+: on-ending ( -- addr )  ending @ stop-node  cruncher work-state s" too-late" ending @ spawn-on ;
+: ends-as-asked ( -- addr answered? )
+    s" vocabs.placework" start-node ending !  200 sleep-ms
+    -7 answer !  ['] on-ending ask  answered @ ;
+T{ ends-as-asked -> nobody true }T
+T{ me busy? -> false }T
+
 worker stop-node  stranger stop-node
 test-summary

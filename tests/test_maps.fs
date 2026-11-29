@@ -102,4 +102,10 @@ T{ 8 b b-resize  7 b b@  b b-clear  b b-length -> 0 0 }T
 T{ 9 b ' b@ catch  nip nip -> -1 }T   \ (past its end: an error)
 T{ b clone  dup b-length  swap dispose  b dispose -> 0 }T
 
+testing s-place: where a key's entry is among the map's, in the order keys gives them (-1: no such key)
+: places ( -- a b c none )
+    <map> {: m :}  1 s" one" m s-at!  2 s" two" m s-at!  3 s" three" m s-at!  9 s" one" m s-at!   \ (one, again: where it was)
+    s" one" m s-place  s" two" m s-place  s" three" m s-place  s" four" m s-place  m dispose ;
+T{ places -> 0 1 2 -1 }T
+
 test-summary

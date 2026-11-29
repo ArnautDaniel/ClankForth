@@ -181,4 +181,35 @@ testing nothing left behind by what reads bytes given by their address: utf16>, 
     objects before -  u dispose  c dispose  p dispose ;
 T{ reads -> 0 }T
 
+testing a bigint a server sends that would be taken for a reference here: a float in the row, no cell that names an object
+: first-value ( b name n -- x )  {: b na nn :}  b b-data tds-reply> sets>> 0 swap nth rows>> 0 swap nth  na nn rot s-at drop ;
+: marked-bigint ( -- as-it-came? float? )   \ (2^62 + 12345: a cell with a reference's mark)
+    s" 81 01 00 00 00 00 00 00 00 7F 01 6E 00 D1 39 30 00 00 00 00 00 40" hex> s" n" first-value
+    dup 4611686018427400249 =  swap json-float instance? ;
+T{ ' marked-bigint with-scratch -> false true }T
+: plain-bigint ( -- n )  s" 81 01 00 00 00 00 00 00 00 7F 01 6E 00 D1 39 30 00 00 00 00 00 00" hex> s" n" first-value ;
+T{ ' plain-bigint with-scratch -> 12345 }T
+
+testing money's least value (-922337203685477.5808: no positive of it to write the digits of)
+: money-row ( a n -- flag )   \ the row as JSON has the text
+    {: a n :}  s" 81 01 00 00 00 00 00 00 00 3C 01 6D 00 D1 00 00 00 80 00 00 00 00" hex> b-data tds-reply>
+    sets>> 0 swap nth rows>> >json a n s-find 0>= ;
+T{ [: s" -922337203685477.5808" money-row ;] with-scratch -> true }T
+
+testing rows of columns that take no bytes (NULL's type), more of them than the reply has bytes for: refused
+\ (4000 columns and 64000 one-byte rows are 96 KB of reply, and were 256 million values made: 4 GB)
+: flood ( cols rows -- b )
+    {: cols rows | b :}  <bytes> to b
+    $81 b b-push  cols 255 and b b-push  cols 8 rshift b b-push
+    cols 0 do  6 0 do  0 b b-push  loop  $1f b b-push  0 b b-push  loop
+    rows 0 do  $d1 b b-push  loop  b ;
+: flooded ( -- error? )  [: [: 4000 64000 flood b-data tds-reply> drop ;] catch 0<> ;] with-scratch ;
+T{ flooded  error-message s" more values than its bytes hold" s-find 0>= -> true true }T
+: few-nulls ( -- rows )  [: 3 5 flood b-data tds-reply> sets>> 0 swap nth rows>> length ;] with-scratch ;
+T{ few-nulls -> 5 }T
+
+testing a packet size no packet fits (its header alone, or less): an error, not packets made for ever
+: packets-of ( size -- error? )  {: sz :}  [: [: 1 s" SELECT 1" sz packets drop ;] catch 0<> ;] with-scratch ;
+T{ 8 packets-of  7 packets-of  0 packets-of  -5 packets-of  512 packets-of -> true true true true false }T
+
 test-summary

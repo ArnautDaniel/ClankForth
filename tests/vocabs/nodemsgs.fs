@@ -18,3 +18,6 @@ message count-trims ( -- )  \ the times its node handed free memory back, told b
 message count-rounds ( -- )  \ the rounds its node's loop has run, told back (carried)
 message spin ( n -- )        \ the idler yields so many times: each goes on at its node's next round
 message nap-ms ( ms -- )     \ ... or sleeps so many ms, then says so (carried: the rounds run)
+message tell-object ( x -- )   \ is the cell it was sent an object there? told back (carried)
+message bounce ( p -- )        \ a tuple sent back as it came (bounced)
+message bounced ( p -- )

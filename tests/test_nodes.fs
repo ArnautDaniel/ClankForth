@@ -50,6 +50,25 @@ testing this node's own address: an id here
 T{ 0 got !  me enter  5 me address send pong  leave-actor  deliver  got @ -> 5 }T
 T{ me address node-of node = -> true }T
 
+testing a reference let go here, sent to another node: no object there (the same program's slots, another node's)
+: stale-there ( -- flag )
+    s" this node's string, let go" >string drop {: gone :}  gone dispose
+    -1 got !  me enter  gone echo send tell-object  leave-actor  settle-any  got @ ;
+T{ stale-there -> false }T
+
+testing a tuple from another node, two classes of its name here: its vocabulary's (not the one defined last)
+variable same-class
+behaviour bounce-asker
+  on bounced ( p -- )  vocabs.nodemsgs:parcel? same-class !  1 got ! ;
+end-behaviour
+bounce-asker -1 s" bounce-asker" spawn constant bouncer
+TUPLE: parcel  x y ;      \ this vocabulary's own class of that name (two slots too)
+: bounced-class ( -- flag )
+    false same-class !  -1 got !  bouncer enter  s" box" >string drop 7 vocabs.nodemsgs:<parcel> echo send bounce  leave-actor
+    settle-any  same-class @ ;
+T{ bounced-class -> true }T
+bouncer kill
+
 testing a node that stops: its names gone, a message to it a dead letter
 : gone? ( -- flag )  500 0 do  s" echo" whereis nobody = if -1 unloop exit then  10 node-wait drop  loop  0 ;
 T{ me enter  echo send halt  leave-actor  gone? -> true }T

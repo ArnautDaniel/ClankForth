@@ -209,6 +209,24 @@ testing ... see shows it as it was written
 T{ s" see shown" [: evaluate ;] with-output dup string s" [: local0 + to local0 ;] each" s-find 0>= swap dispose -> true }T
 
 \ (from here: the stack checker's - a system built without it ends the file here)
+testing a program's own word named branch: quotations still go round their code by the system's
+: branch ( n -- n' )  1+ ;
+: zero-or-other ( n -- flag )  [: 0= if  true  else  false  then ;] execute ;
+T{ 0 zero-or-other  5 zero-or-other  4 branch -> true false 5 }T
+
+testing [: between [ and ] inside a definition: an error (no quotation is made where a word is being)
+: bracketed ( -- flag )  [: s" : in-brackets ( -- ) [ [: 1 ;] ] literal execute ;" evaluate ;] catch 0<> ;
+T{ bracketed  state @ -> true 0 }T
+
+testing an error in a quotation's text leaves the compiler as it was: no level of [: left open, nor its locals
+: tried ( a n -- error? )  {: a n :}  [: a n evaluate ;] catch 0<> ;
+T{ s" [: 1 no-such-word-here ;]" tried  s" [: 1 no-such-word-here ;]" tried  state @ -> true true 0 }T
+T{ s" [: [: [: 1 no-such-word-here ;] ;] ;]" tried  state @ -> true 0 }T
+T{ s" [: {: a b :} a no-such-word-here ;]" tried  3 4 [: + ;] execute -> true 7 }T
+T{ s" : half-made ( -- ) [: {: q :} q no-such-word-here ;] ;" tried  1 2 [: {: x y :} x y - ;] execute -> true -1 }T
+: locals-after ( -- n )  [: {: | q :} q 5 + ;] execute ;
+T{ locals-after -> 5 }T
+
 checker-tests
 
 testing ... and their code is the quotation's, called where it stands

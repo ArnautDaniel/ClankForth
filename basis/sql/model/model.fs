@@ -164,7 +164,10 @@ task-variable joined   \ a condition written already: the next after AND
     w map? 0= if  s" sql.model: where is an object" model-error  then
     w [: {: k v :}
         k string m column-named {: col :}
-        v map? if  v [: {: op x :}  and-next  x op string col compare ;] map-each
+        v map? if
+            \ (an object of no operator is no condition: it would be every row's - selected, or deleted)
+            v map-size 0= if  k string s" sql.model: {s}: a condition with no operator" format model-error  then
+            v [: {: op x :}  and-next  x op string col compare ;] map-each
         else  and-next  v s" =" col compare  then
     ;] map-each ;
 : order-clause ( q m paged? -- )
@@ -363,12 +366,14 @@ PRIVATE>
     -9223372036854775807 1- 9223372036854775807 ;
 \ a whole number as typed: a sign and digits only (not $10, %101, 'a': the Forth's), in its type's range
 : whole-of ( a n col -- v true | msg n false )
-    {: a n col | sa sn x :}  a n to sn to sa
-    sa sn s" -" s-starts?  sa sn s" +" s-starts? or
-    if  sa sn 1 sn s-slice digits?  sn 1 > and  else  sa sn digits?  sn 0> and  then
-    0= if  s" a whole number" false exit  then
-    sn 20 > if  s" too large" false exit  then
-    [: sa sn string>number drop to x ;] catch if  s" too large" false exit  then
+    {: a n col | neg x :}
+    a n s" -" s-starts? to neg
+    neg  a n s" +" s-starts? or if  a n 1 n s-slice to n to a  then   \ (its sign)
+    n 0=  a n digits? 0= or if  s" a whole number" false exit  then
+    \ (its digits, as they are: string>number took none with a +, nor one a cell can't be trusted with - and its
+    \  flag was dropped: such a number was saved as 0)
+    a n >seq 0 n 10 digits>number 0= if  s" too large" false exit  then  to x
+    neg if  x negate to x  then
     col int-range {: lo hi :}  x lo <  x hi > or if  lo hi s" from {} to {}" format false exit  then
     x true ;
 : value-of ( a n col -- v true | msg n false )

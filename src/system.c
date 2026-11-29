@@ -30,6 +30,7 @@
 #define write_fd _write
 #define close_fd _close
 #define open_fd _open
+#define dup_fd(fd) _dup(fd)
 #else
 #include <sys/file.h>
 #include <sys/wait.h>
@@ -49,6 +50,11 @@
 #define write_fd write
 #define close_fd close
 #define open_fd open
+#ifdef F_DUPFD_CLOEXEC
+#define dup_fd(fd) fcntl((fd), F_DUPFD_CLOEXEC, 0)
+#else
+#define dup_fd(fd) dup(fd)
+#endif
 #endif
 
 #define PATH_BYTES 4096        /* a path, a command, a variable's name: no longer */
@@ -200,6 +206,33 @@ static ForthJob *asked(Forth *f, ForthJob *j, const Word *w) {
     }
     j->run(j);
     return j;
+}
+/* a job that works on a file's descriptor (arg), asked. One that goes to a worker has a descriptor of its own (arg2
+ * says so: the job closes it as it ends): the task that waits for it may be let go meanwhile - its actor killed, its
+ * last words closing the file - and the number is then whatever is opened next, which the worker would write to */
+static ForthJob *fd_asked(Forth *f, ForthJob *j, int fd, const Word *w) {
+    j->arg = fd;
+    if (forth_job_may(f, w)) {
+        int own = dup_fd(fd);
+
+        if (own < 0) {
+            int why = errno;
+            const char *word = j->word;
+
+            forth_job_free(j);
+            forth_error(f, "%s: %s", word, strerror(why));
+        }
+        j->arg = own;
+        j->arg2 = 1;
+        return forth_job_wait(f, j);
+    }
+    j->run(j);
+    return j;
+}
+static void fd_job_over(ForthJob *j) {
+    if (j->arg2) {
+        close_fd((int)j->arg);
+    }
 }
 /* a job done: if it failed, freed and the error raised */
 static void job_ok(Forth *f, ForthJob *j) {
@@ -481,10 +514,11 @@ static void run_write_fd(ForthJob *j) {   /* arg: the descriptor; data: the byte
             j->failed = 1;
             snprintf(j->why, sizeof(j->why), "file-write: %s (%zu of %zu bytes written)", strerror(errno), done,
                      j->data_n);
-            return;
+            break;
         }
         done += (size_t)put;
     }
+    fd_job_over(j);
 }
 static void p_file_write(Forth *f, Word *w) {
     ForthJob *j = forth_job_taken(f, "file-write");
@@ -499,8 +533,7 @@ static void p_file_write(Forth *f, Word *w) {
         j = forth_job_new(f, run_write_fd, "file-write");
         j->data = forth_job_copy(f, j, data, len);
         j->data_n = len;
-        j->arg = fd;
-        if ((j = asked(f, j, w)) == NULL) {
+        if ((j = fd_asked(f, j, fd, w)) == NULL) {
             return;
         }
     }
@@ -530,6 +563,7 @@ static void run_sync(ForthJob *j) {   /* arg: the descriptor */
         j->failed = 1;
         snprintf(j->why, sizeof(j->why), "file-sync: %s", strerror(errno));
     }
+    fd_job_over(j);
 }
 static void p_file_sync(Forth *f, Word *w) {
     ForthJob *j = forth_job_taken(f, "file-sync");
@@ -539,8 +573,7 @@ static void p_file_sync(Forth *f, Word *w) {
         int fd = file_arg(f, "file-sync");
 
         j = forth_job_new(f, run_sync, "file-sync");
-        j->arg = fd;
-        if ((j = asked(f, j, w)) == NULL) {
+        if ((j = fd_asked(f, j, fd, w)) == NULL) {
             return;
         }
     }
@@ -976,7 +1009,7 @@ static void p_sleep_ms(Forth *f, Word *w) {
     if (ms <= 0) {
         return;
     }
-    if (forth_task_may_wait(f, w) && forth_task_sleep(f, (long)ms)) {
+    if (forth_task_may_wait(f, w) && forth_task_sleep(f, ms)) {
         return;
     }
     ts.tv_sec = (time_t)(ms / MS_PER_S);

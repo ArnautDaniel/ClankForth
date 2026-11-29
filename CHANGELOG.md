@@ -9,6 +9,60 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **A sweep of the whole runtime for bugs** (six reviews at once - objects, actors, messages, the compiler, the
+  network, the data formats - each finding run before it was believed; tests failing before with each fix).
+  - *What an actor keeps, found in one step.* The look through an actor's region at its handler's end gave way in
+    its middle: another actor let go a table of the program's it was in the middle of (memory read after it was
+    freed), or began a look of its own and took the first's marks away - what the first kept was let go, a hundred
+    thousand strings at a time; an actor killed in its look left its marks behind. The marks are found in one step
+    now, no other's turn inside it (letting go what isn't kept still gives way): about 33 ns for each object the
+    state reaches - 3 ms for 100,000, 45 ms for a million, where it was the same time in pieces. docs/actors.md.
+  - *Objects.* `%s` of the text being built read where its bytes had been; `>seq` of a byte buffer by its
+    reference was a view of bytes that moved as it grew (a copy now); the buffer of a `build` disposed inside it
+    was a crash (an error); `permanent` and `rescue` of what is thousands deep overflowed C's stack, or left it half
+    moved (no depth now); a second `rescue` of what an actor kept made it the program's, for ever; a map's keys
+    went in a message as they were, not copies. A number read from bytes may have a reference's bits:
+    `digits>number` gives false for one, `reference? ( x -- flag )` asks, and a bigint SQL Server sends past 2^62
+    is a float in its row (it was a cell that named whatever object had that slot: another's row, as JSON).
+  - *Actors.* A send that failed (its object too deep to copy) was delivered all the same; `sender` after an await
+    answered from mail kept was the one before's; a delay of the largest number (`sleep-ms`, `await-within-ms`,
+    `after`) was over at once, its sum with the clock wrapped; `spawn-on` a node that ended with the ask on its way
+    waited for ever (nobody now); what followed `self kill` in a handler was cut short wherever its slice ended (it
+    runs to the handler's end, or its first wait); a killed actor's last words took the handler's finished sleep or
+    file job for their own, and didn't do theirs; a file write let go as its actor was killed went on into whatever
+    file was opened next under that number (a job has a descriptor of its own); `restart` in a handler made the
+    rest's objects the program's; `actor-type` of an address on another node was this node's actor of that id;
+    `.actors` walked every object for every actor (8000 actors: 8.5 s -> 15 ms). A message declared again with
+    another number of arguments warns: one name is one message in every vocabulary. Across nodes: a reference let
+    go here named, there, whatever had its slot (each node's generations begin at a number of its own now), and a
+    tuple was made of the class defined last with its name (it is its vocabulary's).
+  - *The compiler.* A program's own word named `branch` broke every quotation; `[:` between `[` and `]` in a
+    definition crashed (an error); an error in a quotation's text left a level of `[:` open, its locals with it, or
+    the interpreter compiling; `leave` with no loop open went on at a number (a warning as it is defined, an error
+    as it runs); `TUPLE:` with a slot's name too long left the vocabulary `accessors`. The checker went silent on
+    any word with a local stored twice - every counter - and on `any?` `all?` straight after a quotation: such words
+    are checked now, so **a comment that was wrong and unnoticed warns** (an error in strict mode).
+  - *The network.* Every message a WebSocket's owner sent to a socket whose client had gone was kept for ever
+    (megabytes a connection with permessage-deflate): what is sent is a copy now, let go with a message no one
+    takes - `ws-text`'s string is the handler's own, with no need of `dispose`. A client that asked and didn't read
+    kept its connection, its megabytes and its place among `http-connections-max` for as long as it kept its
+    socket: closed once it takes nothing in `http-idle-ms` (a connection closed with bytes to go: 20 s). The loop
+    span at a whole core while a reset connection's input was full and its handler waited. A static path past the
+    system's limit was a 500 and a line of the error log (a 404). Read more strictly: `Accept-Encoding` by its
+    grammar (`gzip;q=0;x=q=1` took gzip, `xgzip` too), the version (`HTTP/1.1junk`), a header's value trimmed of
+    spaces and tabs only (a vertical tab before `chunked`), the client's status (`$c8` was 200) and
+    `Transfer-Encoding` (`xchunked`), a WebSocket handshake's key and version.
+  - *Data.* TDS: a reply of columns that take no bytes made 4 GB of rows from 68 KB (refused); a packet size of 8
+    from the server made packets for ever; money's least value was garbage. sql: `USE/**/x`, `USE"x"` passed the
+    database lock, and `'do not use this'` didn't; a ROLLBACK in a dry run's text ended its transaction (refused);
+    a condition with no operator (`{"Status":{}}`) was every row's (refused); a form's `+5` was 0. calendar: days
+    before 0000-03-01 were a day off; the 30th of February, 24:00 and `+99:99` were dates (false);
+    `>http-date`'s year is four digits. Templates: a comment ended by `--!>`, `&#9;` before a URL's hole and
+    `</scriptx>` each hid a hole from its check. jsondb: records by an indexed field came in another order once one
+    was written again (and another again on a replica); a log line whose sum held was taken with any name or
+    number in it. `check-password` threw on a hash whose iterations overflowed a cell.
+  New words: `reference?`, `s-place ( a n m -- i )`, `days-in-month`, `leap-year?`.
+
 - **A quotation run where it lies: what a review found.** (All in the entry below's change, merged just before.)
   A word with no locals had a frame made for its quotation's cells where the walk stood - over what the word had
   put on the return stack: `100 >r [: 3 > ;] count r> +` gave 4, and crashed threaded. No frame is made there now

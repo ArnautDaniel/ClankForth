@@ -79,7 +79,8 @@ staging it is tested on) has these locks:
 - **The login asks for the database configured and fails without it** (LOGIN7's fDatabase): a database it can't
   open fails the login - it never falls back to the login's default database.
 - **The server must say it**: a connection whose login reply names another database is closed before it is used.
-- **It can't change**: SQL with a `USE` statement is refused before it is sent. A reply that changed the session's
+- **It can't change**: SQL with a `USE` statement is refused before it is sent (the word as SQL has it: `USE/**/x`
+  and `USE"x"` are one, `'do not use this'` and a comment are not). A reply that changed the session's
   database at all (a procedure, dynamic SQL - even changing back before it ended) is dropped, its asker failed, and
   its connection closed before anything else runs on it.
 - **One borrower's session isn't the next's**: a connection lent again asks the server to reset the session
@@ -89,7 +90,8 @@ staging it is tested on) has these locks:
   sent - `prodCRSql1.dbo.Orders` can't be reached by a three-part name. (Azure SQL Database refuses those itself;
   Managed Instance and SQL Server don't.)
 - `sql-dry-run ( config -- config )`: every request runs in a transaction rolled back after it - what it would do,
-  done and undone; a COMMIT in its text refused. (A transaction's own end is a rollback too.)
+  done and undone; a COMMIT or a ROLLBACK in its text refused (either ends the dry run's own transaction, and what
+  follows it in the text is kept). (A transaction's own end is a rollback too.)
 
 The strongest lock is the server's: a login with no user in the other database can't open it at all. The check
 tool says which databases a login can open.

@@ -103,4 +103,9 @@ T{ tampered s" server key" unsign -> false }T
 T{ s" no dot here" s" server key" unsign -> false }T
 T{ s" " s" k" sign s" k" unsign rot drop -> 0 true }T
 
+testing check-password of a kept hash whose iterations are no number a cell holds, or more than any of ours: false
+T{ s" pw" s" pbkdf2-sha256$99999999999999999999$AA==$AA==" check-password -> false }T
+T{ s" pw" s" pbkdf2-sha256$999999999999$AA==$AA==" check-password -> false }T   \ (hours of work asked for: not done)
+T{ s" pw" s" pbkdf2-sha256$$10$AA==$AA==" check-password  s" pw" s" pbkdf2-sha256$1.5$AA==$AA==" check-password -> false false }T
+
 test-summary

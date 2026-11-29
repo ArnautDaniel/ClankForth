@@ -165,6 +165,30 @@ db-c3 crashed-compacting
 T{ opens? -> true }T
 crash-dir string wipe
 
+testing records by an indexed field come in the order they were first written, one written again where it was
+crash-dir string wipe  crash-dir string db-open constant db-o1
+: put-team ( n id n db -- )  {: n ia in db :}  n s\" {{\"team\":\"a\",\"n\":{}}}" format {: va vn :}  va vn s" users" ia in db db-put 2drop  va dispose ;
+: team-ids ( db -- s )   \ the ids of team a, as a query gives them: "u1 u2 u3 "
+    {: db | r :}  s\" {\"where\":{\"team\":\"a\"}}" s" users" db db-query json> to r
+    [: s" records" r s-at drop [: {: x :}  s" id" x s-at drop string %s  32 %c ;] each ;] build  r json-free ;
+1 s" u1" db-o1 put-team  2 s" u2" db-o1 put-team  3 s" u3" db-o1 put-team
+s" team" s" users" db-o1 db-index drop
+10 s" u1" db-o1 put-team      \ (u1 written again: the same team)
+T{ db-o1 team-ids dup string s" u1 u2 u3 " s=  swap dispose -> true }T
+: first-of-team ( db -- flag )  {: db :}  s\" \"a\"" s" team" s" users" db db-find-one if  2drop s" u1" s=  else  false  then ;
+T{ db-o1 first-of-team -> true }T
+db-o1 db-close  crash-dir string wipe
+
+testing a line of the log whose sum holds, a name in it none or a number not decimal: refused as it opens
+: log-line ( ops n -- s len )  {: a n :}  a n checksums.crc32:crc32  a n  s\" {08x} {s}\n" format ;
+: opens-with? ( ops n -- flag )   \ a log of that one line: read without an error?
+    {: a n :}  crash-dir string wipe  crash-dir string make-dir
+    a n log-line {: la ln :}  la ln s" log.jsonl" crash-file write-file  la dispose
+    opens?  crash-dir string wipe ;
+T{ s\" P users 1 1 {\"a\":1}" opens-with? -> true }T
+T{ s\" P users a\"b 1 {}" opens-with?  s\" P us\x01ers 1 1 {}" opens-with? -> false false }T
+T{ s" P users 1 $10 {}" opens-with?  s" P users 1 1.5 {}" opens-with?  s" S users 'a'" opens-with? -> false false false }T
+
 testing a last line a crash cut short: left out (said), the rest read; the log written clean again
 s" 1" s" things" s" t5" db3 db-put 2drop
 db3 db-close

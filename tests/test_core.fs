@@ -348,4 +348,9 @@ T{ -1 1 2 um/mod -> 1 -1 }T
 T{ 0 2 2 ' um/mod catch nip nip nip -> -1 }T   \ (a quotient past a cell)
 T{ 1 0 ' u/ catch nip nip -> -1 }T
 
+testing a task whose text fails inside a quotation leaves the interpreter interpreting (it was left compiling)
+: bad-quotation ( -- )  s" [: 1 no-such-word-at-all ;]" evaluate ;
+: task-failed ( -- )  [: ['] bad-quotation start-task drop  3 frames:tick-tasks ;] with-output dispose ;
+T{ task-failed  state @  1 2 + -> 0 3 }T
+
 test-summary

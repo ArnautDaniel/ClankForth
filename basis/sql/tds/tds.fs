@@ -93,7 +93,9 @@ PRIVATE>
 \ ---- packets: a message's payload cut into them, each its header ----
 \ the payload as packets of `size` bytes at most (header and all), the last marked the message's end
 : packets ( type a n size -- b )
-    {: type a n size | b at id :}  <bytes> to b  1 to id
+    {: type a n size | b at id :}
+    size header-size > 0= abort" tds: a packet no larger than its header"
+    <bytes> to b  1 to id
     size header-size - {: room :}
     begin
         n at - room min {: len :}
@@ -426,7 +428,8 @@ s" 0123456789ABCDEF" >string drop permanent constant hex-digits
        rescue to made ;] with-scratch
     made ;
 : money-text ( n -- s )   \ ten-thousandths: "12.5000"
-    {: n :}  n 0< if  n negate  else  n  then {: m :}
+    {: n :}  n 1 63 lshift = if  s" -922337203685477.5808" >string drop exit  then   \ (the least: it has no negation)
+    n 0< if  n negate  else  n  then {: m :}
     m 10000 /mod {: frac whole :}
     whole frac  n 0< if  s" -{}.{04}"  else  s" {}.{04}"  then  format drop ;
 
@@ -479,7 +482,10 @@ create powers-of-ten  1 , 10 , 100 , 1000 , 10000 , 100000 , 1000000 , 10000000 
     upto from - 4 = if  in from upto le> signed32  else  in from from 4 + le> 32 lshift  in from 4 + upto le> or  then
     money-text ;
 : int-value ( in from upto -- x )   \ (one byte has no sign; eight are a cell)
-    {: in from upto :}  in from upto le>  upto from - case  2 of  signed16  endof  4 of  signed32  endof  endcase ;
+    {: in from upto :}  in from upto le>  upto from - case  2 of  signed16  endof  4 of  signed32  endof  endcase
+    \ (a bigint with a reference's mark, kept in a row, would be an object's reference - whichever the server chose:
+    \  written by >json as that object, let go by json-free. A float, as json> makes such a number.)
+    dup reference? if  s>f <json-float>  then ;
 
 \ n bytes are what a value of its type may be: what the row said is its length is believed only so far - a
 \ server's (or one in the middle's) guid of 3 bytes isn't read 16 wide, past the reply
@@ -575,11 +581,15 @@ task-variable reply   task-variable cols   task-variable col-names   task-variab
     loop
     col-names @ list <tds-set> this-set !
     this-set @ reply @ sets>> push ;
+task-variable values-read   4096 constant values-free   \ (the values of a reply's rows so far; those not asked about)
 : row-of ( nulls? -- )   \ a row: each column's value (nbcrow: a bitmap of those NULL first)
     {: nbc | bits m :}
     cols @ 0= if  cut-short  then
     cols @ length {: n :}
     n 0= if  cut-short  then   \ (a row of no columns: a map a byte - a hostile server's flood)
+    \ (... and a row of columns that take no bytes - a NULL type's, 8000 of them: a megabyte of maps for each byte
+    \  of the reply. A value takes a bit at least - an NBCROW's NULL: more values than that, the reply is said wrong.)
+    n values-read +!  values-read @  rd-n @ 8 * values-free +  > if  s" sql: a reply of more values than its bytes hold" fail-with  then
     nbc if  n 7 + 8 / taken drop to bits  then   \ (where the bitmap is)
     <map> to m
     n 0 ?do
@@ -590,6 +600,7 @@ task-variable reply   task-variable cols   task-variable col-names   task-variab
     m this-set @ rows>> push ;
 : done> ( -- )
     u16> {: status :}  2 skip  u64> {: count :}
+    count reference? if  -1 to count  then   \ (kept in the reply: never a reference - int-value)
     status done-count and if  reply @ count >>affected drop  then ;
 : message> ( -- e )
     2 skip   \ (its length)
@@ -598,7 +609,11 @@ task-variable reply   task-variable cols   task-variable col-names   task-variab
     u16> {: len :}  rd-at @ {: start :}
     u8> {: kind :}
     kind 1 = if  b-varchar> dup reply @ databases>> push  reply @ swap >>database drop  then   \ the database
-    kind 4 = if  b-varchar> string string>number drop  reply @ swap >>packet-size drop  then
+    kind 4 = if   \ (the packet size: TDS's, 512 to 32767 - one of 8 was a header and nothing, sent for ever)
+        b-varchar> string string>number 0= if  drop 0  then {: size :}
+        size 512 32768 within 0= if  s" sql: a packet size the server said wrong" fail-with  then
+        reply @ size >>packet-size drop
+    then
     kind 8 = if  u8> 8 = if  u64>  else  0  then  reply @ swap >>txn drop  then   \ a transaction begun: its descriptor
     kind 9 =  kind 10 = or  kind 17 = or if  reply @ 0 >>txn drop  then             \ committed, rolled back, ended
     kind 20 = if   \ routed: protocol (0, TCP), port, server
@@ -636,7 +651,7 @@ PRIVATE>
 : tds-reply> ( a n -- reply )
     {: a n :}  a n >seq rd-in !  rd-in @ length rd-n !  0 rd-at !
     list -1 list list 0 0 -1 0 0 0 <map> false list <tds-reply> reply !
-    0 cols !  0 col-names !  0 this-set !
+    0 cols !  0 col-names !  0 this-set !  0 values-read !
     begin  rd-at @ rd-n @ <  while  token>  repeat
     rd-in @ a <> if  rd-in @ dispose  then   \ (the view of the bytes, if one was made: nothing read keeps it)
     reply @ ;

@@ -264,6 +264,30 @@ T{ s" /big.png" gz get-with  s" Content-Encoding" s-find 0< -> true }T
 T{ s" /" gz get-with  s" Content-Encoding" s-find 0< -> true }T
 T{ s" /big" s\" Accept-Encoding: gzip;q=0\r\n" get-with  s" Content-Encoding" s-find 0< -> true }T
 
+testing Accept-Encoding read as its grammar has it: an encoding by its whole name, a q of 0 among its parameters
+T{ s" /big" s\" Accept-Encoding: gzip;q=0;x=q=1\r\n" get-with  s" Content-Encoding: gzip" has? -> false }T
+T{ s" /big" s\" Accept-Encoding: xgzip\r\n" get-with  s" Content-Encoding: gzip" has? -> false }T
+T{ s" /big" s\" Accept-Encoding: gzipx;q=1\r\n" get-with  s" Content-Encoding: gzip" has? -> false }T
+T{ s" /big" s\" Accept-Encoding: xgzip;q=0, gzip\r\n" get-with  s" Content-Encoding: gzip" has? -> true }T
+T{ s" /big" s\" Accept-Encoding: br , gzip ; q=0.5\r\n" get-with  s" Content-Encoding: gzip" has? -> true }T
+testing a request line's version whole (HTTP/1.1junk is none), and a Transfer-Encoding with a vertical tab before it
+T{ s\" GET / HTTP/1.1junk\r\nHost: t\r\nConnection: close\r\n\r\n" raw -> 400 }T
+T{ s\" GET / HTTP/1.9\r\nHost: t\r\nConnection: close\r\n\r\n" raw -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: \x0bchunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n" raw -> 501 }T
+
+testing a client that asks and doesn't read: its connection let go once none of its answer is taken in http-idle-ms
+\ (many requests in one write, their answers megabytes: what the system's buffers hold goes, the rest waits - it
+\  waited for ever, its place among http-connections-max kept)
+: asks-many ( n -- s )  {: n :}  [: n 0 do  s\" GET /big HTTP/1.1\r\nHost: t\r\n\r\n" %s  loop ;] build ;
+: never-reads ( -- gone? )
+    http-idle-ms {: idle :}  200 to http-idle-ms
+    actors-alive {: before :}
+    true client-deaf !  3000 asks-many {: asked :}  asked string open-with  asked dispose  10 polls  4096 client-conn @ net-input-max!   \ (it takes 4 KB, no more)
+    false  300 0 do  10 net-poll drop  deliver  actors-alive before = if  drop true  leave  then  loop
+    false client-deaf !  client enter  client-conn @ net-close  leave-actor  5 polls
+    idle to http-idle-ms ;
+T{ never-reads -> true }T
+
 testing http-drain: a request in flight that waits on a task (not an actor) - the drain runs the tasks' turns too,
 testing  and it is answered before the drain's time is up
 : releaser ( -- )  begin  held-by @ 0=  while  yield  repeat  yield yield  held-by @ send let-go ;

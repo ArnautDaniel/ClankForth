@@ -57,9 +57,6 @@ TUPLE: ws-link  owner frag frag-op told closing deflate frag-deflated heard ;
 : remote? ( address -- flag )  {: a :}  a 32 rshift 0<>  a node-of node <> and ;
 : there? ( address -- flag )   \ an actor there: one on another node taken to be (a message to one gone is dropped)
     {: a :}  a remote? if  true  else  a $ffffffff and alive?  then ;
-\ s given to the actor at `to` in a message: a string made in no scratch region, the receiver's (one to another
-\ node is copied there: this one let go)
-: hand-over ( s receiver -- )  {: s receiver :}  receiver remote? if  s dispose  then ;
 : owner-there? ( -- flag )  rec owner>> there? ;
 
 \ a frame written: FIN, the opcode, the length, the payload (a server's frames aren't masked)
@@ -149,10 +146,12 @@ task-variable rsv1   task-variable frame-in
     then
     op op-text =  a n utf8-valid? 0= and if  close-bad-data close-with  exit  then
     owner-there? 0= if  exit  then
-    a n >string drop rescue-all {: s :}
+    \ (a string of this handler's: what is sent is a copy, the owner's - or, the owner gone before it reads it,
+    \  nobody's, and let go with the message. One kept by hand and sent as it is was kept for ever then.)
+    a n >string drop {: s :}
     op op-text = if  s self address rec owner>> send ws-text
     else  s self address rec owner>> send ws-binary  then
-    s rec owner>> hand-over ;
+    s dispose ;
 
 : frag-length ( -- n )  rec frag>> ?dup if  b-length  else  0  then ;
 
@@ -234,8 +233,7 @@ behaviour ws-connection
         {: s bin :}  rec closing>> 0= if   \ (text not UTF-8 - cut in a character, Latin-1 - sent with U+FFFD in its place:
                                            \  a browser fails the whole socket for one bad byte)
             bin if  s string op-binary  else  s string 2dup utf8-valid? 0= if  utf8-clean  then  op-text  then  send-message
-        then
-        s dispose ;
+        then ;
     on ws-shut ( code -- )  close-with ;
     on died ( id reason -- )  2drop  close-going close-with ;   \ (its owner gone)
     on timer-fired ( timer -- )   \ (a ping: answered with a pong by any browser - nothing since the last one: gone)
@@ -253,8 +251,8 @@ end-behaviour
     r req-method s" GET" s= 0= if  false exit  then
     s" upgrade" r req-header 0= if  false exit  then  s" websocket" has-token? 0= if  false exit  then
     s" connection" r req-header 0= if  false exit  then  s" upgrade" has-token? 0= if  false exit  then
-    s" sec-websocket-key" r req-header 0= if  false exit  then  2drop
-    true ;
+    s" sec-websocket-key" r req-header 0= if  false exit  then  nip 0= if  false exit  then   \ (a key, not an empty one)
+    r req-version s" HTTP/1.1" s= ;   \ (RFC 6455: 1.1 or higher - a 1.0 client has no Upgrade)
 : deflate-offered? ( req -- flag )   \ its Sec-WebSocket-Extensions offers permessage-deflate (and we take it)
     {: r :}  ws-deflate 0= if  false exit  then
     s" sec-websocket-extensions" r req-header 0= if  false exit  then  s" permessage-deflate" has-token? ;
@@ -302,13 +300,13 @@ PRIVATE>
 \ one; nobody refuses it: 403); a request that is no handshake is a 400
 : on-websocket ( pattern n xt router -- )  {: pa pn xt rt :}  s" GET" pa pn ['] upgrade xt in-handler rt route-with ;
 
-\ a text message to the socket (from any actor, on any node): sent as it can be; to a socket gone, nothing
-: ws-send ( a n ws -- )
-    {: a n ws :}  ws there? 0= if  exit  then
-    a n >string drop rescue-all {: s :}  s false ws send ws-out  s ws hand-over ;
-: ws-send-binary ( a n ws -- )
-    {: a n ws :}  ws there? 0= if  exit  then
-    a n >string drop rescue-all {: s :}  s true ws send ws-out  s ws hand-over ;
+\ a text message to the socket (from any actor, on any node): sent as it can be; to a socket gone, nothing. What
+\ is sent is a copy, the socket's - one whose socket goes before it is written is let go with its message.
+<PRIVATE
+: ws-out-to ( a n binary? ws -- )  {: a n bin ws :}  [: a n >string drop bin ws send ws-out ;] with-scratch ;
+PRIVATE>
+: ws-send ( a n ws -- )  {: a n ws :}  ws there? if  a n false ws ws-out-to  then ;
+: ws-send-binary ( a n ws -- )  {: a n ws :}  ws there? if  a n true ws ws-out-to  then ;
 \ the socket closed (1000, or the code given: ws-close-with)
 : ws-close-with ( code ws -- )  {: code ws :}  ws there? 0= if  exit  then  code ws send ws-shut ;
 : ws-close ( ws -- )  1000 swap ws-close-with ;

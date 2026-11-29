@@ -621,4 +621,64 @@ T{ times-said s" timed-one" said-in?  times-said s" tick-tock" said-in? -> true 
 T{ timed-said s" ms, +1 objects" said-in? -> true }T
 timed-a kill
 
+testing sender after an await answered from the mail kept (the reply came before the await): who sent the reply
+message sw-reply ( n -- )
+message sw-ask ( yields -- )
+message sw-poke ( dst -- )
+shared-variable sw-sender
+behaviour sw-asker
+    on sw-ask ( yields -- )  0 ?do  yield  loop  await sw-reply drop  sender sw-sender ! ;
+end-behaviour
+behaviour sw-replier
+    on sw-poke ( dst -- )  7 swap send sw-reply ;
+end-behaviour
+sw-asker -1 s" sw-asker" spawn constant sw-a
+sw-replier -1 s" sw-replier" spawn constant sw-c
+: sender-seen ( yields -- id )  -1 sw-sender !  sw-a send sw-ask  deliver  sw-a sw-c send sw-poke  8 0 do  deliver  loop  sw-sender @ ;
+T{ 0 sender-seen sw-c =  2 sender-seen sw-c = -> true true }T
+sw-a kill  sw-c kill
+
+testing actor-type of an address on another node: no actor of this node's (not the one with its id here)
+: far-type ( -- type )  sw-asker -1 s" near" spawn {: a :}  7 32 lshift a or actor-type  a kill  deliver ;
+T{ far-type  nobody actor-type -> -2 -2 }T
+
+testing self kill: what follows it in the handler runs to its end, however many of its slices that is
+message sw-leave ( n -- )
+shared-variable sw-counted
+behaviour sw-leaving
+    on sw-leave ( n -- )  {: n :}  self kill  n 0 ?do  1 sw-counted +!  loop ;
+end-behaviour
+: counted-after-kill ( n -- counted alive? )
+    0 sw-counted !  sw-leaving -1 s" sw-leaving" spawn {: n a :}  n a send sw-leave  200 0 do  deliver  loop
+    sw-counted @  a alive? ;
+T{ slice-steps 10 * counted-after-kill -> slice-steps 10 * false }T
+
+testing restart in a handler: what the word it starts over in makes is the actor's still (it was the program's, for ever)
+message sw-again ( -- )
+: sw-makes ( -- )  50 0 do  s" made after restart" >string 2drop  loop ;
+behaviour sw-restarter
+    on sw-again ( -- )  ['] sw-makes restart ;
+end-behaviour
+: restart-leaves ( -- n )
+    objects {: before | a :}  sw-restarter -1 s" sw-restarter" spawn to a
+    a send sw-again  20 0 do  deliver  loop  a kill  deliver  objects before - ;
+T{ restart-leaves -> 0 }T
+
+testing a message declared again with another number of arguments: a warning (one name is one message everywhere)
+message sw-twice ( a -- )
+: warned ( a n -- warnings )  {: a n :}  warnings  [: a n evaluate ;] with-output dispose  warnings swap - ;
+T{ s" message sw-twice ( a -- )" warned -> 1 }T        \ (its name defined again: said, as any word's)
+T{ s" message sw-twice ( a b -- )" warned -> 2 }T      \ (... and its arguments another number)
+
+testing .actors: each actor's objects and what is queued for it, as before (now one walk of the objects for them all)
+state: sw-holding  cell field sw-held  end-state
+message sw-idle ( -- )
+behaviour sw-holder
+    on spawned ( -- )  list rescue sw-held !  3 0 do  s" kept" >string drop rescue sw-held @ push  loop ;
+    on sw-idle ( -- ) ;
+end-behaviour
+: actors-said ( -- s )  sw-holder sw-holding s" sw-holder" spawn {: a :}  deliver  a send sw-idle
+    [: .actors ;] with-output  deliver  a kill  deliver ;
+T{ actors-said s" sw-holder        sw-holding       1 handled, 1 queued, 4 objects (1 KB)" said-in? -> true }T
+
 test-summary

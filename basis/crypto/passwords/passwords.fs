@@ -14,6 +14,7 @@ USING: crypto base64 ;
 36 constant dollar
 s" pbkdf2-sha256" >string drop constant scheme
 
+100000000 constant iterations-most   \ a kept hash asking for more isn't one of ours: not hours spent finding out
 \ the text's pieces between $ (a list of strings)
 : pieces ( a n -- l )  s" $" s-split ;
 PRIVATE>
@@ -32,8 +33,9 @@ PRIVATE>
     sa sn pieces to l
     l length 4 <> if  false exit  then
     0 l nth string scheme string s= 0= if  false exit  then
-    1 l nth string string>number 0= if  drop false exit  then  to iters
-    iters 1 < if  false exit  then
+    1 l nth {: it :}  it 0 it length 10 digits>number 0= if  false exit  then  to iters   \ (digits, and no more than
+                                                                                         \  a cell holds: else false)
+    iters 1 iterations-most 1+ within 0= if  false exit  then
     2 l nth string base64> 0= if  false exit  then  drop to salt
     3 l nth string base64> 0= if  false exit  then  {: ha hn :}
     hn 1 < if  false exit  then

@@ -36,6 +36,9 @@ T{ expected1 sent? -> true }T
 T{ [: q2 db task-find drop 0 ;] run -> 0 }T
 : expected2 ( -- a n )  s" SELECT [TaskId], [Title], [Status], [Priority], CAST([RowVer] AS bigint) AS [RowVer] FROM [dbo].[Tasks] WHERE [Status] IN (@p1, @p2) AND [Title] LIKE @p3 ESCAPE '\' ORDER BY [TaskId] OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY|@p1 varchar(20), @p2 varchar(20), @p3 nvarchar(4000)" ;
 T{ expected2 sent? -> true }T
+testing a condition with no operator ({"Status":{}}): refused - it was no condition, and every row's
+: q-empty ( -- a n )  s\" {\"where\":{\"Status\":{}}}" ;
+T{ [: q-empty db task-find drop 0 ;] run  s" a condition with no operator" failed-with? -> -1 true }T
 testing ... the same query written in Forth (json.query), and counted
 T{ [: [: s" open" s" Status" where$=  2 s" >=" s" Priority" where  5 s" <" s" Priority" where  s" Title" where-null
          s" -Priority" sorted-by  s" Title" sorted-by  10 50 page ;] query db task-select drop 0 ;] run -> 0 }T
@@ -172,6 +175,9 @@ end-model
 T{ s\" {\"Level\":\"300\"}" s" Level" small-error s" from 0 to 255" s= -> true }T
 T{ s\" {\"Level\":\"$10\"}" s" Level" small-error s" a whole number" s= -> true }T
 T{ s\" {\"Count\":\"99999999999999999999\"}" s" Count" small-error s" too large" s= -> true }T
+T{ s\" {\"Count\":\"4611686018427387905\"}" s" Count" small-error s" too large" s= -> true }T   \ (a cell that would name an object: no number here)
+: count-read ( form n -- n )  json> 0 small model-form drop {: r :}  s" Count" r s-at drop ;
+T{ s\" {\"Count\":\"+5\"}" count-read  s\" {\"Count\":\"-5\"}" count-read -> 5 -5 }T
 T{ s\" {\"Level\":\"-7\"}" s" Level" small-error s" from 0 to 255" s=  s\" {\"Level\":\"+7\"}" s" Level" small-error nip -> true 0 }T
 T{ s\" {\"Name\":\"\\ud83d\\ude00\"}" s" Name" small-error nip -> 0 }T   \ (one emoji: two UTF-16 units, fits nvarchar(2))
 T{ s\" {\"Name\":\"\\ud83d\\ude00\\ud83d\\ude00\"}" s" Name" small-error s" at most 2 characters" s= -> true }T

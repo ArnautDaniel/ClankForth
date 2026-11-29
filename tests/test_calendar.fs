@@ -47,4 +47,16 @@ testing what reads a date leaves nothing behind (text by its address is read as 
     objects before - ;
 T{ read-many -> 0 }T
 
+testing days before 0000-03-01: the day before the first of a year is the last of the one before
+T{ -719528 days>date  -719529 days>date -> 0 1 1  -1 12 31 }T
+T{ 0 1 1 date>days  -1 12 31 date>days  -2 3 1 date>days  -2 3 1 date>days days>date -> -719528 -719529 -720199  -2 3 1 }T
+T{ -62167219200 >iso-date s" 0000-01-01T00:00:00Z" s=  s" 0000-01-01T00:00:00Z" iso-date> -> true -62167219200 true }T
+testing a date there isn't - the 30th of February, the 31st of April, 24:00, an offset of +99:99: false
+T{ s" 2026-02-30" iso-date>  s" 2026-04-31" iso-date>  s" 2024-02-29" iso-date> nip  s" 2026-02-29" iso-date> -> false false true false }T
+T{ s" 2026-11-22T24:00:00Z" iso-date>  s" 2026-11-22T09:05:00+99:99" iso-date>  s" 2026-11-22T09:05:00+23:59" iso-date> nip -> false false true }T
+T{ s" Sat, 99 Nov 2099 99:99:99 GMT" http-date>  s" Mon, 30 Feb 2026 09:05:00 GMT" http-date>  s" Sun, 22 Nov 2026 09x05:00 GMT" http-date> -> false false false }T
+T{ 2024 2 days-in-month  2026 2 days-in-month  1900 2 days-in-month  2000 2 days-in-month  2026 11 days-in-month -> 29 28 28 29 30 }T
+testing an HTTP date's year four digits (the year 905: 0905), and read back
+T{ -33578468523 >http-date 2dup s" Thu, 10 Dec 0905 07:37:57 GMT" s=  -rot http-date> -> true -33578468523 true }T
+
 test-summary

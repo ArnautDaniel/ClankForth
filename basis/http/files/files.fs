@@ -137,11 +137,13 @@ PRIVATE>
     a n s" /" s-split to parts
     parts [: string bad-segment? if  false to ok  then ;] each
     parts [: dispose ;] each  parts list-free  ok ;
+4000 constant path-longest   \ a path the system takes is under 4096 bytes: a longer one names no file
 : serve-from-folder ( req -- )   \ serve-files' route: the folder its data, the rest of the path its *
     {: r | b :}
     s" *" r req-param drop {: a n :}
     a n safe? 0= if  r not-found exit  then
     <bytes> to b  r req-data string b b-append  [char] / b b-push  a n b b-append
+    b b-length path-longest > if  b dispose  r not-found exit  then   \ (no file's: the system's words refuse it - a 500)
     b b-data dir? if  n if  [char] / b b-push  then  s" index.html" b b-append  then
     b b-data r respond-file  b dispose ;
 PRIVATE>

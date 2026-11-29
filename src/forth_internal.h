@@ -509,7 +509,10 @@ int forth_job_may(Forth *f, const Word *w);   /* the running task may wait for a
 /* forth.c: the running task may wait inside primitive w - sliced (the host opted in), an actor's handler task at its
  * own level, and (threaded, where w runs again as it goes on) w called directly, not through execute */
 int forth_task_may_wait(Forth *f, const Word *w);
-int forth_task_sleep(Forth *f, long ms);   /* ... it waits ms (sleep-ms in a handler): 1 - the primitive returns */
+int forth_task_gave_way(const Task *t);   /* its last turn ended with its slice, not at a wait of its code's */
+void forth_task_wait_over(Task *t);   /* what it waited for (a job, a sleep) is no longer its: its handler is over */
+long long forth_ms_after(long long now, Cell ms);   /* the time ms from now, no further than the last there is */
+int forth_task_sleep(Forth *f, Cell ms);   /* ... it waits ms (sleep-ms in a handler): 1 - the primitive returns */
 int forth_task_slept(Forth *f);            /* (threaded: sleep-ms run again) its time is up: 1 - nothing more to do */
 int forth_task_urgent(Forth *f, const Task *t);   /* ready to go on between frames: gave way, job done, time up */
 long long forth_task_wake_ms(const Task *t);      /* when its sleep ends (monotonic ms), 0 none */
@@ -520,6 +523,7 @@ int forth_task_waits_frames(const Task *t);       /* it waits so many frames (`w
                         "await-within-ms wait by the clock; frames are a host's whose loop runs them"
 
 int forth_actor_handler_task(Forth *f);           /* actors.c: the running task is the running actor's own */
+int forth_actor_handler_region(Forth *f);         /* ... its actor's region (0: it is no handler's task) */
 void forth_shared_pruned(Forth *f);                /* effects.c: notes were taken away (forth.c's): found anew */
 int forth_actor_handling(Forth *f, int id);        /* actors.c: a handler of the actor's is running, or waits */
 int forth_actor_stopped_mid_work(Forth *f, int id);   /* ... one stands where its slice ended: not waiting by its own word */
@@ -681,6 +685,7 @@ void forth_objects_drop(Forth *f, const Cell *args, int n);
 void forth_object_keep(Forth *f, Cell x, int to, const char *word);   /* (rescue-actor's) into that region */
 long forth_region_objects(Forth *f, int region);
 long forth_objects_freed(Forth *f);   /* the objects freed, all told (a server's loop: is there memory to hand back) */
+int forth_regions_tally(Forth *f, long **objects, size_t **bytes, int *n);   /* every region's, in one walk */
 size_t forth_region_bytes(Forth *f, int region);   /* (actor-bytes: the bytes its objects take) */
 int forth_object_describe(Forth *f, Cell x, char *buf, size_t n);   /* an object as a listing shows it (0: not one) */
 void forth_region_print(Forth *f, int region);

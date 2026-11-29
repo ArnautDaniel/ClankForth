@@ -320,7 +320,18 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
 : want-index ( c n field n unique? -- )
     {: ca cn fa fn u | k :}  ca cn fa fn noted to k  u 0<>  k string my-wanted @ s-at!  k dispose ;
 : unwant-index ( c n field n -- )  noted {: k :}  k string my-wanted @ s-delete-at  k dispose ;
-: number-of ( a n -- n )  string>number 0= abort" db: a number in its file isn't one" ;
+[: [char] 0 [char] 9 1+ within 0= ;] byte-class not-digit
+\ a number as the file has one: decimal digits, a - before them perhaps ($10, 1.5 and 'a' are numbers to
+\ string>number, and none of the file's)
+: number-of ( a n -- n )
+    {: a n | from :}  a n s" -" s-starts? if  1 to from  then
+    a n from n s-slice {: da dn :}
+    dn 0>  da dn not-digit s-marked dn = and  0= abort" db: a number in its file isn't one"
+    a n string>number 0= abort" db: a number in its file isn't one" ;
+\ a collection's name and an id read back: names still (a line whose sum holds was written by the database, which
+\ had checked them - but what they become is a key of every map here, and a piece of every line written after)
+: ?file-names ( c n id n -- )
+    {: ca cn ia in :}  ca cn name-ok?  ia in name-ok? and  0= abort" db: a name in its file is none" ;
 
 \ What is read back is read where it is: the file's text `in`, and places in it - a line, an op, from one to another.
 : text-of ( in from upto -- a n )  {: in from upto :}  in string  from  upto from -  s-slice ;   \ those bytes as text: no copy
@@ -331,8 +342,9 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
     file from upto text-of {: a n :}
     kind format-kind = if  a n format-op string s= 0= abort" db: a format this doesn't read"  exit  then
     a n 2 n s-slice cut {: ca cn ra rn :}
-    kind seq-kind = if  ra rn number-of  ca cn coll-of {: c :}  c seq>> max  c swap >>seq drop  exit  then
+    kind seq-kind = if  ca cn ca cn ?file-names  ra rn number-of  ca cn coll-of {: c :}  c seq>> max  c swap >>seq drop  exit  then
     ra rn cut {: ia in ra2 rn2 :}
+    ca cn ia in ?file-names   \ (a collection and an id, or a field: names, whatever the op)
     kind delete-kind = if  ia in ca cn coll-of apply-delete  exit  then
     kind index-kind = if
         my-wanted @ if  ca cn ia in ra2 rn2 number-of want-index  exit  then
@@ -601,12 +613,20 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
     c string coll? 0= if  false s" db: no such record" new-string 0 answer exit  then  {: co :}
     i string co text? 0= if  false s" db: no such record" new-string 0 answer exit  then
     new-string  i string co rev-of  {: s r :}  true s r answer ;
+\ ids (a list of strings) in the order their records were first written - the collection's own, which a query's
+\ ties and its pages go by. An index has them as they came to have its value: a record written again was the
+\ last of them, till the database was opened again - and a replica read from the file had them otherwise than its
+\ leader. Sorted only where they aren't in order already.
+: first-written ( l coll -- )
+    {: l c | last in-order :}  -1 to last  true to in-order
+    l [: string c texts>> s-place {: at :}  at last < if  false to in-order  then  at to last ;] each
+    in-order 0= if  l [: {: a b :}  a string c texts>> s-place  b string c texts>> s-place  < ;] sort-by  then ;
 \ the records' ids to give: those the index has for the value, or (none) those whose field has it
 : matching ( key n field n coll -- l )
     {: ka kn fa fn c | l :}  list to l
     fa fn c index? if  {: x :}
         ka kn x by-key>> s-at if  {: ids :}
-            x unique>> if  ids l push  else  ids [: drop l push ;] map-each  then
+            x unique>> if  ids l push  else  ids [: drop l push ;] map-each  l c first-written  then
         then
         l exit
     then

@@ -468,7 +468,8 @@ words, and what one makes is **of the kind it was given** - `map` over a string 
   table from -- i )` where the run of bytes of a class, begun at `from`, ends. A class is a table of 256 bytes, not
   0 at each of its bytes, made of its test as the file loads: `: digit? ( c -- flag ) ... ;  ' digit? byte-class
   digits`, or of a quotation, `[: digit? 0= ;] byte-class others` (`s-marked`, below, takes one too); `digits>number ( seq from to base -- u true | false )` nothing but digits of the base, 2 to
-  16 (false for none, a sign, a space, a number past a cell); `be> le> ( seq from to -- u )` up to eight bytes as one
+  16 (false for none, a sign, a space, a number past a cell - or one that would be taken for a reference: `reference?
+  ( x -- flag )` says whether a cell has a reference's mark, which a number read from bytes may); `be> le> ( seq from to -- u )` up to eight bytes as one
   number, the first the most or the least; `subseq-index-from` and `seq-at?` (above); `b-append-seq ( seq from to b -- )` those
   bytes onto a buffer, `%part ( seq from to -- )` onto what is being built; `seq-xor ( seq key -- seq' )` each byte xor the key's, the key gone round (a WebSocket
   frame unmasked).
@@ -515,7 +516,8 @@ it, a name said again both values joined by `, `. False if there are more than `
 name holds what a header's may not (a space before the colon above all). It is http's reading of every request, in C.
 
 `at ( key m -- value true | false )`, `at! ( value key m -- )`, `key? ( key m -- flag )`, `delete-at ( key m -- )`
-(none there: nothing), the same with `s-` for `addr len` keys, `map-size`, `map-clear`, `keys ( m -- l )`, `values
+(none there: nothing), the same with `s-` for `addr len` keys, `map-size`, `map-clear`, `s-place ( a n m -- i | -1 )` (where the key is among the map's, in the order `keys` gives:
+a number to compare with another key's), `keys ( m -- l )`, `values
 ( m -- l )` (new lists), `map-each ( m xt -- )` with xt ( key value -- ) - which may change values as it walks, not
 add or take away entries (an error). `clone` copies one. An entry's place: `s-key-after ( a n m -- s true | false )`,
 the key that comes after that one (a new string; false after the last), and `s-move-before ( a n a2 n2 m -- )`, the
