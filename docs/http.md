@@ -60,6 +60,8 @@ One sent in a message is the receiver's (docs/actors.md, An actor's objects).
 - `req-param ( name n req -- a n true | false )`: what the route's `:name` matched, decoded; `"*"` what its `*` did.
 - `query-param ( name n req -- s len true | false )`: a name's value in the query string, decoded (`+` a space): a
   new string. (`urls.encoding`'s `url-decode` does the decoding: docs/libraries.md.)
+- `req-page ( req -- n )`: the page a list is asked for - `?page=`, a whole number from 1 (1 for none, for one that
+  isn't a number, for 0 or less): `json.query`'s `page-number`, `html`'s `pager` (docs/jsondb.md).
 - `form-param ( name n req -- s len true | false )`: the same of a form's body - an HTML form's POST, its
   `Content-Type` `application/x-www-form-urlencoded` (false for a body of another type). A JSON body is `req-body`
   given to `json`'s `json>`.

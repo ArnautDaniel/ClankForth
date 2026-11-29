@@ -43,6 +43,7 @@ T{ [: s" log" s" title" where-contains  s" title" sorted-by ;] query picked s" t
 T{ [: 2 s" >=" s" priority" where  5 s" <" s" priority" where  s" -priority" sorted-by ;] query picked s" t1,t5" s= -> true }T
 T{ [: 3 s" priority" where=  1 s" >" s" priority" where ;] query picked s" t1" s= -> true }T   \ (equal, then more of the field)
 T{ [: s" open" s" status" where$=  s" title" sorted-by  1 1 page ;] query s" tasks" db db-select  swap length -> 3 1 }T
+T{ [: s" open" s" status" where$=  s" title" sorted-by  2 2 page-number ;] query s" tasks" db db-select  swap length -> 3 1 }T   \ (page 2 of 2 a page: the third)
 T{ [: ;] query picked s" t1,t2,t3,t4,t5" s= -> true }T                                         \ (nothing said: all)
 \ (text that would end a string and add a field, written by hand: a value here - it is looked for, and found nowhere)
 T{ [: s\" open\",\"x\":\"" s" status" where$= ;] query picked s" " s= -> true }T

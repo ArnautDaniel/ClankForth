@@ -54,6 +54,8 @@ Changes not yet released are listed under **Unreleased**; a release renames that
     file's URL with its version (`?v=` its time and size), answered with a year's immutable caching.
   - `crypto.totp`: authenticator-app codes (RFC 6238) - a secret, its `otpauth://` URI for a QR code, and
     `totp-verify`, which refuses a code's step used before. docs/libraries.md.
+  - Pages of a list: `req-page` (http: `?page=`), `page-number` (json.query), `pager` and `page-count` (html: the
+    previous/next links and "Page 2 of 7").
   - `on-patch`, beside `on-put` and `on-delete`.
   - `http.files`' 304 goes through `respond` (it wrote to the connection itself).
 

@@ -108,6 +108,12 @@ PRIVATE>
 
 \ the value of a name in the query string (decoded: a new string)
 : query-param ( name n req -- s len true | false )  {: a n r :}  a n r req-query pair-value ;
+1000000 constant page-max   \ (a page asked for past this is this: a number no list reaches)
+\ the page a request asks for - its ?page=, a whole number from 1 (html's pager makes the links); 1 for none, for one
+\ that isn't a number, for 0 or less
+: req-page ( req -- n )
+    {: r :}  s" page" r query-param 0= if  1 exit  then  {: a n :}
+    a n string>number  a dispose  0= if  drop 1 exit  then  1 max page-max min ;
 \ the value of a name in a form's body (a POST of an HTML form: application/x-www-form-urlencoded), decoded
 : form-param ( name n req -- s len true | false )
     {: a n r :}  r form? 0= if  false exit  then  a n r req-body pair-value ;

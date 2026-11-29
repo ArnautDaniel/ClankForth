@@ -47,6 +47,13 @@ T{ s" /stream" site test-get  tested-status  tested-body s" one " s-find 0>=  s"
 testing a request that can't be read: answered as a connection would (400)
 T{ s" GET" s" no-slash" s" " s" " site test-request  tested-status -> 400 }T
 
+testing req-page: the ?page= asked for - 1 for none, for what isn't a number, for 0 or less
+: show-page ( req -- )  {: r :}  r req-page s" page {}" format 200 r respond ;
+s" /paged" ' show-page site on-get
+T{ s" /paged?page=3" site test-get  tested-body s" page 3" s= -> true }T
+T{ s" /paged" site test-get  tested-body s" page 1" s=  s" /paged?page=x" site test-get  tested-body s" page 1" s= -> true true }T
+T{ s" /paged?page=-4" site test-get  tested-body s" page 1" s= -> true }T
+
 testing nothing kept but the last answer
 objects constant warmed   \ (the first requests' lasting things made: the date's text, the driver's answer ...)
 T{ s" /hello" site test-get  s" /users/7" site test-get  s" /clock" site test-get  s" /stream" site test-get

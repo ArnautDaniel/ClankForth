@@ -170,7 +170,15 @@ the map `db-select` takes (and `sql.model`'s `name-select`: one shape for both).
   of a field again (a second `where$=` of it, a filter a request named put on the handler's own) is an error, not
   the first one's place taken. A value that is a map is a value to be equal to, never operators of its own.
 - `sorted-by ( field n -- )`: by the field, `"-field"` descending; said again, ties by the next.
-- `page ( offset limit -- )`.
+- `page ( offset limit -- )`; `page-number ( page size -- )` the page of that number, from 1 - a request's
+  `?page=` (`http`'s `req-page`), with html's `pager` for its links:
+
+  ```forth
+  : tasks-page ( req -- )
+      {: r :}  r req-page {: p :}
+      [: s" open" s" status" where$=  s" title" sorted-by  p 20 page-number ;] query s" tasks" db db-select {: recs total :}
+      [: recs task-table  p total 20 s" /tasks" pager ;] html string 200 r respond-html ;
+  ```
 
 Each value goes in as a value: text a user typed is one string in the query whatever is in it - a quote, a brace -
 where JSON's text put together by hand (`format`) would let it end the string and say a condition of its own.
