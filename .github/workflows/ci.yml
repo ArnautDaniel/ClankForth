@@ -29,19 +29,6 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
         run: cd build && ctest --output-on-failure
-      - name: (temporary) test_placement 40 times as ctest runs it; a crash's core read by gdb
-        if: always() && matrix.compiler == 'gcc' && matrix.flags == ''
-        run: |
-          sudo apt-get install -y gdb >/dev/null
-          sudo sysctl -w kernel.core_pattern=/tmp/core.%p >/dev/null
-          ulimit -c unlimited
-          cd build && for i in $(seq 1 40); do
-            ./clankforth ../tests/test_placement.fs > out.$i.txt 2>&1; rc=$?
-            if [ $rc -ne 0 ]; then echo "=== run $i: status $rc"; tail -5 out.$i.txt
-              for c in /tmp/core.*; do [ -f "$c" ] && gdb -batch -ex "info threads" -ex "thread apply all bt 25" ./clankforth "$c" 2>&1 | tail -150; rm -f "$c"; done
-            fi
-          done
-          echo "runs done"
       - name: Test, each actor's region looked through at every handler's end (what its state doesn't name, let go at once)
         env:
           ASAN_OPTIONS: detect_leaks=0

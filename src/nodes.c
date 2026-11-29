@@ -70,6 +70,10 @@ static Node sNodes[NODES_MAX];
 static struct { char name[FORTH_ACTOR_NAME_MAX + 1]; Cell address; } sNames[NODE_NAMES_MAX];
 /* (the tables: taken, then a node's own lock - never the other way round) */
 static pthread_mutex_t sTable = PTHREAD_MUTEX_INITIALIZER;
+/* start-node's threads still running, the table's lock guarding it: the program's end waits for them (forth_nodes_end)
+ * - a process ended under them ran the C library's and mimalloc's exit with a node still in its loop */
+static int sThreads;
+static pthread_cond_t sThreadsDone = PTHREAD_COND_INITIALIZER;
 
 static int place_of(int number) { return (number - 1) % NODES_MAX; }
 
@@ -465,7 +469,53 @@ static void *node_main(void *arg) {
         }
     }
     forth_free(f);
+    pthread_mutex_lock(&sTable);
+    sThreads--;
+    pthread_cond_broadcast(&sThreadsDone);
+    pthread_mutex_unlock(&sTable);
     return NULL;
+}
+
+/* the program's Forth ending (not a started node's own): every node start-node made told to stop (as stop-node
+ * does), and waited for - at most ms - so none is in its loop as the process ends under it */
+void forth_nodes_end(Forth *f, long ms) {
+    struct timespec until;
+    int i;
+    Node *self = node_locked(f->node);
+
+    if (self != NULL) {
+        int started_one = self->started;
+
+        pthread_mutex_unlock(&self->lock);
+        if (started_one) {
+            return;
+        }
+    }
+
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += ms / 1000;
+    until.tv_nsec += (ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000L;
+    }
+    pthread_mutex_lock(&sTable);
+    for (i = 0; i < NODES_MAX; i++) {   /* (the table's lock, then each node's: the order every taker keeps) */
+        Node *n = &sNodes[i];
+
+        if (n->f != NULL && n->started) {
+            pthread_mutex_lock(&n->lock);
+            n->stopping = 1;
+            pthread_cond_signal(&n->arrived);
+            if (n->wake != NULL) {
+                n->wake(n->wake_ctx);
+            }
+            pthread_mutex_unlock(&n->lock);
+        }
+    }
+    while (sThreads > 0 && pthread_cond_timedwait(&sThreadsDone, &sTable, &until) == 0) {
+    }
+    pthread_mutex_unlock(&sTable);
 }
 
 static void started(int number) {   /* (its loop is start-node's: stop-node may end it) */
@@ -525,7 +575,13 @@ static void p_start_node(Forth *f, Word *w) {   /* start-node ( addr len -- node
     started(number);
     s->f = g;
     snprintf(s->vocab, sizeof(s->vocab), "%.*s", (int)len, vocab);
+    pthread_mutex_lock(&sTable);
+    sThreads++;
+    pthread_mutex_unlock(&sTable);
     if (pthread_create(&thread, NULL, node_main, s) != 0) {
+        pthread_mutex_lock(&sTable);
+        sThreads--;
+        pthread_mutex_unlock(&sTable);
         forth_free(g);
         free(s);
         forth_error(f, "start-node: no thread for it");

@@ -41,6 +41,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
     head and a body a byte a packet cost a third of a node's thread for one client; now the length needed is kept
     and nothing is read till it has come (6%). A 1.0 request with a Transfer-Encoding is a 400 (RFC 9112).
   - docs/sql.md: `sql-forbid` reads the SQL's text - a guardrail, not a boundary (dynamic SQL gets past it).
+  - The program's end waited for no node `start-node` made: their threads ran on as the process ended under them -
+    the C library's and mimalloc's exit beneath a node still in its loop (CI's gcc build crashed so, now and then,
+    as `test_placement` ended). Now the program's Forth, freed, tells each to stop and waits for it (2 s at most).
 
 - **Web niceties.**
   - `http.test`: a router's requests answered without a socket - `s" /users/42" site test-get`, then

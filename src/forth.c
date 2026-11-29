@@ -5650,10 +5650,12 @@ Forth *forth_new(size_t dict_bytes) {
     return f;
 }
 
+#define NODES_END_MS 2000   /* a program ending: how long its started nodes are waited for to leave their loops */
 void forth_free(Forth *f) {
     if (sCrashForth == f) {
         sCrashForth = NULL;
     }
+    forth_nodes_end(f, NODES_END_MS);   /* (the program's Forth: its started nodes out of their loops first) */
     forth_actors_free(f);   /* (first: those on other nodes watching its actors told they are gone) */
     forth_net_free(f);      /* (before the node: no other thread wakes its loop after) */
     forth_system_free(f);
