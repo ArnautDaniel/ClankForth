@@ -29,6 +29,7 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   - `map-each`: a change under the walk caught by a count of changes (as many added as taken away, the map packed
     between, skipped entries silently). A stack comment longer than is kept (130 items) is taken as varying, not
     miscounted. `listen` made room before taking its lock (an out-of-memory error there left every later one stuck).
+  - docs/sql.md and watch.fs gave `>>watcher`'s order backwards: `db watcher >>watcher drop` (Atlas's R17-2).
 
 ## 0.9.0 - 2026-11-29
 

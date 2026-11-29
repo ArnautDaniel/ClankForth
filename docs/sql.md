@@ -236,7 +236,8 @@ SQL Server pushes nothing a login without schema rights can turn on, so a watche
 - **One watcher for a server's nodes**: the actors told may be on other nodes than the watcher (they give it
   `self address`, as `sql-watch` and `model-watch` do: pass them the watcher's `address`). One on another node is
   monitored - only its own node can say whether it is alive - and taken off every watch when it dies or its node
-  ends. A node's own db tells that watcher of its writes once it is given it: `watcher-address db >>watcher`.
+  ends. A node's own db tells that watcher of its writes once it is given it: `db watcher >>watcher drop` - the
+  db first, the watcher's address after (`>>watcher ( db watcher -- db )`, an accessor: `USING: accessors ;`).
 - A round's looks go as one request - a statement and a result set for each watch, `sql-watch-batch` (100) of them
   at most a request - so a round costs a round trip, not one a watch. A round of several requests sends them at
   once, on as many of the pool's connections as it has (`sql-reply-all`): as long as the slowest, and those

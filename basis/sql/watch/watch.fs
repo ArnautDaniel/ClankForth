@@ -17,7 +17,7 @@
 \ A watch whose watchers are all gone is dropped: a database looked at by nobody can pause (Azure serverless).
 \ A watcher may be on another node than the actors it tells (one watcher for a server's nodes: `self address` is
 \ what they give it): theirs are monitored, and taken off every watch as they die or their node ends. Another
-\ node's db tells it of its writes too: `watcher db >>watcher` there, with the watcher's address.
+\ node's db tells it of its writes too: `db watcher >>watcher drop` there (the db first), with the watcher's address.
 \ Coarse by design: one notice per watch per look, whatever changed in it - a view reloads what it shows. Writes
 \ elsewhere (another node, another program) are seen at the next look.
 IN: sql.watch
