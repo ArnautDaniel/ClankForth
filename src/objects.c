@@ -133,6 +133,8 @@ typedef struct Region {
                          * with them) */
     int ngone;
     Cell build;         /* the bytes `build` is gathering in it (`%` adds to the innermost), 0 none */
+    int build_in;       /* the innermost region around it with a build (none past an actor's): 0 none - every `%`
+                         * looked for it, a region at a time */
     Cell build_mark;    /* a cell kept with them, for the words that build (html's: an element's start tag open) */
 } Region;
 
@@ -168,7 +170,6 @@ struct ForthObjects {
     long long moving_since;   /* ... and when it looked last */
     void *pool[POOL_CLASSES];   /* blocks let go, kept for the next object of their size (each holds the next) */
     int pooled[POOL_CLASSES];   /* how many of each */
-    uint64_t hash_seed;   /* s-hash's: this Forth's own, random (0: not made yet) */
     uint64_t map_key[2];  /* the maps' hashes' key: this Forth's own, random - a client that names a map's keys (a
                            * JSON object's) can't choose ones that all hash alike */
 };
@@ -379,8 +380,15 @@ static inline ObjectSlot *object_slot(Forth *f, const void *p) { return object_o
  * string's reference, the text its first n bytes: seen here with no call (forth_string_arg's own way round, for the
  * words of this file - nearly every text they are given is a string's) */
 static inline const char *text_at(Forth *f, Cell a, Cell n, const char *word, size_t *len) {
-    const ObjectSlot *sl = object_of(f, a);
+    const ObjectSlot *sl;
 
+    /* (text in the dictionary - every s" ...'s - is all there: what the check of an address would find, with no
+     *  call. A reference is past every address, so none is taken for one here) */
+    if ((const uint8_t *)a >= f->mem && (const uint8_t *)a < f->end && (UCell)n <= (UCell)(f->end - (const uint8_t *)a)) {
+        *len = (size_t)n;
+        return (const char *)a;
+    }
+    sl = object_of(f, a);
     if (sl != NULL && sl->kind == OBJ_STRING && (UCell)n <= sl->size) {
         *len = (size_t)n;
         return sl->at;
@@ -659,6 +667,8 @@ static int region_new(Forth *f, int parent, int lasting) {
     o->regions[i].ngone = 0;
     o->regions[i].build = 0;
     o->regions[i].build_mark = 0;
+    o->regions[i].build_in = parent > 0 && !o->regions[parent].lasting
+                             ? (o->regions[parent].build != 0 ? parent : o->regions[parent].build_in) : 0;
     return i;
 }
 
@@ -1870,11 +1880,13 @@ static int build_region(Forth *f, const char *word) {   /* the innermost build's
     const struct ForthObjects *o = f->objects;
     int r = f->t->region;
 
-    while (o != NULL && r > 0 && !o->regions[r].lasting) {
+    if (o != NULL && r > 0 && !o->regions[r].lasting) {
         if (o->regions[r].build != 0) {
             return r;
         }
-        r = o->regions[r].parent;
+        if (o->regions[r].build_in != 0) {
+            return o->regions[r].build_in;
+        }
     }
     forth_error(f, "%s: only inside build ([: ... ;] build)", word);
 }
@@ -1886,6 +1898,16 @@ static Cell building(Forth *f, const char *word) {   /* (the region first: there
         forth_error(f, "%s: what was being built was let go (build-at's bytes are the build's own)", word);
     }
     return f->objects->regions[r].build;
+}
+/* ... its buffer itself (one look: building's reference, looked up again, was a third of %s's work) */
+static Bytes *building_bytes(Forth *f, const char *word) {
+    int r = build_region(f, word);
+    const ObjectSlot *sl = object_of(f, f->objects->regions[r].build);
+
+    if (sl == NULL || sl->kind != OBJ_BYTES) {
+        forth_error(f, "%s: what was being built was let go (build-at's bytes are the build's own)", word);
+    }
+    return sl->at;
 }
 PRIM(p_build_mark) {   /* ( -- x ) */
     int r = build_region(f, "build-mark@");
@@ -1946,7 +1968,7 @@ PRIM(p_pct_part) {   /* %part ( seq from to -- ) those of its items onto what is
     seq_add_all(f, object_of(f, b), object_of(f, x), from, to, "%part");
 }
 PRIM(p_pct_s) {   /* %s ( a n -- ) the bytes of addr len onto what is being built */
-    Bytes *b = bytes_arg(f, building(f, "%s"), "%s");
+    Bytes *b = building_bytes(f, "%s");
     Cell n = POP(), a = POP();
     size_t len;
     const char *s = text_at(f, a, n, "%s", &len);
@@ -1991,7 +2013,7 @@ static size_t number_text(char *out, UCell u, int negative, int base, int upper)
 static size_t cell_text(char *out, Cell x) { return number_text(out, x < 0 ? (UCell)0 - (UCell)x : (UCell)x, x < 0, DECIMAL, 0); }
 
 PRIM(p_pct_n) {   /* %n ( n -- ) the number in decimal onto what is being built */
-    Bytes *b = bytes_arg(f, building(f, "%n"), "%n");
+    Bytes *b = building_bytes(f, "%n");
     char digits[NUMBER_TEXT_MAX];
     int len = (int)cell_text(digits, POP());
 
@@ -2000,7 +2022,7 @@ PRIM(p_pct_n) {   /* %n ( n -- ) the number in decimal onto what is being built 
     b->n += len;
 }
 PRIM(p_pct_c) {   /* %c ( c -- ) a byte onto what is being built */
-    Bytes *b = bytes_arg(f, building(f, "%c"), "%c");
+    Bytes *b = building_bytes(f, "%c");
     uint8_t c = byte_of(f, POP(), "%c");
 
     bytes_room(f, b, 1);
@@ -2315,14 +2337,23 @@ static int slot_name(Forth *f, const char *s, size_t n, int is_float) {
     return -(++t->nnames);   /* (new: its accessors to be made) */
 }
 
-static Cell *tuple_slot(Forth *f, Word *w, Cell obj) {   /* the accessor w's slot in obj */
+/* the accessor w's slot in obj. Its place in the class an accessor was last used on is kept in the word (most are
+ * used on one class): the slots looked through by name at every use - a request's are nineteen - were most of an
+ * accessor's work. (A class is never freed while its Forth lives: a pointer kept is no other class's.) */
+static Cell *tuple_slot(Forth *f, Word *w, Cell obj) {
     Cell *t = tuple_arg(f, obj, w->name);
     TupleClass *c = (TupleClass *)t[0];
-    int at = slot_at(c, (int)w->body[0]);
+    int at;
 
+    if ((TupleClass *)w->body[1] == c) {
+        return &t[w->body[2]];
+    }
+    at = slot_at(c, (int)w->body[0]);
     if (at < 0) {
         forth_error(f, "%s: %s has no slot %s", w->name, c->name, f->tuples->names[w->body[0]].name);
     }
+    w->body[1] = (Cell)c;
+    w->body[2] = at;
     return &t[at];
 }
 static void doreader(Forth *f, Word *w) {   /* x>> ( obj -- x ) */
@@ -2416,6 +2447,8 @@ static void accessor(Forth *f, const char *fmt, const char *name, Code code, int
     }
     w = forth_new_word(f, buf, strlen(buf), code);
     forth_comma(f, slot);
+    forth_comma(f, 0);   /* (the class it was last used on, and the slot's place there: tuple_slot) */
+    forth_comma(f, 0);
     if (effect != NULL) {
         forth_set_effect(f, w, effect);
     } else {
@@ -2767,12 +2800,13 @@ PRIM(p_to_string) {   /* >string ( addr len -- s len ) a copy that lasts (an obj
 }
 PRIM(p_string) {   /* string ( s -- s len ) a string object as text: itself, and its length */
     Cell x = POP();
+    const ObjectSlot *sl = object_of(f, x);
 
-    if (object_of(f, x) == NULL || object_of(f, x)->kind != OBJ_SLICE) {   /* (a slice: text as a string is) */
-        (void)object_arg(f, x, OBJ_STRING, "string");
+    if (sl == NULL || (sl->kind != OBJ_STRING && sl->kind != OBJ_SLICE)) {   /* (a slice: text as a string is) */
+        (void)object_arg(f, x, OBJ_STRING, "string");   /* (the error) */
     }
     PUSH(x);   /* (its reference is text wherever text is taken, and what dispose lets go; s-bytes: its address) */
-    PUSH(object_of(f, x)->size);
+    PUSH(sl->size);
 }
 /* s-bytes ( a n -- addr n ) text's bytes, by their address: for the words that read memory (c@, move). Text is
  * `a n` - and a is an address, or a string's (a byte buffer's) reference: what `string` and every word that makes
@@ -2975,6 +3009,23 @@ static int ends_with(Forth *f, int at_start, const char *word) {   /* s-starts? 
     const char *s1 = text_at(f, a1, n1, word, &l1), *s2 = text_at(f, a2, n2, word, &l2);
 
     return l2 <= l1 && memcmp(at_start ? s1 : s1 + l1 - l2, s2, l2) == 0;
+}
+/* s=ci ( a n a2 n2 -- flag ) the same text, ASCII letters' case aside: a header's name, a scheme, a token - with no
+ * lower-cased copy of either made to compare */
+PRIM(p_s_eq_ci) {
+    Cell n2 = POP(), a2 = POP(), n = POP(), a = POP();
+    size_t len, len2, i;
+    const char *s = text_at(f, a, n, "s=ci", &len), *t = text_at(f, a2, n2, "s=ci", &len2);
+
+    for (i = 0; i < len && len == len2; i++) {
+        unsigned char x = (unsigned char)s[i], y = (unsigned char)t[i];
+
+        if (x != y && ((x | 0x20) != (y | 0x20) || (x | 0x20) < 'a' || (x | 0x20) > 'z')) {
+            break;
+        }
+    }
+    forth_worked(f, i, WORK_FAST);
+    PUSH(len == len2 && i == len ? -1 : 0);
 }
 PRIM(p_s_starts) { PUSH(ends_with(f, 1, "s-starts?") ? -1 : 0); }
 PRIM(p_s_ends) { PUSH(ends_with(f, 0, "s-ends?") ? -1 : 0); }
@@ -4214,21 +4265,14 @@ PRIM(p_s_move_before) {
  * seed of its own: no one outside can make two texts of one number, nor is the number another run's). For telling
  * whether a text is the one seen before without keeping it; quick (a few instructions a byte, where SHA-256 takes
  * sixty). Not for secrets, nor to be kept in a file. */
-PRIM(p_s_hash) {
-    struct ForthObjects *o = objects(f);
-    Key k = text_arg(f, "s-hash");
-    uint64_t h;
-    size_t i;
+PRIM(p_s_hash) {   /* (the maps' own hash, keyed by this Forth's random key: eight bytes a round. It was a key's
+                     *  hash for nothing - text_arg's - then a byte at a time: a live page's regions, every event) */
+    Cell n = POP(), a = POP();
+    size_t len;
+    const char *s = text_at(f, a, n, "s-hash", &len);
 
-    while (o->hash_seed == 0) {
-        forth_secure_random(f, (uint8_t *)&o->hash_seed, sizeof(o->hash_seed));
-    }
-    h = HASH_OFFSET ^ o->hash_seed;
-    forth_worked(f, k.len, WORK_BYTES);
-    for (i = 0; i < k.len; i++) {
-        h = (h ^ (uint8_t)k.text[i]) * HASH_PRIME;
-    }
-    PUSH(hash_cell((Cell)h));
+    forth_worked(f, len, WORK_BYTES);
+    PUSH((Cell)hash_bytes(f, s, len));
 }
 PRIM(p_map_size) { PUSH(map_arg(f, POP(), "map-size")->live); }   /* ( m -- n ) */
 PRIM(p_map_clear) { map_clear(f, map_arg(f, POP(), "map-clear")); }   /* ( m -- ) */
@@ -5810,7 +5854,7 @@ void forth_objects_words(Forth *f) {
         {"string>float", p_string_to_float, "( a len -- flag ) ( F: -- F: x )"},
         {"s-find", p_s_find, "( a n a2 n2 -- i )"}, {"s-under", p_s_under, "( a n c -- i )"}, {"s-find-last", p_s_find_last, "( a n a2 n2 -- i )"},
         {"s-marked", p_s_marked, "( a n table -- i )"}, {"crlf-lines?", p_crlf_lines_q, "( a n -- flag )"}, {"s-bytes", p_s_bytes, "( a n -- addr n )"}, {"s-slice", p_s_slice, "( a n i len -- a' n' )"},
-        {"s-trim", p_s_trim, "( a n -- a' n' )"}, {"s-starts?", p_s_starts, "( a n a2 n2 -- flag )"},
+        {"s-trim", p_s_trim, "( a n -- a' n' )"}, {"s-starts?", p_s_starts, "( a n a2 n2 -- flag )"}, {"s=ci", p_s_eq_ci, "( a n a2 n2 -- flag )"},
         {"s-ends?", p_s_ends, "( a n a2 n2 -- flag )"}, {"s-upper", p_s_upper, "( a n -- a' n )"},
         {"s-lower", p_s_lower, "( a n -- a' n )"}, {"s-split", p_s_split, "( a n a2 n2 -- l )"},
         {"s-join", p_s_join, "( l a n -- a' n' )"},

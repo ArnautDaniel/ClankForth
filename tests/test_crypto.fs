@@ -108,4 +108,9 @@ T{ s" pw" s" pbkdf2-sha256$99999999999999999999$AA==$AA==" check-password -> fal
 T{ s" pw" s" pbkdf2-sha256$999999999999$AA==$AA==" check-password -> false }T   \ (hours of work asked for: not done)
 T{ s" pw" s" pbkdf2-sha256$$10$AA==$AA==" check-password  s" pw" s" pbkdf2-sha256$1.5$AA==$AA==" check-password -> false false }T
 
+testing uuid4's version and variant: its 15th character 4, its 20th one of 8 9 a b - a hundred times
+: uuid-shaped? ( a n -- flag )  {: a n :}  a n 14 1 s-slice s" 4" s=  s" 89ab" a n 19 1 s-slice s-find 0>= and  n 36 = and ;
+: well-formed ( -- flag )  true  100 0 do  uuid4 2dup uuid-shaped? rot dispose nip and  loop ;
+T{ well-formed -> true }T
+
 test-summary

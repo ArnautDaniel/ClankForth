@@ -38,14 +38,15 @@ s\" \r\n\r\n" >string drop permanent constant blank-line
 \ streaming: how its body goes, once respond-start began it; taken: the connection is another protocol's now (a
 \ WebSocket's); data: its route's (route-with); attrs: what the handler and the words around it keep for the request
 \ (req-attr: its session, its user ...); typed: the Content-Type said (a string), or 0
-TUPLE: request  method path query version headers body params conn out status keep typed streaming taken data attrs ;
+TUPLE: request  method path query version headers body params conn out status keep typed streaming taken data attrs
+    coded ;   \ (coded: a Content-Encoding said by the handler - its body not gzipped again)
 
 : empty-string ( -- s )  s" " >string drop ;
 s" " >string drop permanent constant no-text   \ (what a request's text is till it is read: one string, every request's)
 \ A request with nothing in it, then what a new one holds - apart, so a connection's actor can keep the request
 \ itself (its last words see it) while what it holds is the scratch region's: rescued whole, a kept connection's
 \ actor held every request's strings and maps till the connection ended (`dispose` frees the tuple, not its slots').
-: blank-request ( -- req )  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 <request> ;
+: blank-request ( -- req )  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 <request> ;
 : fill-request ( conn req -- req )
     swap >>conn  no-text >>method  no-text >>path  no-text >>query  no-text >>version
     <map> >>headers  no-text >>body  <map> >>params  <bytes> >>out  <map> >>attrs ;
@@ -73,9 +74,11 @@ s" " >string drop permanent constant no-text   \ (what a request's text is till 
 : req-attr! ( x name n req -- )  attrs>> s-at! ;
 
 \ a header in a map of them (names lower-cased), by its name in any case (http.client's answers' too)
+[: dup [char] A >=  swap [char] Z <= and ;] byte-class capitals
 : header-of ( name n m -- a n true | false )
-    {: a n m | k :}  a n s-lower drop to k
-    k string m s-at  k dispose
+    {: a n m | k :}
+    a n capitals s-marked n = if  a n m s-at   \ (lower-case already, as a program's names mostly are: no copy)
+    else  a n s-lower drop to k  k string m s-at  k dispose  then
     dup if  drop string true  then ;
 : req-header ( name n req -- a n true | false )  headers>> header-of ;
 
@@ -145,7 +148,8 @@ PRIVATE>
     v vn crlf-free? 0=  k kn crlf-free? 0= or  kn 0= or abort" header!: a CR, LF or NUL in a header (or no name)"
     r out>> to out
     k kn out b-append  s" : " out b-append  v vn out b-append  s\" \r\n" out b-append
-    k kn s-lower {: l ln :}  l ln s" content-type" s= if  r v vn >string drop >>typed drop  then  l dispose ;
+    k kn s" content-type" s=ci if  r v vn >string drop >>typed drop  then
+    k kn s" content-encoding" s=ci if  r true >>coded drop  then ;
 : content-type! ( a n req -- )  s" Content-Type" rot header! ;   \ (header! sees its name, any case: typed)
 
 \ a formatted piece of the answer's head, added to b
@@ -199,8 +203,7 @@ PRIVATE>
     {: r | yes :}  s" accept-encoding" r req-header 0= if  false exit  then  {: ha hn :}
     [: ha hn s-lower >seq " ," split [: gzip-wanted? ;] any? to yes ;] with-scratch
     yes ;
-: encoded? ( req -- flag )   \ (one the handler said, in any case: as it is)
-    out>> b-data s-lower {: o on :}  o on s" content-encoding:" s-find 0>=  o dispose ;
+: encoded? ( req -- flag )  coded>> ;   \ (one the handler said, in any case: as it is)
 \ the body gzipped, if it should be: long enough, compressible, a client that takes it, a status with a body
 : gzipped ( a n status req -- a' n' )
     {: a n status r :}

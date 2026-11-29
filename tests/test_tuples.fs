@@ -77,4 +77,11 @@ T{ long-slot  error-message s" too long" s-find 0>= -> true true }T
 T{ after-the-error  s" after-the-error" in-this-vocabulary? -> 42 true }T
 T{ s" TUPLE: thing2 a-slot-name-far-too-long-for-its-accessors ;" ' evaluate catch 0<> nip nip -> true }T   \ (said again: no slot made of it the first time)
 
+testing an accessor used on two classes in turn: each its own slot (the place it keeps is for the class it last saw)
+TUPLE: first-shape  aa bb cc ;
+TUPLE: second-shape  cc dd ;
+: both-cc ( -- a b a' )   \ cc>> of one, of the other, of the first again
+    1 2 3 <first-shape> {: p :}  4 5 <second-shape> {: q :}  p cc>>  q cc>>  p cc>>  p dispose  q dispose ;
+T{ both-cc -> 3 4 3 }T
+
 test-summary

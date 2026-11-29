@@ -8,7 +8,7 @@ USING: crypto base64 checksums ;
 <PRIVATE
 32 constant token-bytes
 16 constant uuid-bytes
-6 constant version-at   8 constant variant-at   \ (a UUID's bytes holding its version, its variant)
+8 constant variant-at   \ (the UUID's byte holding its variant)
 46 constant dot
 PRIVATE>
 
@@ -17,15 +17,16 @@ PRIVATE>
 \ so many random bytes as hex digits (a new string)
 : random-hex ( n -- s len )  random-bytes {: s n :}  s n >hex  s dispose ;
 
-\ a random UUID (RFC 9562, version 4): 8-4-4-4-12 hex digits (a new string)
-: uuid-byte ( c i -- c' )   \ the version's and the variant's bits set in their bytes
-    {: c i :}  i version-at = if  c $0f and $40 or  exit  then  i variant-at = if  c $3f and $80 or  exit  then  c ;
+\ a random UUID (RFC 9562, version 4): 8-4-4-4-12 hex digits (a new string). Its version (4) is its 13th digit and
+\ its variant (binary 10) the top of its 17th: those written as they are, the random bits round them as they came
 : uuid4 ( -- s len )
-    {: | made :}
-    [: uuid-bytes random-bytes drop [: uuid-byte ;] map-index string >hex {: h hn :}
-       h hn 0 8 s-slice  h hn 8 4 s-slice  h hn 12 4 s-slice  h hn 16 4 s-slice  h hn 20 12 s-slice
-       s" {s}-{s}-{s}-{s}-{s}" format drop rescue to made ;] with-scratch
-    made string ;
+    uuid-bytes random-bytes {: r rn :}  r rn >hex {: h hn :}
+    variant-at r nth 4 rshift 3 and {: v :}   \ (the variant's digit: 8 9 a b)
+    [:  h hn 0 8 s-slice %s  [char] - %c  h hn 8 4 s-slice %s  [char] - %c
+        [char] 4 %c  h hn 13 3 s-slice %s  [char] - %c
+        v 2 < if  [char] 8 v +  else  [char] a v + 2 -  then %c  h hn 17 3 s-slice %s  [char] - %c
+        h hn 20 12 s-slice %s ;] build {: s :}
+    r dispose  h dispose  s string ;
 
 \ the text with its MAC by the key after a dot (a new string): a value given out that comes back as it was, or is
 \ known not to (a cookie's: the user it is for, an expiry). Not secret - signed: put nothing in it to hide.

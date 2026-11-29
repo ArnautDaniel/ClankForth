@@ -86,4 +86,27 @@ T{ s\" <script>var a = '</scriptx>';</script><a href=\"{u}\">y</a>" compiles? ->
 T{ s\" <script>f('</scriptx>', \"{u}\")</script>" compiles? -> false }T   \ (script still: a hole there is refused)
 T{ s\" <script>f()</script ><b>{u}</b>" compiles? -> true }T
 
+testing a block's branches each leave the HTML in one place, or the template is refused (only one is written: a hole
+testing  after the block was checked for where the branches read one after another left it)
+: block-link ( text n json n -- a n )   \ a template of the text made, run on the JSON: what it wrote
+    {: ta tn ja jn :}  ta tn s" block-made" template-text  [: ja jn json> s" block-made" evaluate ;] html string ;
+T{ s\" <a href=\"{#if rel}/{/if}{u}\">x</a>" s\" {\"rel\":false,\"u\":\"javascript:alert(1)\"}" block-link
+   s" javascript" s-find -> -1 }T
+T{ s\" <a href=\"{#if x}{#else}/{/if}{u}\">x</a>" s\" {\"x\":true,\"u\":\"javascript:alert(1)\"}" block-link
+   s" javascript" s-find -> -1 }T
+T{ s\" <a href=\"{#each xs}/{/each}{u}\">x</a>" s\" {\"xs\":[],\"u\":\"javascript:alert(1)\"}" block-link
+   s" javascript" s-find -> -1 }T
+T{ s\" <a {#if x}href{#else}title{/if}=\"{u}\">x</a>" compiles? -> false }T          \ (a block inside a tag)
+T{ s\" <{#if x}script{#else}b{/if}>{u}</script>" compiles? -> false }T
+T{ s\" {#if x}<a href=\"{/if}{u}\">" compiles? -> false }T                            \ (a quote opened in one way)
+T{ s\" <a href=\"{#if x}\" title=\"{#else}{/if}{u}\">" compiles? -> false }T          \ (... another attribute)
+T{ s\" <ul>{#each xs}<li>{.}</li>{/each}</ul><a href=\"{#if x}/a{#else}/b{/if}\">{t}</a>" compiles? -> true }T
+testing a script with <!-- in it: refused (a browser's escaped states: its first </script> may not end it)
+T{ s\" <script><!--<script></script>{u}</script>" compiles? -> false }T
+T{ s\" <script>if (a < b) f()</script>{u}" compiles? -> true }T
+testing a URL hole's null, false, true and float: as a hole anywhere else (null and false nothing) - not an error
+T{ s\" <a href=\"{n}\">x</a>" s\" {\"n\":null}" block-link s\" <a href=\"\">x</a>" s= -> true }T
+T{ s\" <a href=\"{n}\">x</a>" s\" {\"n\":1.5}" block-link s\" <a href=\"1.5\">x</a>" s= -> true }T
+T{ s\" <a href=\"{n}\">x</a>" s\" {\"n\":true}" block-link s\" <a href=\"true\">x</a>" s= -> true }T
+
 test-summary

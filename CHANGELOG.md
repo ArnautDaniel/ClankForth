@@ -9,6 +9,32 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **A performance and bug sweep.** Measured with callgrind on the work-queue example's pages (a list page, a task's
+  page, the stylesheet, signed in; 100 rounds): 166.6 million instructions -> 138.6 million (-17%); the bench's two
+  requests (`bench/http`) 213,045 -> 177,987 a pair (-16%).
+  - An HTTP connection's actor ends itself in its handler - and its task (11 KB of stacks) was freed, not kept: every
+    connection's was a new one, zeroed. A handler that is over gives its task back first.
+  - `read-file` read a 2 KB file into 64 KB, then grew that to 128 - the 64 copied - to find its end: sized first now.
+  - Text in the dictionary (every `s" ..."`) given to a word that takes text went through a call that checked the
+    address: now no call. An accessor (`name>>`) looked its slot up by name at every use: it keeps the place it found
+    for the class it last saw. `%s` found the build's buffer by walking the regions out and looking it up twice: each
+    region knows the build round it. `string` looked its object up three times. `s-hash` hashed its text twice (the
+    second a byte at a time): once, eight bytes a round.
+  - A header looked up by a lower-case name (`s" cookie" r req-header`) made a lower-cased copy each time; `header!`
+    another; and every answer lower-cased all its headers to see if one was Content-Encoding. `s=ci ( a n a2 n2 --
+    flag )` compares with no copy.
+  - From the change to sequences, words slower than before it: `url-encode` made a string for every byte it escaped
+    (plain text 776 ns -> 141); `url-decode` copied the text through a quotation to turn `+` into spaces (632 -> 400,
+    escaped text); `uuid4` (1257 -> 700) and `http-date>`'s month (505 -> 300) - each now as fast as before it, or
+    faster.
+  - Bugs, html.templates: a block's branches were read one after the other as if all were written, so a hole after
+    `{#if x}/{/if}` in a link was taken for a later part of the URL - `javascript:` went through unchecked; and
+    `<a {#if x}href{#else}title{/if}="{u}">` was read as an attribute "hreftitle". Each way through a block must now
+    leave the HTML in one place, or the template is refused; a block inside a tag, outside a quoted value, is refused.
+    `<!--` in a script is refused (a browser's escaped states read past the first `</script>`). A URL hole's null,
+    false, true or float was an error that failed the page: as a hole anywhere else, now.
+  Not changed (measured, no gain): the object pool's size.
+
 - **A security sweep** (one review: who can send what, and what it costs - each finding run first).
   - A database of 150,000 records took 40 s to open, and the time grew as the square of its size: each line of its
     file was a look for a tab through every line after it (from the change to sequences). A quarter of a second

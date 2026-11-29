@@ -38,6 +38,9 @@ PRIVATE>
 : (tpl-url-hole) ( v path n -- )   \ a hole a URL attribute's value begins with: as url-attr= checks it
     (tpl-field) 0= if  exit  then  {: x :}
     x string? if  x string url-text exit  then
+    x json-true = if  s" true" url-text exit  then   \ (as a hole anywhere else: an optional link's null is no error)
+    x json-false =  x json-null = or if  exit  then
+    x json-float instance? if  x value>> f>exact url-text exit  then
     x object? if  true s" template: a URL's hole is a list or an object" (abort")  then
     x number ;
 : (tpl-hole) ( v path n -- )
@@ -146,7 +149,11 @@ variable in-entity                                       \ browser drops before 
                 prev1 @ [char] - =  prev2 @ [char] - = and
                 prev1 @ [char] ! =  prev2 @ [char] - = and  prev3 @ [char] - = and  or if  in-text html-state !  then
             then  endof
-        in-raw of  c [char] < = if  a n i 1+ raw-ends? if  end-tag html-state !  then  then  endof
+        in-raw of  c [char] < = if
+            raw-script @  a n i 1+ s" !--" ahead? and if   \ (<!-- in a script: a browser's escaped states, where the
+                i s" <!-- inside a <script> (a browser may read past its </script>: leave it out)" tpl-error  \  first
+            then                                                                                             \  </script> may not end it)
+            a n i 1+ raw-ends? if  end-tag html-state !  then  then  endof
     endcase
     prev2 @ prev3 !  prev1 @ prev2 !  c prev1 ! ;
 : scan ( a n -- )  {: a n :}  a n >seq [: {: c i :}  a n c i step ;] each-index ;
@@ -208,6 +215,44 @@ create blocks 64 cells allot   create block-at 64 cells allot   variable nblocks
 : top-block ( -- kind )  nblocks @ 0= if  0  else  blocks nblocks @ 1- cells + @  then ;
 : close-block ( -- )  -1 nblocks +! ;
 
+\ A block's branches are read one after the other, but only one is written (or the body none, once, many times): so
+\ where a hole is after a block is where each branch leaves it. The scan's state is kept as a block opens, put back
+\ for {#else}, and at its end each way through must leave the HTML in one place - the same state, attribute and tag
+\ (else refused: a hole after it could be in another place than the one it was checked for); a value's start is
+\ where any branch may leave it. A block that opens inside a tag but outside a quoted value is refused outright.
+8 constant snap-cells   56 constant snap-bytes   \ (state raw value-start entity prev1-3 attr-length; attr, tag-name)
+create opened-snaps 64 snap-cells cells snap-bytes + * allot
+create branch-snaps 64 snap-cells cells snap-bytes + * allot
+create taken-else 64 cells allot
+: snap-at ( base -- addr )  nblocks @ 1- snap-cells cells snap-bytes + * + ;
+: snap ( addr -- )
+    {: p :}  html-state @ p !  raw-script @ p cell+ !  value-start @ p 2 cells + !  in-entity @ p 3 cells + !
+    prev1 @ p 4 cells + !  prev2 @ p 5 cells + !  prev3 @ p 6 cells + !
+    attr length p 7 cells + !  attr b-data p snap-cells cells + swap move
+    tag-name b-data p snap-cells cells + attr-max + swap move  tag-name length p snap-cells cells + attr-max + tag-max + c! ;
+: unsnap ( addr -- )
+    {: p :}  p @ html-state !  p cell+ @ raw-script !  p 2 cells + @ value-start !  p 3 cells + @ in-entity !
+    p 4 cells + @ prev1 !  p 5 cells + @ prev2 !  p 6 cells + @ prev3 !
+    attr clear  p snap-cells cells + p 7 cells + @ attr b-append
+    tag-name clear  p snap-cells cells + attr-max +  p snap-cells cells + attr-max + tag-max + c@  tag-name b-append ;
+: in-a-tag? ( state -- flag )   \ (the attribute and the tag's name matter only there)
+    {: st :}  st in-text <>  st in-comment <> and  st in-raw <> and ;
+: same-place? ( addr -- flag )   \ the scan now where it was then: its state, and in a tag its attribute and name
+    {: p :}  p @ html-state @ =  p cell+ @ raw-script @ = and  0= if  false exit  then
+    html-state @ in-a-tag? 0= if  true exit  then
+    p snap-cells cells + p 7 cells + @  attr b-data  s=
+    p snap-cells cells + attr-max +  p snap-cells cells + attr-max + tag-max + c@  tag-name b-data  s= and ;
+: merged ( addr at -- )   \ a block's end: the way through it now, and the one kept, in one place - else refused
+    {: p at :}
+    p same-place? 0= if  at s" a block whose ways through leave the HTML in different places (a tag, an attribute or a quote opened or closed in one of them)" tpl-error  then
+    p 2 cells + @ value-start @ or value-start !   \ (a value's start, if any way leaves it there)
+    p 3 cells + @ in-entity @ <> if  false in-entity !  true value-start !  then
+    p 4 cells + @ prev1 @ <> if  0 prev1 !  0 prev2 !  0 prev3 !  then ;
+: block-may-open ( at -- )
+    {: at :}  html-state @ {: st :}
+    st in-text =  st in-double = or  st in-single = or  st in-raw = or  st in-comment = or  0= if
+        at s" a block inside a tag, outside a quoted value (open it before the tag, or inside the value's quotes)" tpl-error
+    then ;
 : tag ( a n at -- )   \ {...}'s inside: a hole, or a block's start, else or end
     {: a n at :}
     a n s-trim to n to a
@@ -216,24 +261,30 @@ create blocks 64 cells allot   create block-at 64 cells allot   variable nblocks
         pa pn at ?path
         v pa pn path-arg  s" html.templates:(tpl-items) forth:[: " %s
         1 nesting +!  s" forth:{: " %s v s" :} " %s
-        each-block at open-block exit
+        at block-may-open  each-block at open-block  opened-snaps snap-at snap exit
     then
     a n s" #if" s-starts? if
         a n 3 n s-slice s-trim {: qa qn :}  qa qn at ?path
         v qa qn path-arg  s" html.templates:(tpl-truthy) forth:if " %s
-        if-block at open-block exit
+        at block-may-open  if-block at open-block  opened-snaps snap-at snap
+        false taken-else nblocks @ 1- cells + ! exit
     then
     a n s" #else" s= if
         top-block if-block <> if  at s" {#else} with no {#if} open" tpl-error  then
-        s" forth:else " %s  close-block  else-block at open-block exit
+        s" forth:else " %s
+        branch-snaps snap-at snap  opened-snaps snap-at unsnap   \ (the else read from where the if began)
+        true taken-else nblocks @ 1- cells + !
+        else-block blocks nblocks @ 1- cells + ! exit
     then
     a n s" /each" s= if
         top-block each-block <> if  at s" {/each} with no {#each} open" tpl-error  then
-        s" forth:;] forth:each " %s  -1 nesting +!  close-block exit
+        s" forth:;] forth:each " %s  -1 nesting +!
+        opened-snaps snap-at at merged  close-block exit
     then
     a n s" /if" s= if
         top-block dup if-block <>  swap else-block <> and if  at s" {/if} with no {#if} open" tpl-error  then
-        s" forth:then " %s  close-block exit
+        s" forth:then " %s
+        taken-else nblocks @ 1- cells + @ if  branch-snaps  else  opened-snaps  then snap-at at merged  close-block exit
     then
     a n s" #" s-starts?  a n s" /" s-starts? or if  at a n s" no such block: {{{s}}}" format tpl-error  then
     a n at ?path

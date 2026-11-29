@@ -124,8 +124,17 @@ static void run_slurp(ForthJob *j) {   /* in: a path; out: its bytes */
         job_failed(j, strerror(errno));
         return;
     }
+    if (fseek(in, 0, SEEK_END) == 0) {   /* (its size first, and a byte more: one read, its end seen, no copy. The
+                                          *  room was 64 KB, then 128 - the 64 copied - to find a 2 KB file's end) */
+        long size = ftell(in);
+
+        if (size >= 0 && (unsigned long)size < (unsigned long)SIZE_MAX - 1 && (j->out = malloc((size_t)size + 1)) != NULL) {
+            cap = (size_t)size + 1;
+        }
+        rewind(in);
+    }
     do {
-        if (cap - j->out_n < READ_CHUNK) {
+        if (cap == j->out_n) {   /* (full - a file that grew, a pipe's: room for more) */
             char *more = realloc(j->out, cap + READ_CHUNK);
 
             if (more == NULL) {
