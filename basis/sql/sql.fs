@@ -25,6 +25,7 @@ USING: actors net json accessors sql.tds supervisor ;
                                     \ only with no sessions open
 2100 constant sql-params-max        \ SQL Server's limit on a request's parameters
 67108864 value sql-response-max     \ an answer's bytes at most: more fails it
+65536 constant response-slack        \ (the connection reads this much past it: enough to see it was passed)
 
 \ ---- what to connect to ----
 \ host, port, user, password, database, the application's name (the server's sessions show it), TLS first (true) or
@@ -147,6 +148,8 @@ end-state
         default-packet-size over  s" net:tls-record-max!" find-word execute   \ (a TDS packet a TLS record: SQL Server reads them so)
     else  ha hn port connect  then
     sc-conn !
+    sql-response-max response-slack +  sc-conn @ net-input-max!   \ (what has come is read up to its limit: below the
+                                                                 \  answer's, one too long waited for the timeout)
     connecting sc-phase !  default-packet-size sc-packet !
     sql-connect-ms start-timer ;
 : send-prelogin ( -- )
@@ -268,7 +271,7 @@ s" */" >string drop permanent constant comment-end
                             i if  s" , " %s  then
                             na nn i s" {s}__{}" format {: pa pn :}
                             x list? if  true s" sql: a list inside a list parameter" (abort")  then
-                            pa pn p2 s-at  if  drop  true s" sql: a list's item named as another parameter" (abort")  then
+                            pa pn params s-at  if  drop  true s" sql: a list's item named as another parameter" (abort")  then   \ (the caller's: one list said twice makes its own names again)
                             [char] @ %c  pa pn %s
                             x pa pn p2 s-at!
                             t2 if  na nn types s-at if  pa pn t2 s-at!  then  then

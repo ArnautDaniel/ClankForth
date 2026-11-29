@@ -98,6 +98,10 @@ s" stagingdb" says-database
     {: s b :}
     s string s" @@ROWCOUNT" s-find 0>= if  rowcount-answer @ s" n" b int-result, exit  then
     s string s" fail" s-find 0>= if  208 s" Invalid object name 'nope'." b error,  0 b done, exit  then
+    s string s" BIGREPLY" s-find 0>= if   \ (an answer of 600 KB - 1500 rows of 200 characters: past a test's sql-response-max)
+        $81 b b-push  1 b le16,  s" big" text-col b column,
+        [: 200 0 do  [char] x %c  loop ;] build {: row :}
+        1500 0 do  $d1 b b-push  row text-col b value,  loop  1500 b done, exit  then
     s string s" USE " s-find 0>= if  s" prodCRSql1" b env-database,  0 b done, exit  then
     s string s" DIE" s-find 0>= if  true die-next !  then
     s string s" SLOW" s-find 0>= if  true slow-next !  then

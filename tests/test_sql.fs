@@ -233,4 +233,14 @@ testing bytes as a parameter through the pool: still bytes (varbinary), not thei
 T{ [: s" SELECT 42 AS answer WHERE @b IS NOT NULL" bin-param db sql-query length ;] run -> 1 }T
 T{ asked last string s" @b varbinary(8000)" s-find 0>= -> true }T
 
+testing one list said twice: its items' names made again, not refused as another parameter's
+T{ [: s" SELECT name FROM t WHERE a IN (@ids) OR b IN (@ids)" s\" {\"ids\":[1,2]}" json> db sql-query length ;] run -> 1 }T
+T{ asked last string s" SELECT name FROM t WHERE a IN (@ids__0, @ids__1) OR b IN (@ids__0, @ids__1)|@ids__0 bigint, @ids__1 bigint" s= -> true }T
+testing an answer past sql-response-max: failed, saying so (the connection's own limit above it - not waited for till
+testing  sql-timeout-ms, as one past the connection's limit was)
+200000 to sql-response-max
+config 1 sql-pool constant small-pool
+T{ [: s" SELECT BIGREPLY" 0 small-pool sql-query ;] run  s" longer than sql-response-max" failed-with? -> -1 true }T
+67108864 to sql-response-max
+
 test-summary
