@@ -780,6 +780,10 @@ static int listen_try(Forth *f, Cell port, int me, int local) {
     if (me == NOBODY_HERE || port == 0) {   /* (a repl's, or any free port: this node's alone) */
         return listen_bind(f, port, me, local);
     }
+    if (N->free_conn < 0 && N->nconns == N->conns_cap && !conns_grow(N)) {   /* (room first: conn_new failing with the
+                                                                            *  lock held left every listen after stuck) */
+        forth_error(f, "net: out of memory for connections (%d open)", N->nconns);
+    }
     pthread_mutex_lock(&sListenLock);
     if (forth_pool_supervised()) {   /* (a node of a pool of processes: the supervisor has the port for them all, and
                                       *  hands each connection to a node - asked for it here) */

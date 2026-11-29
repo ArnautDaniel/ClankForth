@@ -86,7 +86,8 @@ end-behaviour
   before it has been handled: `receipt ( addr -- )` to the asker (`await receipt`, or a handler `on receipt`), addr
   the actor that got there. No handler of its runs for it, whatever its behaviour; on any node. What a sender faster
   than its receiver asks every so often, holding back while its receipts are outstanding - a WebSocket's frames to a
-  slow owner are (docs/http.md).
+  slow owner are (docs/http.md). A receiver killed before its turn answers none: `await-within-ms receipt`, or
+  `monitor` it (its `died`), rather than `await receipt` alone.
 - `yield` lets what else can run have its turn; the handler goes on at the loop's next round (`serve`'s, a node's,
   `deliver`'s). One that yields over and over keeps its node awake: to wait for a time, `sleep-ms`.
 - Killed while busy, an actor's last words run and the waiting handler is let go. Last words can't wait.

@@ -231,4 +231,10 @@ testing leave where no do loop of the word's is open: a warning (and an error as
 T{ s" : leaves-nothing ( -- ) 1 >r 2 >r 3 >r leave ;" warns -> 1 }T
 T{ s" leaves-nothing" ' evaluate catch 0<> nip nip  error-message s" not in a do loop" s-find 0>= -> true true }T
 
+
+testing a stack comment longer than is kept (130 items): taken as varying - not counted short and wrong, as it was
+: long-comment ( -- a n )
+    [: s" : long-w ( " %s  130 0 do  s" a" %s  i %n  32 %c  loop  s" -- ) ;" %s ;] forth:build string ;
+T{ long-comment warns  s" : long-u ( -- ) 1 long-w ;" warns -> 0 0 }T
+
 test-summary

@@ -7,6 +7,29 @@ of a host. A release is a commit that moves the version, tagged `vX.Y.Z`.
 
 Changes not yet released are listed under **Unreleased**; a release renames that heading to its version.
 
+## Unreleased
+
+- **A second bug and security sweep** (two reviews: what 0.9.0 added and what the last didn't reach; the C runtime).
+  - `SLOW-FUNCTION:`: the worker was given the asker's own string or bytes; the asker killed while it waited, its
+    objects freed, the worker read (or wrote) another object's memory. The job carries copies, freed with it; bytes
+    the function wrote go back to an asker still there.
+  - Messages to another node: JSON's `true`, `false`, `null` arrived as new tuples, not that node's literals (`>json`
+    failed on them there). A permanent tuple goes as its class and its place among the class's permanent ones.
+  - `start-node` with the node table full aborted the process (the new node's setup asked for its place before it had
+    one). And freeing any Forth start-node didn't make stopped every started node: a node now stops only those it
+    started.
+  - `jsondb.forms`: `int` took Forth's `$3`, `'A'`, and threw on a number past a cell (a 500 from any client) - now
+    a sign and digits; `min:`/`max:` of -1 were dropped; `email` took CR, LF and markup.
+  - `sql`: a list said twice in one request was refused (0.9.0's regression); an answer past `sql-response-max`
+    waited for the timeout (the connection stopped reading at the same 64 MiB) - its limit is above it now.
+  - `crypto.totp`: a secret under 10 bytes (an empty one: "not enrolled") matches nothing. Docs: limit the tries,
+    keep `last` in one step.
+  - WebSocket: while the owner is behind, the socket reads nothing - the client's pongs unread closed it as gone.
+  - `as-nodes`: a link connection that never proves itself is let go after 5 s (128 idle ones turned every node away).
+  - `map-each`: a change under the walk caught by a count of changes (as many added as taken away, the map packed
+    between, skipped entries silently). A stack comment longer than is kept (130 items) is taken as varying, not
+    miscounted. `listen` made room before taking its lock (an out-of-memory error there left every later one stuck).
+
 ## 0.9.0 - 2026-11-29
 
 - **Cleanup.** The last options that left a part out: `CLANKFORTH_NODES` (pthreads are required - Linux's and

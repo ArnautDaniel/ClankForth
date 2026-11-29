@@ -3338,8 +3338,13 @@ PRIM(p_paren) {   /* ( comment ) - at a definition's start, its stack comment: `
 
     if (after_defer(f, start) && forth_parse_effect(s, len, &e)) {   /* (a second comment - its floats - after it) */
         k = strlen(f->deferred_text);
-        snprintf(f->deferred_text + k, sizeof(f->deferred_text) - k, "%s( %.*s )", k > 0 ? " " : "", (int)len, s);
-        if (forth_parse_effect(f->deferred_text, strlen(f->deferred_text), &e)) {
+        if ((size_t)snprintf(f->deferred_text + k, sizeof(f->deferred_text) - k, "%s( %.*s )", k > 0 ? " " : "",
+                             (int)len, s) >= sizeof(f->deferred_text) - k) {
+            memset(&e, 0, sizeof(e));   /* (longer than is kept: its items cut short were miscounted - not checked) */
+            e.kind = EFFECT_VARIES;
+            f->deferred->effect = e;
+            f->deferred->effect_tried = 1;
+        } else if (forth_parse_effect(f->deferred_text, strlen(f->deferred_text), &e)) {
             f->deferred->effect = e;
             f->deferred->effect_tried = 1;
         }
@@ -3369,7 +3374,13 @@ PRIM(p_paren) {   /* ( comment ) - at a definition's start, its stack comment: `
             f->declared_text[0] = 0;
         }
         k = strlen(f->declared_text);
-        snprintf(f->declared_text + k, sizeof(f->declared_text) - k, "%s( %.*s )", k > 0 ? " " : "", (int)len, s);
+        if ((size_t)snprintf(f->declared_text + k, sizeof(f->declared_text) - k, "%s( %.*s )", k > 0 ? " " : "",
+                             (int)len, s) >= sizeof(f->declared_text) - k) {
+            /* (longer than is kept: its items cut short were miscounted - taken as varying, nor its callers checked by it) */
+            memset(&f->declared, 0, sizeof(f->declared));
+            f->declared.kind = EFFECT_VARIES;
+            return;
+        }
         forth_parse_effect(f->declared_text, strlen(f->declared_text), &f->declared);
     }
 }
