@@ -152,4 +152,8 @@ T{ itself-twice -> 236 true }T
 : build-let-go ( -- )  [: s" abc" %s  build-at drop dispose  s" def" %s ;] build drop ;
 T{ objects  ' build-let-go catch 0<>  error-message s" let go" s-find 0>=  rot objects = -> true true true }T
 
+testing s=ci: the same text, ASCII letters' case aside (no other byte's)
+T{ s" Content-Type" s" content-type" s=ci  s" content-type" s" content-typ" s=ci  s" a@" s" A`" s=ci -> true false false }T
+T{ s" " s" " s=ci  s" X-1" s" x-1" s=ci  s\" \xc3\xa9" s\" \xc3\x89" s=ci -> true true false }T
+
 test-summary

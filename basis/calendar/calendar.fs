@@ -74,8 +74,8 @@ PRIVATE>
     {: a n | mo :}
     n 29 <> if  false exit  then
     a n 3 2 s-slice s" , " s= 0=  a n 25 4 s-slice s"  GMT" s= 0= or  if  false exit  then
-    13 1 do  i month-name  a n 8 3 s-slice  s= if  i to mo  then  loop
-    mo 0= if  false exit  then
+    s" JanFebMarAprMayJunJulAugSepOctNovDec" a n 8 3 s-slice s-find {: at :}   \ (one look: twelve compares, each with
+    at 0<  at 3 mod 0<> or if  false exit  then  at 3 / 1+ to mo                \  a slice, were half its time)
     a n >seq {: in :}
     in 7 32 item-at?  in 11 32 item-at? and  in 16 32 item-at? and
     in 19 [char] : item-at? and  in 22 [char] : item-at? and  0= if  false exit  then

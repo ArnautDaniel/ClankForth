@@ -68,7 +68,10 @@ templates views                  \ every .html in views/ (beside this file): a w
 - Where escaping can't make a hole safe, the template is refused as it compiles, saying why: in an unquoted value
   (`title={t}` - write `title="{t}"`), a tag's name or between attributes, in an `on...=`, `style=` or `srcdoc=`
   value, inside `<script>` or `<style>`. A script's data goes in a `data-` attribute (`data-id="{id}"`) for it to
-  read.
+  read. Refused too: `<!--` inside a script (a browser may read past its `</script>`); a block that opens inside a tag
+  but outside a quoted value (`<a {#if x}href{/if}=...>` - open it before the tag, or inside the quotes); and a block
+  whose ways through leave the HTML in different places (a quote, a tag or an attribute opened in one of them) - only
+  one is written, and a hole after it is checked for where every one of them leaves it.
 - `{#each name}...{/each}`: each item of the list (the item the value inside); `{#each}` the value's own items.
 - `{#if name}...{#else}...{/if}`: the field there and not false, null, 0, "" or an empty list.
 - `<task-row/>`: another template's word, or any word `( v -- )` that writes HTML, given the value - a name with a

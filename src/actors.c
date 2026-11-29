@@ -801,6 +801,10 @@ static void handler_turn(Forth *f, int id) {
         }
     }
     if (a->doomed && a->running == 0 && !(r == FORTH_TURN_WAITING && forth_task_gave_way(a->task))) {
+        if (r != FORTH_TURN_WAITING) {   /* (its handler over: its task the next handler's - an HTTP connection's actor
+                                          *  ends so, each, and every connection's task was a new one, 11 KB zeroed) */
+            task_give(f, a);
+        }
         destroy(f, id);   /* (killed meanwhile - by itself, `self kill`: a handler waiting is let go. One whose slice
                            * only ended goes on: its code can't see that, and what followed the kill was cut short
                            * wherever the slice happened to end) */
