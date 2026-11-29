@@ -82,7 +82,7 @@ digits. (SHA-1 is broken for secrets: it is here for WebSockets' handshake and c
 crc' )` carried on over another piece (start at 0): that bytes came back as they were written - a log's lines
 (jsondb's). Not for secrets.
 
-## crypto, crypto.passwords, crypto.tokens
+## crypto, crypto.passwords, crypto.tokens, crypto.totp
 
 What a web server's secrets need. `crypto` is built in (`src/crypto.c`, its work OpenSSL's: the machine's SHA
 instructions where there are - a 600,000-iteration password hash an eighth of a second - and a constant-time power
@@ -94,7 +94,7 @@ for an RSA signature); the other two are Forth on it.
 - `sha1 ( a n -- s len )`, `hmac-sha1 ( key n msg n -- s len )`, `pbkdf2-sha1 ( password n salt n iterations length
   -- s len )`: the same with SHA-1 (20-byte digests) - for reading what another system made (ASP.NET Identity 2's
   password hashes), never for a new secret.
-- `random-bytes ( n -- s len )`: from the system's secure random source (getrandom, arc4random, RtlGenRandom) - for
+- `random-bytes ( n -- s len )`: from OpenSSL's secure random generator (`RAND_bytes`, seeded by the system) - for
   anything a guesser mustn't guess. (`random` is a seeded generator, for games and tests: never for a secret.)
 - `same-bytes? ( a n a2 n2 -- flag )`: looks at every byte however soon they differ - compare a MAC or a token with
   it, so its time tells a guesser nothing.
@@ -121,6 +121,15 @@ Signed in so, the user's password is hashed again by `hash-password` (`rehash?` 
 token, a reset link's; `random-hex ( n -- s len )`; `uuid4 ( -- s len )` (RFC 9562, version 4); `sign ( a n key n --
 s len )` the text, a dot, its HMAC by the key - and `unsign ( s n key n -- a n true | false )` the text back if it is
 the key's: a value given out (a cookie) that can't be changed unseen. Signed, not secret: it hides nothing.
+
+`crypto.totp`: the six-digit codes of an authenticator app (RFC 6238's TOTP: HMAC-SHA1 of the time in 30-second
+steps - what Google's, Microsoft's and the others' QR codes say). `totp-secret ( -- s len )` a new secret (20 random
+bytes as base32: keep it in the user's record); `totp-uri ( secret n account n issuer n -- s len )` the
+`otpauth://totp/...` URI to show as a QR code; `totp-verify ( code n secret n last -- step true | false )` a code
+typed (spaces passed over) against this step, the one before or the one after - the step it matched, kept in the
+user's record and given as `last` next time, so a code seen once can't be used again (false for a step not after
+`last`). `totp-code ( secret n -- s len )` the code now; `totp-at ( secret n seconds -- code )` at a time (tests);
+`>base32 ( a n -- s len )`, `base32> ( a n -- s len true | false )`.
 
 ## compression
 

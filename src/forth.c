@@ -145,7 +145,6 @@ static struct ForthTaskSys *task_sys_or_null(Task *t) {
 static struct ForthTaskSys *task_sys(Forth *f, Task *t);
 ForthJob **forth_task_job(Forth *f, Task *t) { return &task_sys(f, t)->job; }
 ForthJob **forth_task_job_if(Task *t) { return t->sys != NULL ? &t->sys->job : NULL; }
-int forth_task_sys_ok(Forth *f) { return task_sys_or_null(f->t) != NULL; }
 static struct ForthTaskSys *task_sys(Forth *f, Task *t) {
     struct ForthTaskSys *sys = task_sys_or_null(t);
 
@@ -329,6 +328,7 @@ static int same_name(const char *a, const char *b, size_t n);
 static void docol(Forth *f, Word *w);
 static void doforward(Forth *f, Word *w);
 static int is_colon(const Word *w);
+static int reading_builtin(const Forth *f);
 
 static Word *new_word(Forth *f, const char *name, size_t len, Code code) {
     Word *w;
@@ -350,6 +350,14 @@ static Word *new_word(Forth *f, const char *name, size_t len, Code code) {
         if (older != NULL && !(f->reloading > 0 && (const uint8_t *)older < f->reload_mark)) {
             forth_warn(f, "%.*s is defined again in %s", (int)len, name, f->m.current->name);
         }
+    }
+    /* (a core word's name taken by a vocabulary's own word hides the core's in what follows - `2 constant each` and
+     *  every later `[: ... ;] each` pushes a quotation and 2, no walk: said once, here. Not the library's own: its
+     *  vocabularies hide one on purpose - jsondb's `keep` - and a program using them would hear it at each load) */
+    if (!f->m.listener && len > 0 && f->m.current != f->core && !reading_builtin(f) &&
+        in_vocab(f->core, name, len) != NULL && in_vocab(f->m.current, name, len) == NULL) {
+        forth_warn(f, "%.*s hides the core's %.*s in %s (forth:%.*s still names it)", (int)len, name, (int)len, name,
+                   f->m.current->name, (int)len, name);
     }
     align_here(f);
     w = allot(f, sizeof(Word));
@@ -2379,6 +2387,10 @@ typedef struct ForthSource {
 extern const ForthSource forth_builtin_sources[];   /* (ended by a NULL name) */
 #define BUILTIN_DIR "(built in)"
 
+static int reading_builtin(const Forth *f) {   /* is the source being read one of the library's own files? */
+    return f->nsrc > 0 && strncmp(f->src[f->nsrc - 1].name, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) == 0;
+}
+
 static const ForthSource *builtin_source(const char *name, size_t len) {
     const ForthSource *s;
 
@@ -3632,6 +3644,25 @@ PRIM(p_reload) {   /* reload ( "name" -- ) */
     reload(f, name, len);
 }
 PRIM(p_reloading_q) { PUSH(f->reloading > 0 ? -1 : 0); }   /* reloading? ( -- flag ) */
+/* vocab-files ( -- l ) each vocabulary loaded from a file of the program's (not the library's built in): its name,
+ * then its file's path - in pairs, new strings. What a watcher looks at to reload one that changed (http.dev) */
+PRIM(p_vocab_files) {
+    Cell l = forth_new_list(f);
+    char path[1024];
+    Vocab *v;
+
+    for (v = f->vocabs; v != NULL; v = v->next) {
+        size_t len = strlen(v->name);
+
+        if (v == f->core || v->state != VOCAB_LOADED || !vocab_file(f, v->name, len, path, sizeof(path)) ||
+            strncmp(path, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) == 0) {
+            continue;
+        }
+        forth_list_push(f, l, forth_new_string(f, v->name, len));
+        forth_list_push(f, l, forth_new_string(f, path, strlen(path)));
+    }
+    PUSH(l);
+}
 
 int forth_reload(Forth *f, const char *name) {   /* (as forth_include, its file found as USING: finds it) */
     jmp_buf jb, *prev = f->catch;
@@ -5081,7 +5112,10 @@ Task *forth_task_for(Forth *f, Task *spare, const char *name) {
         sys->wake_ms = 0;
         sys->gave_way = 0;
     }
-    snprintf(t->name, sizeof(t->name), "%s", name);
+    if (strncmp(t->name, name, sizeof(t->name)) != 0) {   /* (a spare task an actor had: mostly its own name still -
+                                                          *  snprintf at every handler turn was 9% of a message) */
+        snprintf(t->name, sizeof(t->name), "%s", name);
+    }
     return t;
 }
 
@@ -5479,7 +5513,7 @@ static void define_core(Forth *f) {
         {"with-output", p_with_output, "( xt -- s )"}, {"enum:", p_enum, "( -- )"}, {"strings:", p_strings, "( -- )"},
         {"vocabs", p_vocabs, "( -- )"}, {"vocab-words", p_vocab_words, "( \"name\" -- )"}, {"IN:", p_in, "( -- )"},
         {"USING:", p_using, "( -- )"}, {"reload", p_reload, "( \"name\" -- )"},
-        {"reloading?", p_reloading_q, "( -- flag )"}, {"USE:", p_use, "( -- )"}, {"<PRIVATE", p_private_begin, "( -- )"},
+        {"reloading?", p_reloading_q, "( -- flag )"}, {"vocab-files", p_vocab_files, "( -- l )"}, {"USE:", p_use, "( -- )"}, {"<PRIVATE", p_private_begin, "( -- )"},
         {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"catch", p_catch, NULL},
         {"error-message", p_error_message, "( -- addr len )"}, {"(task-var)", p_task_var, "( i -- addr )"},
         {"(task-var-new)", p_task_var_new, "( -- i )"}, {"atomically", p_atomically, "( xt -- )"},
@@ -5616,10 +5650,12 @@ Forth *forth_new(size_t dict_bytes) {
     return f;
 }
 
+#define NODES_END_MS 2000   /* a program ending: how long its started nodes are waited for to leave their loops */
 void forth_free(Forth *f) {
     if (sCrashForth == f) {
         sCrashForth = NULL;
     }
+    forth_nodes_end(f, NODES_END_MS);   /* (the program's Forth: its started nodes out of their loops first) */
     forth_actors_free(f);   /* (first: those on other nodes watching its actors told they are gone) */
     forth_net_free(f);      /* (before the node: no other thread wakes its loop after) */
     forth_system_free(f);

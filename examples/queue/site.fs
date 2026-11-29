@@ -85,7 +85,7 @@ templates views                           \ views/task-row.html: task-row ( reco
     who-from
     s" open" s" status" state-string!  s" anyone" s" who" state-string!  s" " s" q" state-string!  s" " flash!
     load-tasks  s" tasks" db db-watch drop ;
-: filter ( form -- )
+: apply-filter ( form -- )
     {: f :}  s" status" f field$ s" status" state-string!  s" who" f field$ s" who" state-string!
     s" q" f field$ s" q" state-string!  s" " flash!  load-tasks ;
 : claim ( id -- )   \ the task given to the user - unless someone was first (its revision: put-if)
@@ -102,7 +102,7 @@ live-view queue-view
     mount: queue-mount
     render: queue-render
     layout: page-layout
-    event: filter filter
+    event: filter apply-filter
     event: claim claim
     changed: queue-changed
 end-live-view
@@ -161,7 +161,7 @@ end-live-view
     rec  s" rev" state field#  s" tasks" s" id" state$ db db-save-if if
         drop  load-task  s" Saved." flash!
     else  s" Someone else saved this task first - your changes weren't saved." flash!  1 s" stale" state!  then ;
-: reload ( v -- )  drop  load-task  s" " flash! ;
+: reload-task ( v -- )  drop  load-task  s" " flash! ;
 : task-changed ( c id rev json -- )   \ a later revision of this task than the page's: someone else's
     {: c i r j :}  i string s" id" state$ s=  r s" rev" state field# >  and if  1 s" stale" state!  then ;
 live-view task-view
@@ -170,7 +170,7 @@ live-view task-view
     render: task-render
     layout: page-layout
     event: save save
-    event: reload reload
+    event: reload reload-task
     changed: task-changed
 end-live-view
 
@@ -178,7 +178,7 @@ end-live-view
 : new-mount ( params -- )
     who-from  <map> s" task" state!  <map> s" errors" state!  s" " flash! ;
 : new-render ( -- )  top  <main  <h2 s" New task" text h2>  s" form" ['] task-form region  main> ;
-: create ( form -- )
+: create-task ( form -- )
     checked 0= if  exit  then  {: rec :}
     s" status" rec field$ nip 0= if  s" open" s" status" rec json-string!  then
     rec s" tasks" db db-create if  s" /tasks/{s}" format live-redirect  else  db-error flash!  then ;
@@ -187,7 +187,7 @@ live-view new-view
     mount: new-mount
     render: new-render
     layout: page-layout
-    event: save create
+    event: save create-task
 end-live-view
 
 \ ---- signing in and out: plain pages ----

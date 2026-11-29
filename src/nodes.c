@@ -16,7 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(CLANKFORTH_NODES)
 
 #include <errno.h>
 #include <pthread.h>
@@ -71,6 +70,10 @@ static Node sNodes[NODES_MAX];
 static struct { char name[FORTH_ACTOR_NAME_MAX + 1]; Cell address; } sNames[NODE_NAMES_MAX];
 /* (the tables: taken, then a node's own lock - never the other way round) */
 static pthread_mutex_t sTable = PTHREAD_MUTEX_INITIALIZER;
+/* start-node's threads still running, the table's lock guarding it: the program's end waits for them (forth_nodes_end)
+ * - a process ended under them ran the C library's and mimalloc's exit with a node still in its loop */
+static int sThreads;
+static pthread_cond_t sThreadsDone = PTHREAD_COND_INITIALIZER;
 
 static int place_of(int number) { return (number - 1) % NODES_MAX; }
 
@@ -466,7 +469,53 @@ static void *node_main(void *arg) {
         }
     }
     forth_free(f);
+    pthread_mutex_lock(&sTable);
+    sThreads--;
+    pthread_cond_broadcast(&sThreadsDone);
+    pthread_mutex_unlock(&sTable);
     return NULL;
+}
+
+/* the program's Forth ending (not a started node's own): every node start-node made told to stop (as stop-node
+ * does), and waited for - at most ms - so none is in its loop as the process ends under it */
+void forth_nodes_end(Forth *f, long ms) {
+    struct timespec until;
+    int i;
+    Node *self = node_locked(f->node);
+
+    if (self != NULL) {
+        int started_one = self->started;
+
+        pthread_mutex_unlock(&self->lock);
+        if (started_one) {
+            return;
+        }
+    }
+
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += ms / 1000;
+    until.tv_nsec += (ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000L;
+    }
+    pthread_mutex_lock(&sTable);
+    for (i = 0; i < NODES_MAX; i++) {   /* (the table's lock, then each node's: the order every taker keeps) */
+        Node *n = &sNodes[i];
+
+        if (n->f != NULL && n->started) {
+            pthread_mutex_lock(&n->lock);
+            n->stopping = 1;
+            pthread_cond_signal(&n->arrived);
+            if (n->wake != NULL) {
+                n->wake(n->wake_ctx);
+            }
+            pthread_mutex_unlock(&n->lock);
+        }
+    }
+    while (sThreads > 0 && pthread_cond_timedwait(&sThreadsDone, &sTable, &until) == 0) {
+    }
+    pthread_mutex_unlock(&sTable);
 }
 
 static void started(int number) {   /* (its loop is start-node's: stop-node may end it) */
@@ -526,7 +575,13 @@ static void p_start_node(Forth *f, Word *w) {   /* start-node ( addr len -- node
     started(number);
     s->f = g;
     snprintf(s->vocab, sizeof(s->vocab), "%.*s", (int)len, vocab);
+    pthread_mutex_lock(&sTable);
+    sThreads++;
+    pthread_mutex_unlock(&sTable);
     if (pthread_create(&thread, NULL, node_main, s) != 0) {
+        pthread_mutex_lock(&sTable);
+        sThreads--;
+        pthread_mutex_unlock(&sTable);
         forth_free(g);
         free(s);
         forth_error(f, "start-node: no thread for it");
@@ -761,33 +816,3 @@ int forth_nodes_draining(Forth *self) {
     return n;
 }
 
-#else   /* (no threads: one node, this one) */
-
-int forth_node_of(Forth *f) { return 0; }
-int forth_node(Forth *f) { return 0; }
-void forth_set_node_setup(Forth *f, void (*setup)(Forth *f)) { f->node_setup = setup; }
-Cell forth_node_address(Forth *f, int id) { return id; }
-int forth_node_send(Forth *f, Cell from, Cell to, const char *kind, const Cell *args, int n) { return 0; }
-int forth_node_control(Forth *f, int what, Cell from, Cell to, Cell reason, const void *extra, size_t n) { return 0; }
-void forth_node_receive(Forth *f) { (void)f; }
-int forth_node_wait(Forth *f, long ms) { return 0; }
-void forth_node_set_wake(Forth *f, void (*wake)(void *ctx), void *ctx) { (void)f; (void)wake; (void)ctx; }
-void forth_node_leave(Forth *f) { (void)f; }
-static void p_cores(Forth *f, Word *w) { (void)w; forth_push(f, 1); }   /* cores ( -- n ): one, this node's */
-int forth_cores(Forth *f) { (void)f; return 1; }
-void forth_node_set_load(Forth *f, int load) { (void)f; (void)load; }
-int forth_node_load(int number) { (void)number; return 0; }
-int forth_node_least_busy(Forth *f, int margin) { (void)f; (void)margin; return 0; }
-void forth_node_poke(int number) { (void)number; }
-void forth_nodes_words(Forth *f, Vocab *actors) {
-    Vocab *was = forth_current(f);
-
-    forth_set_current(f, actors);
-    forth_set_effect(f, forth_prim(f, "cores", p_cores), "( -- n )");
-    forth_set_current(f, was);
-}
-void forth_node_draining(Forth *f, int draining) { (void)f; (void)draining; }
-void forth_nodes_shutdown_seen(void) {}
-int forth_nodes_draining(Forth *self) { (void)self; return 0; }
-
-#endif

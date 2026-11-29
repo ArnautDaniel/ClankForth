@@ -1,5 +1,5 @@
 \ the c vocabulary: a C library loaded, its functions called - each kind of argument and result it knows, and what it
-\ refuses. (The library is tests/foreign/clanktest.c, built beside the tool; a build without a loader skips the file.)
+\ refuses. (The library is tests/foreign/clanktest.c, built beside the tool.)
 IN: test-c
 USING: tester actors system c ;
 
@@ -7,13 +7,12 @@ USING: tester actors system c ;
 : opens? ( a n -- lib true | false )  {: a n :}  [: a n c-library ;] catch if  false  else  true  then ;
 : test-library ( -- lib | 0 )
     s" ./libclanktest.so" opens? if  exit  then
-    s" ./libclanktest.dylib" opens? if  exit  then
     s" libclanktest.dll" opens? if  exit  then
     s" clanktest.dll" opens? if  exit  then
     0 ;
 test-library constant lib
-: without-it ( -- )  lib 0= if  test-summary skip-file  then ;
-without-it
+: need-lib ( -- )  lib 0= if  ." the test library didn't open - is libclanktest beside the tool?" cr  1 exit-with  then ;
+need-lib
 
 testing a function called: whole numbers in, an int out - its 32 bits with their sign
 lib FUNCTION: add2 ( a b -- int )
@@ -63,9 +62,9 @@ testing LIBRARY: the same library opened by its path, under a name
     s" ./libclanktest.dylib" opens? if  drop s" ./libclanktest.dylib" exit  then
     s" libclanktest.dll" opens? if  drop s" libclanktest.dll" exit  then
     s" clanktest.dll" ;
-: open-again ( -- )  its-path s" LIBRARY: again {s}" format {: s n :}  s n evaluate  s dispose ;
+: open-again ( -- )  its-path s" LIBRARY: lib-again {s}" format {: s n :}  s n evaluate  s dispose ;
 open-again
-T{ again lib <>  s" add2" again c-symbol  s" add2" lib c-symbol = -> true true }T   \ (another number, the same library)
+T{ lib-again lib <>  s" add2" lib-again c-symbol  s" add2" lib c-symbol = -> true true }T   \ (another number, the same library)
 
 testing what is refused: no such library, no such function, a number that is no library's, a result of no kind, nine
 testing  arguments, a comment not there

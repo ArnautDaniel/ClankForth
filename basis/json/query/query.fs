@@ -59,3 +59,5 @@ PRIVATE>
     fa fn >string drop l push ;
 \ so many of them, from the offset
 : page ( offset limit -- )  {: from k :}  from s" offset" the-query s-at!  k s" limit" the-query s-at! ;
+\ the page of that number (from 1: a page's `?page=`, http's req-page) of so many a page
+: page-number ( page size -- )  {: p sz :}  p 1 max 1- sz *  sz page ;

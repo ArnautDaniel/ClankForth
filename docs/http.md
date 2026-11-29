@@ -38,7 +38,9 @@ Its parts are vocabularies of their own (`basis/http/<part>/`):
 | `http.tls` | `https-listen` (a build with OpenSSL) |
 | `http.client` | requests to other servers, each on an actor of its own, the response awaited |
 | `http.oidc` | signing in by OpenID Connect (Entra ID): PKCE, the ID token checked; `require-signed-in`, `require-role` |
-| `http.ops` | `/health`, `/ready`, `/metrics`; request ids and a JSON line each request |
+| `http.ops` | `/health`, `/ready`, `/metrics` (JSON, or Prometheus's text); request ids and a JSON line each request |
+| `http.test` | a router's requests answered without a socket: route tests in a line each |
+| `http.dev` | while writing it: a vocabulary's file saved, reloaded, every open live page drawn again |
 
 `examples/web-app.fs` uses them all, on every core: its routes (`examples/webapp/site.fs`) on a node for each, all
 listening on one port; a count of visits and a chat room as actors on the first node, which every node's handlers
@@ -59,6 +61,8 @@ One sent in a message is the receiver's (docs/actors.md, An actor's objects).
 - `req-param ( name n req -- a n true | false )`: what the route's `:name` matched, decoded; `"*"` what its `*` did.
 - `query-param ( name n req -- s len true | false )`: a name's value in the query string, decoded (`+` a space): a
   new string. (`urls.encoding`'s `url-decode` does the decoding: docs/libraries.md.)
+- `req-page ( req -- n )`: the page a list is asked for - `?page=`, a whole number from 1 (1 for none, for one that
+  isn't a number, for 0 or less): `json.query`'s `page-number`, `html`'s `pager` (docs/jsondb.md).
 - `form-param ( name n req -- s len true | false )`: the same of a form's body - an HTML form's POST, its
   `Content-Type` `application/x-www-form-urlencoded` (false for a body of another type). A JSON body is `req-body`
   given to `json`'s `json>`.
@@ -139,7 +143,7 @@ router, not a line at the top of each handler:
 ## Routes
 
 `<router> ( -- router )`, then a route for each method and pattern - `route ( method n pattern n xt router -- )`,
-or `on-get`, `on-post`, `on-put`, `on-delete`, `on-any ( pattern n xt router -- )`; `route-with ( method n pattern n
+or `on-get`, `on-post`, `on-put`, `on-patch`, `on-delete`, `on-any ( pattern n xt router -- )`; `route-with ( method n pattern n
 xt x router -- )` gives the handler x (`req-data`). A pattern's segments match the path's (empty ones left out:
 `/a//b/` is `/a/b`): `:name` any one segment, a last `*` what is left (none or more). The first route that fits
 answers; HEAD takes a GET route. A path that fits routes of other methods only is a 405 with `Allow`; one that fits
@@ -192,6 +196,10 @@ db <session-store> constant sessions          \ (db: the database, or the node's
   for it: it is in a cookie of its own (`__Host-sid-csrf`: the session's cookie's name and `-csrf`, `__Host-` before
   it when the store is Secure - HttpOnly, SameSite=Lax), compared with what the form sends back. The session's first
   write takes it for the session's own; `log-in` forgets it.
+- `flash! ( a n sess -- )`: a message for the next page this session is shown - a form posted, then a redirect to a
+  page that says "Saved" (POST, redirect, GET). `flash ( sess -- s len true | false )` takes it: read once, then
+  forgotten, so a reload doesn't show it again. A second `flash!` before it is taken replaces the first. (A live view
+  has its own: a region of its state.)
 - `sweep-sessions ( store -- n )`: the sessions whose time is up deleted (a timer's, an hour or a day apart).
 
 Guards (hooks of `http.sessions`'s):
@@ -293,8 +301,14 @@ serve
   Every file's answer says `Accept-Ranges: bytes`. Several ranges at once, or one not of bytes, are passed over:
   the whole file (as a server may).
 - Each with its type by its name (`mime-type ( path n -- a n )`: html, css, js, json, svg, png, jpeg, gif, webp, ico,
-  wasm, fonts, pdf, xml, mp4, webm, mp3 ...; `application/octet-stream` else), `Last-Modified`, and 304 (no body) to a
-  request whose `If-Modified-Since` is as late.
+  wasm, fonts, pdf, xml, mp4, webm, mp3 ...; `application/octet-stream` else), `Last-Modified` and an `ETag` (its
+  size and time, weak: `W/"2048-1732896000"`), and 304 (no body) to a request whose `If-None-Match` names it (or
+  `*`) - or, saying none, whose `If-Modified-Since` is as late.
+- **Your own stylesheets and scripts, cached for a year**: `asset-url ( path n -- s len )` gives a served file's URL
+  with its version - its time and size - `s" /static/app.css" asset-url` is `/static/app.css?v=1732896000-2048`; a
+  request with a `?v=` is answered `Cache-Control: public, max-age=31536000, immutable`. A page that links them so
+  has them fetched once, and again only once a deploy changes them (another version, another URL). A path no folder
+  of `serve-files`' serves, or no file: as it is.
 
 ## WebSockets (`http.websocket`)
 
@@ -325,6 +339,11 @@ s" /echo" ' new-echo site on-websocket
   closed (1001): a socket whose other end went without a word doesn't stay. A node's sockets are pinged together, a
   thirty-second of them at a time (net's `after-together`): thousands held wake the node some once a second for
   their pings, not once for each.
+- **An owner slower than its client** (a chat room writing each message to a database): the socket asks it for a
+  receipt every 32 messages or so many bytes (the kernel's `ask-receipt`: docs/actors.md), and while two are
+  outstanding - about `ws-owner-ahead` (256 KiB) handed and not yet handled - reads no more frames: what the client
+  sends waits in the connection, then in the system's buffers, and TCP holds the client back. (Read as fast as frames
+  came, one client could fill the server's memory with messages its owner hadn't got to.)
 - The socket answers pings, puts a message's frames together, and closes for what is wrong (a frame not masked:
   1002; text that isn't UTF-8: 1007; a message over `ws-message-max`, 1 MiB: 1009). It watches its owner: the owner
   gone, it closes (1001).
@@ -404,6 +423,39 @@ end-behaviour
 - Limits, each a `value`: `http-timeout-ms` (30000: the request fails with no whole response in this long),
   `http-response-max` (16 MiB: a response's head and body).
 
+## Developing (`http.dev`)
+
+`dev-reload ( -- )` at the program's top, while it is being written: its vocabularies' files (the program's own, not
+the library's) are looked at every `dev-check-ms` (1000), and one that was saved is reloaded (`reload`,
+docs/forth.md: every caller of its words - routes, handlers, other vocabularies - runs the new ones from its next
+call), then every open live page on the node is drawn again by the new words, its state kept (`live-redraw`, a
+broadcast). A file that fails to load is said (`http.dev: site didn't load: unknown word x`) and the old words kept;
+the next save is looked at all the same. A page of plain HTML is the browser's to load again. Each node watches and
+reloads its own words. Not for a server in service: take it out, or ask an environment variable first.
+
+## Testing a router (`http.test`)
+
+A router's requests answered without a socket: each put through the router as a connection would - the same reading
+of its head (a request that can't be read is answered 400 as ever), the hooks, the route, the handler - and the answer
+read back.
+
+```forth
+USING: tester http http.test ;
+s" /users/42" site test-get
+T{ tested-status  tested-body s" user 42" s= -> 200 true }T
+s" /posts" s" title=hello" site test-post-form
+T{ tested-status  s" Location" tested-header drop s" /posts/1" s= -> 303 true }T
+```
+
+- `test-request ( method n path n headers n body n router -- )`: more headers each a line ending CR LF (or ""), a
+  body (or ""; its `Content-Length` said). `test-get ( path n router -- )`, `test-post-form ( path n form n router --
+  )` (the fields as a form sends them, `a=1&b=2`).
+- `tested-status ( -- n )`, `tested-header ( name n -- a n true | false )` (by its name, any case), `tested-body ( --
+  a n )` (a streamed answer's in its chunks' frames), `tested-answer ( -- a n )` (all of it, as written).
+- The handler runs in an actor of the vocabulary's own, so it may `await` other actors as a connection's does. One
+  request at a time; the answer is kept till the next. `client-address` is `127.0.0.1`. Not a WebSocket's handshake:
+  that takes a connection (test those with a socket: tests/test_http_websocket.fs).
+
 ## Operating it (http.ops)
 
 `USING: http.ops ;`
@@ -411,7 +463,10 @@ end-behaviour
 - `ops-routes ( router -- )`: `GET /health` (200 while the server runs), `GET /ready` (200, or 503 while draining or
   while a `ready-check ( xt -- )` says false - xt `( -- ok? )`: the database there ...), `GET /metrics` (this node's
   numbers as JSON: requests, 5xx answers, average and slowest latency, actors, objects, uptime, and each `metric (
-  xt name n -- )` added - xt `( -- n )`).
+  xt name n -- )` added - xt `( -- n )`). To a scraper - its `Accept` names `text/plain` or OpenMetrics, as
+  Prometheus's does - the same numbers in Prometheus's text format: `clankforth_requests_total{node="65"} 120`, a
+  `# TYPE` line each (the requests and 5xx answers counters, `_total`; the rest gauges; a metric's name made one -
+  `queue.depth` is `clankforth_queue_depth`). curl's and a browser's `*/*` get the JSON, as before.
 - `request-log ( router -- )`: each request given an id - its `X-Request-Id`, else 16 hex digits made - said back in
   `X-Request-Id` (taken if it is 1 to 64 letters, digits, `-`, `_`, `.`; else one made), kept for the handler (`request-id ( req -- a n )`), timed, and a JSON line on stdout once it is
   answered (`"event": "request"`, its id, method, path, status, ms, client). Added first, it times the rest.

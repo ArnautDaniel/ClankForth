@@ -67,6 +67,7 @@ quiet-message live-check   quiet-message live-checked
 message live-unjoined ( -- )            \ to a page: live-waiting-max more have been opened since - go, if not joined
 quiet-message live-unjoined
 message live-info ( x -- )              \ to a page, from anyone: its view's info: word, then it renders again
+message live-redraw ( -- )              \ broadcast to every page of the node: render again, the whole body sent (http.dev's)
 message live-test-event ( name value asker -- )   \ (http.live.test's) an event run as the browser's would be ...
 message live-test-look ( asker -- )               \ ... or none: the page as it is now
 message live-test-seen ( json -- )                \ ... its answer: {"html", "regions": {id: html}, "state", "redirect"}
@@ -262,7 +263,8 @@ task-variable answering
     body frame-changed? drop
     body whole {: s :}
     s string >string drop asker send live-html
-    live-join-ms after lp-timer ! ;
+    live-join-ms after lp-timer !
+    self subscribe live-redraw ;
 \ a name a browser sent, said: its first bytes, none of them a line's end or an escape (it is whatever was sent - a
 \ line of the log forged, written as it came)
 64 constant said-most
@@ -316,6 +318,7 @@ behaviour live-page
     on db-changed ( c id rev json -- )
         lp-view @ changed>> ?dup if  execute  refresh  else  2drop 2drop  then ;
     on live-info ( x -- )  lp-view @ info>> ?dup if  execute  refresh  else  drop  then ;
+    on live-redraw ( -- )  forget-sent  refresh ;   \ (its words defined again: the whole body, rendered by them)
     on live-test-event ( name value asker -- )  {: s v asker :}  s string v run-event  asker test-seen ;
     on live-test-look ( asker -- )  test-seen ;
     on timer-fired ( timer -- )

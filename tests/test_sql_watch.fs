@@ -183,8 +183,6 @@ three-listening kill
 100 to sql-watch-batch
 600 settle-ms
 
-: without-threads ( -- )  node 0= if  test-summary skip-file  then ;
-without-threads
 testing a watcher for another node's actors (one watcher, a server's nodes): theirs told across - not asked whether
 testing  they are alive, which only their own node can say - and its table touched from there looked at at once
 db 60000 sql-watcher constant far-watcher   \ (no round while this runs: only what is touched is looked at)

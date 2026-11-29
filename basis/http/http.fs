@@ -37,16 +37,17 @@ s\" \r\n\r\n" >string drop permanent constant blank-line
 \ a map of what the route's :names matched; out: the answer's headers so far; status: 0 until it is answered;
 \ streaming: how its body goes, once respond-start began it; taken: the connection is another protocol's now (a
 \ WebSocket's); data: its route's (route-with); attrs: what the handler and the words around it keep for the request
-\ (req-attr: its session, its user ...); typed: the Content-Type said (a string), or 0
+\ (req-attr: its session, its user ...); typed: the Content-Type said (a string), or 0; sent: what the answer wrote,
+\ for a request with no connection (conn 0: http.test's)
 TUPLE: request  method path query version headers body params conn out status keep typed streaming taken data attrs
-    coded ;   \ (coded: a Content-Encoding said by the handler - its body not gzipped again)
+    coded sent ;   \ (coded: a Content-Encoding said by the handler - its body not gzipped again)
 
 : empty-string ( -- s )  s" " >string drop ;
 s" " >string drop permanent constant no-text   \ (what a request's text is till it is read: one string, every request's)
 \ A request with nothing in it, then what a new one holds - apart, so a connection's actor can keep the request
 \ itself (its last words see it) while what it holds is the scratch region's: rescued whole, a kept connection's
 \ actor held every request's strings and maps till the connection ended (`dispose` frees the tuple, not its slots').
-: blank-request ( -- req )  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 <request> ;
+: blank-request ( -- req )  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 <request> ;
 : fill-request ( conn req -- req )
     swap >>conn  no-text >>method  no-text >>path  no-text >>query  no-text >>version
     <map> >>headers  no-text >>body  <map> >>params  <bytes> >>out  <map> >>attrs ;
@@ -67,7 +68,7 @@ s" " >string drop permanent constant no-text   \ (what a request's text is till 
     {: a n :}  [: a n >seq [: {: c :}  c 32 <  c 127 = or if  [char] ?  else  c  then  emit ;] each ;] with-scratch ;
 \ the client has gone - nothing more can be sent it (a handler streaming asks). One that only ended its own sending
 \ (a request, then a half-close) still gets its answer.
-: req-gone? ( req -- flag )  conn>> net-gone? ;
+: req-gone? ( req -- flag )  conn>> ?dup if  net-gone?  else  false  then ;   \ (none: a test's request)
 \ what the request keeps by a name till it is answered - its session, its user (any value; an object made in the
 \ handler lives as long as the request does)
 : req-attr ( name n req -- x true | false )  attrs>> s-at ;
@@ -107,6 +108,12 @@ PRIVATE>
 
 \ the value of a name in the query string (decoded: a new string)
 : query-param ( name n req -- s len true | false )  {: a n r :}  a n r req-query pair-value ;
+1000000 constant page-max   \ (a page asked for past this is this: a number no list reaches)
+\ the page a request asks for - its ?page=, a whole number from 1 (html's pager makes the links); 1 for none, for one
+\ that isn't a number, for 0 or less
+: req-page ( req -- n )
+    {: r :}  s" page" r query-param 0= if  1 exit  then  {: a n :}
+    a n string>number  a dispose  0= if  drop 1 exit  then  1 max page-max min ;
 \ the value of a name in a form's body (a POST of an HTML form: application/x-www-form-urlencoded), decoded
 : form-param ( name n req -- s len true | false )
     {: a n r :}  r form? 0= if  false exit  then  a n r req-body pair-value ;
@@ -163,9 +170,12 @@ variable date-at   create date-text 32 allot   variable date-n
         date-text date-n @ ;] atomically ;
 : log ( status req -- )
     {: status r :}  http-log @ if  r req-method type space r req-path type space status . cr  then ;
-\ (to a client that has gone - its connection let go while the handler waited - nothing: not an error)
-: send-out ( a n req -- )  {: a n r :}  r req-gone? if  exit  then  a n r conn>> net-write ;
 PRIVATE>
+\ bytes to the client as they are (to one that has gone - its connection let go while the handler waited - nothing:
+\ not an error); to a request with no connection, kept in its `sent` (http.test's)
+: send-out ( a n req -- )
+    {: a n r :}  r conn>> 0= if  a n r sent>> b-append exit  then
+    r req-gone? if  exit  then  a n r conn>> net-write ;
 
 \ the status line and the headers so far (Date, and Connection: close if the connection goes after), the request
 \ answered: a new bytes, the caller's to send and dispose. The ground every answer stands on.
@@ -262,6 +272,7 @@ PRIVATE>
 \ that takes none of it in http-idle-ms: that one's connection is closed (it kept its handler waiting for ever)
 : respond-drained ( req -- )
     {: r | n was since :}
+    r conn>> 0= if  exit  then   \ (a test's request: what it is sent is kept, nothing waits)
     begin  r conn>> net-pending to n  n http-stream-ahead >  r req-gone? 0= and  while
         was 0=  n was <  or if  n to was  ms-now to since
         else  ms-now since - http-idle-ms >= if  r conn>> net-close  exit  then  then
@@ -310,6 +321,7 @@ PRIVATE>
 : on-post ( pattern n xt router -- )  {: pa pn xt rt :}  s" POST" pa pn xt rt route ;
 : on-put ( pattern n xt router -- )  {: pa pn xt rt :}  s" PUT" pa pn xt rt route ;
 : on-delete ( pattern n xt router -- )  {: pa pn xt rt :}  s" DELETE" pa pn xt rt route ;
+: on-patch ( pattern n xt router -- )  {: pa pn xt rt :}  s" PATCH" pa pn xt rt route ;
 : on-any ( pattern n xt router -- )  {: pa pn xt rt :}  s" *" pa pn xt rt route ;
 : on-missing ( xt router -- )  swap in-handler >>fallback drop ;   \ what answers a path no route has (else a 404)
 
@@ -340,6 +352,7 @@ false value http-trust-proxy   \ set: the client's address the last of X-Forward
     http-trust-proxy if  s" x-forwarded-for" r req-header if
         {: xa xn :}  xa xn  xa xn s" ," s-find-last 1+  xn  s-slice s-trim >string exit
     then  then
+    r req-conn 0= if  s" 127.0.0.1" >string exit  then   \ (a test's request: no connection, this machine's)
     r req-conn conn-peer {: pa pn :}  pa pn s" :" s-find-last {: at :}   \ (its port off: after the last colon)
     pa  at 0< if  pn  else  at  then  >string  pa dispose ;
 
@@ -531,7 +544,8 @@ PRIVATE>
     h used + ;
 
 \ the request at the start of in (what has come: a slice): its length if it is all there, 0 if not yet, or minus the
-\ status of what is wrong (keep: where a body in chunks read so far is kept - chunked-at's)
+\ status of what is wrong (keep: where a body in chunks read so far is kept - chunked-at's - and, its third cell, the
+\ whole length once its head is read and its body's length known: not looked at again till that much has come)
 : request-at ( in req keep -- used | 0 | -status )
     {: in r k | h cl n :}  in length to n
     in blank-line subseq-index to h
@@ -539,6 +553,7 @@ PRIVATE>
     h http-headers-max > if  -431 exit  then
     in h r parse-head 0= if  -400 exit  then
     s" transfer-encoding" r req-header if   \ (chunked alone: another coding isn't read)
+        r req-version s" HTTP/1.0" s= if  2drop -400 exit  then   \ (1.0 has none: RFC 9112 - faulty, read no further)
         s-lower s" chunked" s= 0= if  -501 exit  then   \ (the value as it is: no blank of any kind before it)
         in h blank-line-bytes + r k chunked-at exit
     then
@@ -548,7 +563,7 @@ PRIVATE>
         cl http-body-max > if  -413 exit  then
     then
     h blank-line-bytes + cl + {: total :}
-    n total < if  0 exit  then
+    n total < if  total k 2 cells + !  0 exit  then
     r  in  h blank-line-bytes +  total  subseq  >>body drop   \ (its own: what came is taken as the handler begins)
     total ;
 
@@ -573,7 +588,8 @@ state: http-conn-state
     cell field hc-continued \ the request being read has been told 100 Continue
     cell field hc-running   \ its request's handler is running (counted in http-in-flight)
     cell field hc-chunks    \ the body in chunks of the request coming, read so far (bytes), 0 none ...
-    cell field hc-chunk-at  \ ... and how far into it that goes (chunked-at's keep: these two, in this order)
+    cell field hc-chunk-at  \ ... and how far into it that goes (chunked-at's keep: these two, in this order) ...
+    cell field hc-need      \ ... and the bytes the request coming needs, once its head said (0: not known)
     cell field hc-pump      \ the timer to answer on once what waits to go has gone (0 none)
     cell field hc-unsent    \ what waited to go when last fewer bytes did (0: not being watched), and when
     cell field hc-unsent-ms
@@ -606,6 +622,9 @@ s\" HTTP/1.1 100 Continue\r\n\r\n" >string drop constant continue-answer
 : next-request ( conn -- code )
     {: c :}
     c net-input nip 0= if  0 exit  then   \ (nothing there: no request made to find that out - after every answer)
+    c net-input nip hc-need @ < if  0 exit  then   \ (its head read, its body not all come: not read again till it has
+                                                  \  - a long head and a body a byte a packet was parsed each byte)
+    0 hc-need !
     [:  c blank-request rescue-actor fill-request {: r :}  r hc-request !
         c net-view r hc-chunks request-at {: used :}
         used 0< if  used negate r refuse  code-close

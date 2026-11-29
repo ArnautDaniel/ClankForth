@@ -84,6 +84,13 @@ testing a used vocabulary's word hiding a core one's name is found before it
 T{ s" USING: vocabs.ve ;  2 2*" evaluate -> 22 }T
 T{ 2 forth:2* -> 4 }T
 
+testing a vocabulary's own word named as a core one: said once, as it is defined (`2 constant each` hides the walk
+testing  from what follows); defined again, it is the other warning; the core's still named as forth:each
+T{ s" USING: vocabs.shadow ;" warns -> 2 }T   \ (its `each`'s, then "defined again" for the second)
+T{ s" USING: vocabs.shadow ;" warns -> 0 }T   \ (loaded once)
+T{ s" vocabs.shadow:each  list 4 over push 5 over push vocabs.shadow:walked" evaluate -> 3 9 }T
+T{ s" : prompt-each ( -- )  ;" warns -> 0 }T   \ (a word of this test's own vocabulary, not the core's name)
+
 testing a vocabulary in a folder of its own (a/b/b.fs, as the library's basis/ is laid out)
 USING: vocabs.nested.inner ;
 T{ inner-answer -> 42 }T

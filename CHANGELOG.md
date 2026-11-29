@@ -7,7 +7,74 @@ of a host. A release is a commit that moves the version, tagged `vX.Y.Z`.
 
 Changes not yet released are listed under **Unreleased**; a release renames that heading to its version.
 
-## Unreleased
+## 0.9.0 - 2026-11-29
+
+- **Cleanup.** The last options that left a part out: `CLANKFORTH_NODES` (pthreads are required - Linux's and
+  MinGW's) and `CLANKFORTH_FOREIGN` (the `c` vocabulary always there), with their stubs and the tests' skips; net.c
+  says `_WIN32`, not `CLANKFORTH_EPOLL`/`CLANKFORTH_IOCP`, which are gone (docs/hosts.md). Dead code
+  (`forth_task_sys_ok`, http.client's `body-ends-at-close?`), stale comments. The work-queue example's `filter`,
+  `reload` and `create` renamed (they hid the core's). `tools/word-costs.py` counted ld.so's entry as machine code.
+
+- **Performance** (callgrind; the work-queue app's list page seeded to ~300 tasks).
+  - jsondb's sort worked out each record's keys at every comparison (two map lookups a key, the "-" stripped each
+    time): now once a record, compared by place - the list page 2,065M -> 1,640M instructions (-20.6%), a sorted
+    query of 20,000 records ~136 ms -> ~100.
+  - A message delivered: 411.9M -> 369.3M instructions for 100,000 (-10%) - a spare task renamed only when its name
+    differs (snprintf at every handler turn), the recent-messages hash a cell a step, not a byte.
+  - `instance?` walked every tuple class to check its argument: the tuple's own chain first, and the class last
+    checked remembered.
+  - jsondb's unindexed field match and its tombstones' clearing walked a collection in one step (`map-each`): by
+    `keys` and `each` now, giving way as they go (a 20,000-record `db-find` held its node 21 ms).
+
+- **A security and bug sweep.**
+  - A WebSocket's owner slower than its client could be handed messages without end: the socket read frames as fast
+    as they came, each one a message in the owner's mail - one client sending as fast as it could took a server from
+    10 MB to 800 MB in ten seconds. Now the socket asks the owner for a receipt every 32 messages (or
+    `ws-owner-ahead`/2 bytes) and reads no more while two are outstanding: the same client, 12 MB, held back by TCP.
+    The kernel's receipt is new: `id send ask-receipt`, answered `receipt ( addr -- )` as its turn comes, no handler
+    run (docs/actors.md; actors.h's kinds, docs/hosts.md).
+  - `sql`: a list parameter's items were named `@ids0`, `@ids1` ... - and written over a parameter already of that
+    name. Through `sql.model`'s `in` (its parameters `p1`, `p2` ...), a client's list could replace the values of
+    a program's own filter beside it (`p10`, `p11`). Now `@ids__0` ..., and a name already a parameter's is an
+    error, as is a list inside the list.
+  - HTTP: a request whose head was read and whose body was still coming was parsed again at every packet - a long
+    head and a body a byte a packet cost a third of a node's thread for one client; now the length needed is kept
+    and nothing is read till it has come (6%). A 1.0 request with a Transfer-Encoding is a 400 (RFC 9112).
+  - docs/sql.md: `sql-forbid` reads the SQL's text - a guardrail, not a boundary (dynamic SQL gets past it).
+  - The program's end waited for no node `start-node` made: their threads ran on as the process ended under them -
+    the C library's and mimalloc's exit beneath a node still in its loop (CI's gcc build crashed so, now and then,
+    as `test_placement` ended). Now the program's Forth, freed, tells each to stop and waits for it (2 s at most).
+
+- **Web niceties.**
+  - `http.test`: a router's requests answered without a socket - `s" /users/42" site test-get`, then
+    `tested-status`, `tested-header`, `tested-body`. The real reading of the head, hooks and route; the handler in an
+    actor (it may await). docs/http.md.
+  - `http.sessions`: `flash! ( a n sess -- )` and `flash ( sess -- s len true | false )` - a message for the next
+    page, shown once (POST, redirect, GET).
+  - `http.ops`: `/metrics` in Prometheus's text format to a scraper (its `Accept` text/plain or OpenMetrics); JSON
+    to the rest, as before.
+  - `http.files`: an `ETag` on every file (`If-None-Match`: 304), and `asset-url ( path n -- s len )` - a served
+    file's URL with its version (`?v=` its time and size), answered with a year's immutable caching.
+  - `crypto.totp`: authenticator-app codes (RFC 6238) - a secret, its `otpauth://` URI for a QR code, and
+    `totp-verify`, which refuses a code's step used before. docs/libraries.md.
+  - Pages of a list: `req-page` (http: `?page=`), `page-number` (json.query), `pager` and `page-count` (html: the
+    previous/next links and "Page 2 of 7").
+  - `jsondb.forms`: a form checked against a schema for a jsondb record - `form-schema ... field: title text
+    required max: 200 ... end-form-schema`, then `schema-form ( form old schema -- record errors )`; kinds text,
+    int, bool, date, email, choice; `validate:`. docs/jsondb.md.
+  - `http.dev`: `dev-reload` watches the program's vocabulary files, reloads one that is saved and draws every open
+    live page again with the new words (`live-redraw`), its state kept; a file that fails to load is said, the old
+    words kept. `vocab-files ( -- l )` (each vocabulary loaded from the program's files, and its path).
+  - `on-patch`, beside `on-put` and `on-delete`.
+  - `http.files`' 304 goes through `respond` (it wrote to the connection itself).
+
+- **A core word's name taken is warned of.** A vocabulary's own word named as one of the core's hides it from the
+  rest of the vocabulary - `2 constant each`, and every later `[: ... ;] each` pushed a quotation and 2 with no walk
+  and no word said. Now, once, as it is defined: `each hides the core's each in v (forth:each still names it)`. Not
+  of the library's own vocabularies (they hide `keep`, `values`, `state` on purpose), nor at the prompt. Strict
+  mode makes it an error, as any warning: a host's script that hides one on purpose renames its word.
+  docs/forth.md, the waiting loop: a script's loop waiting for what its actors do checks between `round` and
+  `net-poll` (`begin round done? 0= while net-poll drop repeat drop`) - after it, the wait may be the whole second.
 
 - **One build.** OpenSSL, zlib and - the `clankforth` program's, on Linux - mimalloc are required; the options that
   left a part out are gone (`CLANKFORTH_TLS`, `CLANKFORTH_ZLIB`, `CLANKFORTH_CHECKER`, `CLANKFORTH_EPOLL`,

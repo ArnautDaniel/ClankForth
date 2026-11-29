@@ -31,39 +31,26 @@ clankforth_embed("${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c" "${CMAKE_CURRENT_
 
 # the Forth system: forth.h, the actor kernel (actors.h), and the tool's main for hosts' own tools (forth_tool_main).
 # One build, on Linux (epoll) and Windows (a completion port), x86-64 and ARM64: OpenSSL (TLS, and crypto's work),
-# zlib (compression) and - the clankforth program's - mimalloc, each required.
+# zlib (compression), POSIX threads and - the clankforth program's - mimalloc, each required.
 if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
     message(FATAL_ERROR "ClankForth builds on Linux and Windows")
 endif()
 add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/foreign.c src/crypto.c src/compress.c src/tool.c
             "${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c")
 target_include_directories(clankforth PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-if(WIN32)   # (net.c: the sockets waited for with a completion port; on Linux, epoll)
-    target_compile_definitions(clankforth PRIVATE CLANKFORTH_IOCP)
-else()
-    target_compile_definitions(clankforth PRIVATE CLANKFORTH_EPOLL)
-endif()
 find_package(OpenSSL REQUIRED)
 target_link_libraries(clankforth PUBLIC OpenSSL::SSL OpenSSL::Crypto)
 find_package(ZLIB REQUIRED)
 target_link_libraries(clankforth PUBLIC ZLIB::ZLIB)
 target_link_libraries(clankforth PUBLIC m)
-# nodes (src/nodes.c): Forths on threads of their own, messaging each other's actors - where there are POSIX threads
-find_package(Threads)
-if(CMAKE_USE_PTHREADS_INIT)
-    target_link_libraries(clankforth PUBLIC Threads::Threads)
-    target_compile_definitions(clankforth PRIVATE CLANKFORTH_NODES=1)
-endif()
+# nodes (src/nodes.c), the worker pool (src/jobs.c): POSIX threads (MinGW's too)
+find_package(Threads REQUIRED)
+target_link_libraries(clankforth PUBLIC Threads::Threads)
 if(WIN32)   # (net.c: Winsock)
     target_link_libraries(clankforth PUBLIC ws2_32)
 endif()
-# the c vocabulary (src/foreign.c): C libraries loaded as a program runs - where the system has a loader. OFF: its
-# words are there and say they can't (a board with everything linked in)
-option(CLANKFORTH_FOREIGN "the c vocabulary: C libraries loaded and called" ON)
-if(CLANKFORTH_FOREIGN)
-    target_compile_definitions(clankforth PRIVATE CLANKFORTH_FOREIGN=1)
-    target_link_libraries(clankforth PUBLIC ${CMAKE_DL_LIBS})
-endif()
+# the c vocabulary (src/foreign.c): C libraries loaded as a program runs (dlopen; LoadLibrary on Windows)
+target_link_libraries(clankforth PUBLIC ${CMAKE_DL_LIBS})
 set_target_properties(clankforth PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(clankforth PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -124,9 +111,7 @@ if(CLANKFORTH_TESTS)
     # a program's nodes as processes (as-nodes): the tool run as a program runs it, by a test told where it is
     add_test(NAME pool_of_nodes COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool_driver.fs" --
              "$<TARGET_FILE:clankforth-tool>" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool/pool.fs")
-    if(CLANKFORTH_FOREIGN)   # a library for tests/test_c.fs to load (beside the tool: where the tests run)
-        add_library(clanktest SHARED tests/foreign/clanktest.c)
-    endif()
+    add_library(clanktest SHARED tests/foreign/clanktest.c)   # (for tests/test_c.fs to load: beside the tool)
     add_executable(host_call tests/host_call.c)   # (the host's side, from C: forth_call from a primitive)
     target_link_libraries(host_call PRIVATE clankforth)
     add_test(NAME host_call COMMAND host_call)

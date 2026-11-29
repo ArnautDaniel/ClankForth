@@ -2230,6 +2230,7 @@ struct ForthTuples {
     int nnames, cap;
     Generic **generics;
     int ngenerics, gcap;
+    TupleClass *checked;         /* the class class_arg last found (classes are freed only with the system) */
 };
 
 static struct ForthTuples *tuples(Forth *f) {
@@ -2278,11 +2279,15 @@ static TupleClass *class_arg(Forth *f, Cell x, const char *word) {
     if ((TupleClass *)x == &t->object) {
         return &t->object;
     }
+    if ((Cell)t->checked == x) {   /* (asked of one class over and over - instance? in a walk: found once) */
+        return t->checked;
+    }
     for (c = t->classes; c != NULL && (Cell)c != x; c = c->next) {
     }
     if (c == NULL) {
         forth_error(f, "%s: not a tuple class", word);
     }
+    t->checked = c;
     return c;
 }
 
@@ -2719,10 +2724,17 @@ PRIM(p_method) {
 
 PRIM(p_class_of) { PUSH(tuple_arg(f, POP(), "class-of")[0]); }   /* ( obj -- class ) */
 PRIM(p_instance) {   /* ( x class -- flag ) a tuple of that class, or of one of its children */
-    TupleClass *c = class_arg(f, POP(), "instance?");
+    Cell cls = POP();
     ObjectSlot *sl = object_of(f, POP());
 
-    PUSH(sl != NULL && sl->kind == OBJ_TUPLE && is_a((TupleClass *)((Cell *)sl->at)[0], c) ? -1 : 0);
+    /* (the tuple's own class chain first: one met there is a class, no walk of every class to prove it - jsondb's
+     *  `number?` asks this of each value it sorts. Only a miss is checked: not a class there is an error) */
+    if (sl != NULL && sl->kind == OBJ_TUPLE && is_a((TupleClass *)((Cell *)sl->at)[0], (const TupleClass *)cls)) {
+        PUSH(-1);
+        return;
+    }
+    class_arg(f, cls, "instance?");
+    PUSH(0);
 }
 PRIM(p_dot_tuple) {   /* ( obj -- ) its class and each slot */
     Cell *t = tuple_arg(f, POP(), ".tuple");

@@ -133,3 +133,25 @@ attributes
 s" step pattern autocomplete colspan rowspan width height lang charset content enctype accept role tabindex"
 attributes
 s" checked selected disabled required readonly autofocus multiple hidden open novalidate" flag-attributes
+
+\ ---- a list in pages: links to the one before and after, and where it is ----
+\ ( page total size url n -- ): page the one shown (from 1), total the records there are, size a page's; the links
+\ the url with `page=` added (after a ? - or an & where it has one already). Nothing for a list of one page.
+\   <nav class="pager"><a rel="prev" href="/tasks?page=1">Previous</a> <span>Page 2 of 7</span> <a rel="next" ...
+: page-count ( total size -- n )  {: t sz :}  sz 1 max {: s :}  t s + 1- s /  1 max ;
+<PRIVATE
+: page-url ( url n page -- s len )
+    {: ua un p :}  ua un s" ?" s-find 0< if  s" ?"  else  s" &"  then {: sa sn :}
+    ua un sa sn p s" {s}{s}page={}" format ;
+: page-link ( url n page rel n label n -- )
+    {: ua un p ra rn la ln :}  ua un p page-url {: h hn :}
+    <a  ra rn s" rel" attr=  h hn href=  la ln text  a>  h dispose ;
+PRIVATE>
+: pager ( page total size url n -- )
+    {: p t sz ua un :}  t sz page-count {: last :}
+    last 1 = if  exit  then
+    <nav  s" pager" class=
+        p 1 > if  ua un p 1- s" prev" s" Previous" page-link  then
+        <span  p last s" Page {} of {}" format {: m mn :}  m mn text  m dispose  span>
+        p last < if  ua un p 1+ s" next" s" Next" page-link  then
+    nav> ;

@@ -11,7 +11,12 @@ must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
-## Unreleased: one build - OpenSSL, zlib, mimalloc required (rebuild; check); objects are references (a host's scripts: check); nodes as processes (nothing to do; a choice); long work gives way (a choice; check)
+## 0.9.0: actors.h's kernel kinds - `ask-receipt`, `receipt` (rebuild)
+
+- `FORTH_KIND_ASK_RECEIPT` and `FORTH_KIND_RECEIPT` are new kernel kinds, before `FORTH_KERNEL_KINDS`: a host that
+  numbers kinds of its own from `FORTH_KERNEL_KINDS` rebuilds (its numbers move by two); one that names them, nothing.
+
+## 0.9.0: one build - OpenSSL, zlib, mimalloc required (rebuild; check); objects are references (a host's scripts: check); nodes as processes (nothing to do; a choice); long work gives way (a choice; check)
 
 - **What an actor no longer names is let go** as a handler ends (docs/actors.md): an object it rescued that no
   field of its state leads to. A script that kept an actor's object only in a `variable` (or only in a list made at
@@ -51,8 +56,9 @@ and may read its `body`; a host that leaves the stacks as it found them reads `f
   library links OpenSSL (`OpenSSL::SSL`, `OpenSSL::Crypto`) and zlib (`ZLIB::ZLIB`), public - CMake fails without
   them; `crypto`'s work is OpenSSL's, `compression`'s zlib's (their own code is gone). Net waits with epoll on Linux,
   a completion port on Windows. The stack checker is always there (`src/effects_none.c`, `effects-checked?`,
-  `checker-tests` are gone; `compressed-by` too). A host that compiles the sources itself links OpenSSL and zlib,
-  and defines `CLANKFORTH_EPOLL` (Linux) or `CLANKFORTH_IOCP` (Windows) as the CMake build does.
+  `checker-tests` are gone; `compressed-by` too). `CLANKFORTH_NODES` and `CLANKFORTH_FOREIGN` are gone too: threads
+  (nodes, the worker pool) and the `c` vocabulary are always there. A host that compiles the sources itself links
+  OpenSSL, zlib, pthreads and the loader (`-ldl`), and defines nothing: the platform says epoll or a completion port.
 - **mimalloc**: on Linux the `clankforth` program (not the library) links mimalloc, required - the work queue's
   pages 6% fewer instructions, 8% less memory at its peak. Not with the sanitizers or the fuzzers. A host linking
   the library keeps its own allocator; one that wants mimalloc links it (and `forth_memory_steady()` then sets its

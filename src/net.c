@@ -73,7 +73,7 @@ static int set_nonblocking(Sock s) { return fcntl(s, F_SETFL, fcntl(s, F_GETFL, 
 #endif
 #endif
 
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
 #include <sys/epoll.h>
 #endif
 
@@ -84,7 +84,7 @@ static int set_nonblocking(Sock s) { return fcntl(s, F_SETFL, fcntl(s, F_GETFL, 
 #define BUF_START 4096                  /* a connection's buffers begin this big, doubling as they need - and are let go
                                          * once empty, so an idle connection holds none */
 /* (one port, several nodes: below) */
-#if defined(CLANKFORTH_NODES) && !defined(SO_REUSEPORT)
+#if !defined(SO_REUSEPORT)
 #define SHARE_PORTS 1
 #include <pthread.h>
 static void share_forget(int entry);
@@ -155,7 +155,7 @@ typedef struct Conn {
     int attached;       /* a session's actor `attach`ed (-1: none) */
     char *pending;      /* a session's lines of a definition not finished yet (run again with the next) */
     size_t pending_n;
-#ifdef CLANKFORTH_IOCP
+#ifdef _WIN32   /* (a completion port) */
     struct Watch *watch;    /* Windows: its read asked of the completion port (NULL: none yet) */
     long edged;         /* ... the events its socket wakes the loop for, as one of the few polled (FD_*; 0 none) */
     int unported;       /* ... the port wouldn't take it: polled for reading too */
@@ -213,11 +213,11 @@ struct ForthNet {
     PollFd *fds;        /* the sockets polled: kept from round to round, a connection's changed as it is tended */
     int *fd_conn;       /* each polled socket's connection (-1: the wake pair, the first) */
     int nfds;
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
     int epoll;          /* Linux: the sockets are the system's to watch (epoll) - a wait tells those with something
                          * on them, whatever the number of the quiet ones; the array above is not used */
 #endif
-#ifdef CLANKFORTH_IOCP
+#ifdef _WIN32   /* (a completion port) */
     HANDLE iocp;        /* Windows: the wait is a completion port's - a connection's read is asked of it, and it
                          * tells those something came for, whatever the number of the quiet ones. The array above is
                          * the few it can't tell of: the listeners, those connecting, those with bytes to go */
@@ -241,7 +241,7 @@ static long long now_ms(void) {
 
 /* ---- the wake pair: a socket pair (Windows: two loopback sockets) another thread writes a byte to ---- */
 
-#ifdef CLANKFORTH_IOCP
+#ifdef _WIN32   /* (a completion port) */
 /* a completion port tells what came by packets: a connection's read by its Watch (key 0), and these with none */
 #define IOCP_WAKE ((ULONG_PTR)1)   /* another thread's wake: a message from another node, a job done */
 #define IOCP_EDGE ((ULONG_PTR)2)   /* something on one of the few sockets polled */
@@ -443,7 +443,7 @@ static int conn_new(Forth *f, Sock s, int state, int owner) {
     c->state = state;
     c->sock = s;
     c->fd_at = -1;
-#ifdef CLANKFORTH_IOCP
+#ifdef _WIN32   /* (a completion port) */
     c->watch = NULL;
     c->edged = 0;
     c->unported = 0;
@@ -1173,7 +1173,7 @@ static void p_conn_peer(Forth *f, Word *w) {   /* conn-peer ( conn -- s len ) "a
 /* net-waits ( -- s len ) how this build waits for its sockets: "epoll" (Linux), "iocp" (Windows: a completion
  * port). A new string. */
 static void p_net_waits(Forth *f, Word *w) {
-#if defined(CLANKFORTH_EPOLL)
+#if !defined(_WIN32)   /* (epoll) */
     static const char how[] = "epoll";
 #else
     static const char how[] = "iocp";
@@ -1324,7 +1324,7 @@ static short conn_events(const Conn *c) {
            : c->lingering ? POLLIN
            : (short)((c->in_n >= c->in_max || c->shut ? 0 : POLLIN) | (wants_out ? POLLOUT : 0));
 }
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
 #define EPOLL_WAKE UINT64_MAX   /* an event's data: the wake pair (a connection's: its generation over its slot) */
 #define EPOLL_GENERATION_SHIFT 32   /* ... the slot under these bits */
 #define EPOLL_READY_MAX 256     /* events taken at a wait (more: the next round's) */
@@ -1397,7 +1397,7 @@ static void fds_drop(struct ForthNet *net, Conn *c) {
     net->nfds--;
     c->fd_at = -1;
 }
-#ifdef CLANKFORTH_IOCP
+#ifdef _WIN32   /* (a completion port) */
 /* Windows. WSAPoll looks at every socket it is given at each wake: thousands of quiet connections cost each wake a
  * walk of them all. A completion port doesn't: a connection's read is asked of it - a read of no bytes, which the
  * system ends when there is something to read (or the other end has gone) - and the port tells those that ended, a
@@ -1851,7 +1851,7 @@ static void accept_all(Forth *f, int slot) {
         if (s == BAD_SOCK) {
             return;   /* (none more now; an error - out of descriptors - tried again next time) */
         }
-#ifdef CLANKFORTH_IOCP
+#ifdef _WIN32   /* (a completion port) */
         WSAEventSelect(s, NULL, 0);   /* (it has its listener's events, as accepted: none of its own yet) */
 #endif
 #ifdef SHARE_PORTS
@@ -2048,7 +2048,7 @@ static void conn_ready(Forth *f, int slot, short ev) {
     }
 }
 
-#ifndef CLANKFORTH_EPOLL
+#ifdef _WIN32   /* (a completion port) */
 /* the sockets polled (N->fds) waited for up to ms, and what is on them seen to; 1 if anything was */
 static int sockets_ready(Forth *f, long ms) {
     int n = N->nfds, i, any = 0;
@@ -2080,7 +2080,7 @@ static int sockets_ready(Forth *f, long ms) {
 int forth_net_poll(Forth *f, long ms) {
     long long now = now_ms();
     int i, kept = 0, any = 0;
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
     struct epoll_event events[EPOLL_READY_MAX];
     int n;
 #endif
@@ -2173,7 +2173,7 @@ int forth_net_poll(Forth *f, long ms) {
     if (N->nheap > 0 && N->timers[N->heap[0]].due - now < ms) {   /* (the soonest timer) */
         ms = N->timers[N->heap[0]].due - now > 0 ? (long)(N->timers[N->heap[0]].due - now) : 0;
     }
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
     n = epoll_wait(N->epoll, events, EPOLL_READY_MAX, (int)(ms > INT32_MAX ? INT32_MAX : ms));
     for (i = 0; i < n; i++) {
         uint64_t what = events[i].data.u64;
@@ -2492,7 +2492,7 @@ void forth_net_free(Forth *f) {
             conn_free(f, &N->conns[i]);
         }
     }
-#ifdef CLANKFORTH_IOCP
+#ifdef _WIN32   /* (a completion port) */
     if (N->edge_wait != NULL) {
         UnregisterWaitEx(N->edge_wait, INVALID_HANDLE_VALUE);   /* (waits out a telling under way: none after) */
     }
@@ -2523,7 +2523,7 @@ void forth_net_free(Forth *f) {
     sock_close(N->wake[0]);
     sock_close(N->wake[1]);
 #endif
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
     if (N->epoll >= 0) {
         close(N->epoll);
     }
@@ -2578,7 +2578,7 @@ void forth_net(Forth *f) {
         forth_error(f, "forth_net: out of memory");
     }
     N->free_conn = N->free_timer = -1;
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
     N->epoll = -1;
 #endif
     if (!conns_grow(N) || wake_pair(N->wake) != 0) {
@@ -2590,7 +2590,7 @@ void forth_net(Forth *f) {
         N = NULL;
         forth_error(f, "forth_net: no socket pair to wake the loop");
     }
-#ifdef CLANKFORTH_EPOLL
+#ifndef _WIN32   /* (epoll) */
     {
         struct epoll_event e;
 
@@ -2621,11 +2621,7 @@ void forth_net(Forth *f) {
     N->k_connected = forth_actors_declare(f, "net-connected", 1);
     N->k_timer = forth_actors_declare(f, "timer-fired", 1);
     f->event_wait = event_wait;
-#if defined(CLANKFORTH_NODES)
     forth_node_set_wake(f, wake_up, N);   /* (another node's message wakes the loop as a socket does) */
-#else
-    (void)wake_up;
-#endif
     v = forth_vocab(f, "net");
     forth_set_current(f, v);   /* scripts say USING: net ; */
     v->state = VOCAB_LOADED;

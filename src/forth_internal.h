@@ -536,8 +536,8 @@ void forth_job_let_go(ForthJob *j);   /* its task gone: freed now, or by the wor
 void forth_job_free(ForthJob *j);
 ForthJob **forth_task_job(Forth *f, Task *t);   /* forth.c: the task's job slot (made with its own state) */
 ForthJob **forth_task_job_if(Task *t);           /* ... NULL if it has none */
-int forth_task_sys_ok(Forth *f);                 /* ... the running task's own state can be made */
 void forth_node_poke(int number);                /* nodes.c: wake the node's loop (from any thread) */
+void forth_nodes_end(Forth *f, long ms);          /* nodes.c: start-node's nodes stopped, waited for (f's end) */
 int forth_cores(Forth *f);                       /* nodes.c: the cores the machine has */
 void forth_node_set_load(Forth *f, int load);    /* nodes.c: how busy this node is (thousandths), for others to see */
 int forth_node_load(int number);                 /* ... a node's (-1: none such) */

@@ -1,16 +1,15 @@
-\ nodes: Forths on threads of their own, their actors messaging each other's (a system without threads skips it)
+\ nodes: Forths on threads of their own, their actors messaging each other's
 IN: test-nodes
 USING: tester actors accessors system vocabs.nodemsgs ;
 
 T{ node 0 >= -> true }T
 T{ cores 0> -> true }T
-: without-threads ( -- )  node 0= if  test-summary skip-file  then ;
-without-threads
 
 variable got
 behaviour asker
   on pong ( n -- )  got +! ;
   on carried ( n -- )  got ! ;
+  on receipt ( addr -- )  got ! ;
 end-behaviour
 asker -1 s" asker" spawn constant me
 
@@ -28,6 +27,9 @@ T{ echo node-of worker = -> true }T
 testing a message there, the answer back to its sender's address
 T{ 0 got !  me enter  41 echo send ping  leave-actor  42 settle  got @ -> 42 }T
 T{ 0 got !  me enter  1 echo send ping  2 echo send ping  leave-actor  5 settle  got @ -> 5 }T   \ (2 + 3)
+
+testing a receipt asked of an actor on another node: the kernel there answers it, naming that actor's address
+T{ 0 got !  me enter  echo send ask-receipt  leave-actor  echo settle  got @ echo = -> true }T
 
 testing objects carried: copied to the other node, its own there
 : parcel-of ( -- p )  s" box" >string drop  7 <parcel> ;

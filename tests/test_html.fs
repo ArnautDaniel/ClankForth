@@ -56,4 +56,9 @@ T{ [: ['] late-attr html drop ;] catch 0<>  error-message s" attr=: only right a
        n 5000 13 * 7 + =  a n s" <p>a&lt;b&amp;c a&lt;b" s-starts? and  a n s" &amp;c </p>" s-ends? and ;] with-scratch ;
 T{ objects  long-escaped?  objects rot = -> true true }T
 
+testing a pager: the links before and after (rel prev, next), where it is; a url with a query gets &; one page: none
+T{ [: 2 61 20 s" /tasks" pager ;] html s\" <nav class=\"pager\"><a rel=\"prev\" href=\"/tasks?page=1\">Previous</a><span>Page 2 of 4</span><a rel=\"next\" href=\"/tasks?page=3\">Next</a></nav>" is -> true }T
+T{ [: 1 40 20 s" /t?q=x" pager ;] html s\" <nav class=\"pager\"><span>Page 1 of 2</span><a rel=\"next\" href=\"/t?q=x&amp;page=2\">Next</a></nav>" is -> true }T
+T{ [: 1 20 20 s" /t" pager ;] html s" " is  0 20 page-count  21 20 page-count -> true 1 2 }T
+
 test-summary

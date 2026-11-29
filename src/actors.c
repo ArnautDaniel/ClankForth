@@ -590,13 +590,10 @@ static void remember(Forth *f, const Message *m) {
     Said *last;
     int i;
 
-    for (i = 0; i < m->n; i++) {   /* (FNV-1a over the arguments) */
-        const uint8_t *b = (const uint8_t *)&m->a[i];
-        size_t k;
+    for (i = 0; i < m->n; i++) {   /* (FNV-1a over the arguments, a cell a step: its two halves folded) */
+        UCell x = (UCell)m->a[i];
 
-        for (k = 0; k < sizeof(Cell); k++) {
-            h = (h ^ b[k]) * 16777619u;
-        }
+        h = (h ^ (uint32_t)(x ^ (x >> 32))) * 16777619u;
     }
     /* (who: the kind and the sender - the engine 0 - as one number, never 0. Two that share a slot take it from each
      * other: at worst a message the same as the last is kept again) */
@@ -933,6 +930,25 @@ static void handler_nested(Forth *f, int id, Word *h, const Message *m) {
     }
 }
 
+/* an ask-receipt's turn come - everything sent the actor before it handled: the asker told so (on any node), no
+ * handler run. What a sender faster than its receiver asks, to hold back till it has caught up (a WebSocket's frames
+ * to a slow owner: http.websocket) */
+static void answer_receipt(Forth *f, const Message *m) {
+    Cell me = forth_node_address(f, m->to), to = here(f, m->from);
+
+    if (to < 0) {
+        K->dead_letters++;
+    } else if (remote(to)) {
+        if (!forth_node_send(f, me, to, "receipt", &me, 1)) {
+            K->dead_letters++;
+        }
+    } else if (actor_at(f, (int)to) != NULL) {
+        enqueue(f, m->to, (int)to, FORTH_KIND_RECEIPT, &me, 1);
+    } else {
+        K->dead_letters++;
+    }
+}
+
 /* a message delivered: to its actor's handler (begun in its task), or kept for it while it is busy */
 static void dispatch(Forth *f, const Message *m, int from_mail) {
     Actor *a = actor_at(f, m->to);
@@ -959,6 +975,10 @@ static void dispatch(Forth *f, const Message *m, int from_mail) {
         } else {
             forth_objects_drop(f, m->a, m->n);
         }
+        return;
+    }
+    if (m->kind == FORTH_KIND_ASK_RECEIPT) {   /* (its turn: answered by the kernel, whatever its behaviour) */
+        answer_receipt(f, m);
         return;
     }
     h = handler_of(a, m->kind);
@@ -3022,8 +3042,8 @@ void forth_actors(Forth *f, size_t body_bytes) {
     static const char *kernel_kinds[FORTH_KERNEL_KINDS] = {FRAME_KIND_PREFIX "tick", FRAME_KIND_PREFIX "frame-end",
                                                            "spawned", "killed", FRAME_KIND_PREFIX "held-tick",
                                                            "actor-failed", "start-over", "died", "placed",
-                                                           "actor-slow"};
-    static const int kernel_nargs[FORTH_KERNEL_KINDS] = {0, 0, 0, 0, 0, 1, 0, 2, 1, 3};
+                                                           "actor-slow", "ask-receipt", "receipt"};
+    static const int kernel_nargs[FORTH_KERNEL_KINDS] = {0, 0, 0, 0, 0, 1, 0, 2, 1, 3, 0, 1};
     Vocab *saved = f->m.current, *v = forth_vocab(f, "actors");
     size_t i;
 

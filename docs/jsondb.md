@@ -170,10 +170,51 @@ the map `db-select` takes (and `sql.model`'s `name-select`: one shape for both).
   of a field again (a second `where$=` of it, a filter a request named put on the handler's own) is an error, not
   the first one's place taken. A value that is a map is a value to be equal to, never operators of its own.
 - `sorted-by ( field n -- )`: by the field, `"-field"` descending; said again, ties by the next.
-- `page ( offset limit -- )`.
+- `page ( offset limit -- )`; `page-number ( page size -- )` the page of that number, from 1 - a request's
+  `?page=` (`http`'s `req-page`), with html's `pager` for its links:
+
+  ```forth
+  : tasks-page ( req -- )
+      {: r :}  r req-page {: p :}
+      [: s" open" s" status" where$=  s" title" sorted-by  p 20 page-number ;] query s" tasks" db db-select {: recs total :}
+      [: recs task-table  p total 20 s" /tasks" pager ;] html string 200 r respond-html ;
+  ```
 
 Each value goes in as a value: text a user typed is one string in the query whatever is in it - a quote, a brace -
 where JSON's text put together by hand (`format`) would let it end the string and say a condition of its own.
+
+## Forms (`jsondb.forms`)
+
+A form checked against a schema before its record is written: each field's text - a live view's submit, a form's
+fields as a map - read as its kind, and what is wrong said for each field (sql.model's `model-form`, for records that
+are JSON).
+
+```forth
+USING: jsondb jsondb.forms ;
+form-schema task-form
+    field: title text  required  max: 200
+    field: priority int  min: 0  max: 5
+    field: done bool
+    field: due date
+    field: status choice open,claimed,done
+    validate: task-rules              \ ( record errors -- ): the program's own checks, after the kinds
+end-form-schema
+: save ( form -- )   \ (a live view's event: the form's map)
+    old-record task-form schema-form {: rec errors :}
+    errors map-size 0= if  rec >json s" tasks" id db db-put 2drop  else  errors s" errors" state!  then ;
+```
+
+- Kinds: `text` (trimmed; `max:`/`min:` its characters), `int` (a sign and digits; `min:`/`max:` the value -
+  "from 0 to 5"), `bool` (on/true/1/yes, off/false/0/no; empty - a checkbox not ticked - off), `date` (2026-11-29, a
+  day there is), `email` (something@something.something, no space), `choice` (one of its words, `a,b,c`). After a
+  field, `required`: empty, or not there in a new record, is "required". An empty field not required is null (a
+  text's "").
+- `schema-form ( form old schema -- record errors )`: the record as it was (`old`, 0 for a new one) - a copy, the old
+  one left as it was - with the form's fields read as their kinds; a field the form didn't send kept as it was; a
+  field the form sent twice (a list) wrong. `errors` maps each wrong field to its message: "required", "a whole
+  number", "at most 200 characters", "a date there is", "one of: open, claimed, done" ...
+- `validate: word` - `( record errors -- )`, after the kinds: the schema's own rules, its messages added with
+  `field-error ( msg n field n errors -- )`.
 
 ## Where it runs
 

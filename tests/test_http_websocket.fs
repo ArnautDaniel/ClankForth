@@ -1,6 +1,6 @@
 \ http.websocket (basis/http/websocket): the handshake, frames both ways, and the socket an actor with an owner
 IN: test-http-websocket
-USING: tester actors net http http.websocket vocabs.webclient ;
+USING: tester actors net system http http.websocket vocabs.webclient ;
 
 variable opened   variable closed-told   variable last-ws   variable last-owner
 behaviour echo
@@ -12,6 +12,14 @@ end-behaviour
 : new-echo ( req -- actor )  drop  echo -1 s" echo" spawn  dup last-owner ! ;
 <router> constant site
 s" /ws" ' new-echo site on-websocket
+variable slow-owner   \ (an owner slower than its client: each message 20 ms of its own)
+behaviour plodder
+    on ws-text ( s ws -- )  drop dispose  20 sleep-ms ;
+    on ws-opened ( ws -- )  drop ;
+    on ws-closed ( ws -- )  drop ;
+end-behaviour
+: new-plodder ( req -- actor )  drop  plodder -1 s" plodder" spawn  dup slow-owner ! ;
+s" /slow" ' new-plodder site on-websocket
 site 0 http-listen listener-port web-port !
 
 \ ---- what the client sends: the handshake, and frames masked as a client's are ----
@@ -140,6 +148,16 @@ testing an owner's answers to a socket whose client has gone: let go with it (th
     client enter  client-conn @ net-close  leave-actor
     300 0 do  10 net-poll drop  deliver  loop  last-owner @ kill-if-alive  10 polls ;
 T{ objects  flood-and-go  objects swap - -> 0 }T
+
+testing an owner slower than its client: no more frames read while it is behind - its mail stays short, what the
+testing  client sends waits in the connection (TCP holds it back)
+: slow-handshake ( -- )
+    out b-clear
+    s\" GET /slow HTTP/1.1\r\nHost: t\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" out b-append
+    s\" Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n" out b-append ;
+: slow-flood ( -- )  slow-handshake  500 0 do  s" 0123456789" text  loop  open-ws  30 polls ;
+T{ slow-flood  slow-owner @ actor-mail 70 < -> true }T
+slow-owner @ kill-if-alive  10 polls
 
 testing nothing kept: the sockets' records and messages freed, their actors gone
 same-site-owner kill  allowed-owner kill

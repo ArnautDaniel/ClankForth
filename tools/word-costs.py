@@ -34,7 +34,8 @@ def main():
     for line in listing.splitlines():
         if "PROGRAM TOTALS" in line:
             total = int(line.split()[0].replace(",", ""))
-        found = re.match(r"\s*([\d,]+) \(.*?\)\s+\?\?\?:0x([0-9a-f]+)", line)   # (???: code with no file - ours)
+        # (???:0x... in no object - [???] - is code with no file: ours. Not ld.so's entry, ???:0x... in its library)
+        found = re.match(r"\s*([\d,]+) \(.*?\)\s+\?\?\?:0x([0-9a-f]+) \[\?\?\?\]", line)
         if not found:
             continue
         cost, address = int(found.group(1).replace(",", "")), int(found.group(2), 16)

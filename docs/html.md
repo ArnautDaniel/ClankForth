@@ -35,6 +35,10 @@ USING: html json ;
   `raw ( a n -- )` as it is - only markup you made, never what a user wrote. `doctype`. Attribute values are escaped.
 - `html ( xt -- s )`: `build` for HTML - the code's elements, as a string (its last start tag closed).
 - `%escaped ( a n -- )` adds escaped text to any build; `html-escape ( a n -- s len )` makes an escaped copy.
+- `pager ( page total size url n -- )`: a list in pages - `<nav class="pager">`, a link to the page before (`rel="prev"`)
+  and after (`rel="next"`), "Page 2 of 7" between; the url with `page=` added (`?`, or `&` after a query of its own).
+  Nothing for a list of one page. `page-count ( total size -- n )`. (jsondb's `page-number` and http's `req-page`:
+  docs/jsondb.md.)
 - A component is a word; a layout is a word given the content as a quotation (`[: task-table ;] s" Tasks" layout`).
 
 ## As templates (`html.templates`)
