@@ -5094,7 +5094,10 @@ Task *forth_task_for(Forth *f, Task *spare, const char *name) {
         sys->wake_ms = 0;
         sys->gave_way = 0;
     }
-    snprintf(t->name, sizeof(t->name), "%s", name);
+    if (strncmp(t->name, name, sizeof(t->name)) != 0) {   /* (a spare task an actor had: mostly its own name still -
+                                                          *  snprintf at every handler turn was 9% of a message) */
+        snprintf(t->name, sizeof(t->name), "%s", name);
+    }
     return t;
 }
 

@@ -590,13 +590,10 @@ static void remember(Forth *f, const Message *m) {
     Said *last;
     int i;
 
-    for (i = 0; i < m->n; i++) {   /* (FNV-1a over the arguments) */
-        const uint8_t *b = (const uint8_t *)&m->a[i];
-        size_t k;
+    for (i = 0; i < m->n; i++) {   /* (FNV-1a over the arguments, a cell a step: its two halves folded) */
+        UCell x = (UCell)m->a[i];
 
-        for (k = 0; k < sizeof(Cell); k++) {
-            h = (h ^ b[k]) * 16777619u;
-        }
+        h = (h ^ (uint32_t)(x ^ (x >> 32))) * 16777619u;
     }
     /* (who: the kind and the sender - the engine 0 - as one number, never 0. Two that share a slot take it from each
      * other: at worst a message the same as the last is kept again) */

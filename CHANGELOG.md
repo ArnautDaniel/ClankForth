@@ -9,6 +9,17 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **Performance** (callgrind; the work-queue app's list page seeded to ~300 tasks).
+  - jsondb's sort worked out each record's keys at every comparison (two map lookups a key, the "-" stripped each
+    time): now once a record, compared by place - the list page 2,065M -> 1,640M instructions (-20.6%), a sorted
+    query of 20,000 records ~136 ms -> ~100.
+  - A message delivered: 411.9M -> 369.3M instructions for 100,000 (-10%) - a spare task renamed only when its name
+    differs (snprintf at every handler turn), the recent-messages hash a cell a step, not a byte.
+  - `instance?` walked every tuple class to check its argument: the tuple's own chain first, and the class last
+    checked remembered.
+  - jsondb's unindexed field match and its tombstones' clearing walked a collection in one step (`map-each`): by
+    `keys` and `each` now, giving way as they go (a 20,000-record `db-find` held its node 21 ms).
+
 - **A security and bug sweep.**
   - A WebSocket's owner slower than its client could be handed messages without end: the socket read frames as fast
     as they came, each one a message in the owner's mail - one client sending as fast as it could took a server from

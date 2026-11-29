@@ -409,10 +409,10 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
         c indexes>> [: {: x :}  o b-clear  ca string x field>> string x unique>> o index-op  o b-data b line-into ;] each ;] each
     fh if  b b-data fh file-write  then  o dispose ;
 \ the deleted records' revisions let go (the snapshot keeps none: opened again, they would be gone too)
-: drop-tombstones ( -- )
-    my-colls @ [: {: ca c | gone :}  list to gone
-        c revs>> [: {: ia r :}  r 0< if  ia gone push  then ;] map-each
-        gone [: string c revs>> s-delete-at ;] each  gone list-free ;] map-each ;
+: drop-tombstones ( -- )   \ (walked by keys, with each - map-each is one step however many there are)
+    my-colls @ keys [: {: ca | gone :}  ca string my-colls @ s-at drop {: c :}  list to gone
+        c revs>> keys [: {: ia :}  ia string c revs>> s-at drop 0< if  ia gone push  then ;] each
+        gone [: string c revs>> s-delete-at ;] each  gone list-free ;] each ;
 : compact ( -- )
     {: | fh b :}
     snapshot-temp string path-of {: tpa tpn :}
@@ -632,7 +632,8 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
         then
         l exit
     then
-    c texts>> [: {: ia t :}  t string fa fn key-of if  ka kn s= if  ia l push  then  then ;] map-each
+    c texts>> keys [: {: ia :}   \ (by keys, with each: a big collection's walk in slices, not one step)
+        ia string c texts>> s-at drop {: t :}  t string fa fn key-of if  ka kn s= if  ia l push  then  then ;] each
     l ;
 \ records as one JSON object, its keys their ids: those of ids (strings) from `from`, so many (no-limit: all) - from
 \ the last back, newest?
@@ -674,8 +675,8 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
 \ ---- queries: records by several fields' conditions, sorted, a page of them ----
 \ {"where": {field: value | {"=" "!=" "<" "<=" ">" ">=": v, "in": [..], "contains": "text", "exists": flag}, ...},
 \  "sort": ["field", "-field" ...], "offset": n, "limit": n}  ->  {"total": n, "records": [{"id", "rev", "value"}]}
-TUPLE: db-hit  id rec text ;   \ (rec: the record, as json> read it)
-: number? ( x -- flag )  {: x :}  x object? 0=  x json-float instance? or ;
+TUPLE: db-hit  id rec text keys ;   \ (rec: the record, as json> read it)
+: number? ( x -- flag )  {: x :}  x object? if  x json-float instance?  else  true  then ;
 : rank ( x -- n )   \ the order kinds sort in: none and null, false, true, numbers, strings, lists, objects
     {: x :}
     x json-null = if  0 exit  then   \ (a field not there: given as null)
@@ -746,17 +747,19 @@ TUPLE: db-hit  id rec text ;   \ (rec: the record, as json> read it)
             then ;] map-each
     then
     found if  found  else  co texts>> keys  then ;
-: sort-keys-cmp ( a b keys -- -1|0|1 )   \ the first key they differ by; "-field" descending
-    {: a b ks | c :}
-    ks [: {: k :}
-        c 0= if
-            k string {: ka kn :}  ka kn s" -" s-starts? {: down :}
-            down if  ka kn 1 kn s-slice to kn to ka  then
-            a rec>> map? if  ka kn a rec>> s-at 0= if  json-null  then  else  json-null  then
-            b rec>> map? if  ka kn b rec>> s-at 0= if  json-null  then  else  json-null  then
-            compare-values  down if  negate  then  to c
-        then ;] each
-    c ;
+\ the sort's fields, "-" off, and which are descending: worked out once, not at each comparison
+: sort-names ( ks -- names downs )
+    {: ks | names downs :}  list to names  list to downs
+    ks [: string {: ka kn :}  ka kn s" -" s-starts? {: down :}
+        down if  ka kn 1 kn s-slice  else  ka kn  then  >string drop names push  down downs push ;] each
+    names downs ;
+: field-or-null ( rec name -- x )  {: r k :}  r map? if  k string r s-at 0= if  json-null  then  else  json-null  then ;
+: hit-keys ( rec names -- l )  {: r ns | l :}  list to l  ns [: r swap field-or-null l push ;] each  l ;
+: keys-cmp ( a b downs -- -1|0|1 )   \ the first key they differ by
+    {: a b ds | c ak bk :}  a keys>> to ak  b keys>> to bk
+    ds length 0 ?do
+        i ak nth  i bk nth  compare-values  i ds nth if  negate  then  ?dup if  unloop exit  then
+    loop  0 ;
 : do-query ( c query -- )
     {: c q | qv w ks from limit co ids hits :}  1 my-reads +!
     c string s" x" ?names 0= if  refuse exit  then
@@ -771,10 +774,13 @@ TUPLE: db-hit  id rec text ;   \ (rec: the record, as json> read it)
         w co candidates to ids
         ids [: {: id | v :}
             id string co text? if  {: ta tn :}  ta tn json> to v
-                v w matches? if  id v ta tn new-string <db-hit> hits push  else  v json-free  then
+                v w matches? if  id v ta tn new-string 0 <db-hit> hits push  else  v json-free  then
             then ;] each
     then
-    ks if  ks length if  hits [: ks sort-keys-cmp 0< ;] sort-by  then  then
+    ks if  ks length if
+        ks sort-names {: ns ds :}  hits [: {: h :}  h  h rec>> ns hit-keys  >>keys drop ;] each
+        hits [: ds keys-cmp 0< ;] sort-by
+    then  then
     [:  s\" {\"total\":" %s  hits length %n  s\" ,\"records\":[" %s
         hits length from - 0 max  limit 0< if  else  limit min  then  0 ?do
             i from + hits nth {: h :}
