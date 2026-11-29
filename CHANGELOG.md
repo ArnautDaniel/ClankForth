@@ -17,6 +17,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 - **http.sessions**: `session-update ( xt sess -- )` - several changes and a sign-in, one write, one cookie (a
   sign-in was 11-17 writes and two `Set-Cookie`; their order a security matter); `flash-into` takes the flash into a
   live page's params from its `request:` word (an upload's outcome, after a redirect) (N22-7, R24-2).
+- **http.ops**: `request-log`'s line made at once, the time's text once a second, an id from the process's prefix and
+  a count (not 8 random bytes a request) - 67 000 instructions a request to 29 000 (callgrind, 2000 requests through
+  http.test); `request-ids ( router -- )` for the id and the numbers without the line (R21-1).
 
 - **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
   - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not

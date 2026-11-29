@@ -478,9 +478,13 @@ T{ tested-status  s" Location" tested-header drop s" /posts/1" s= -> 303 true }T
   Prometheus's does - the same numbers in Prometheus's text format: `clankforth_requests_total{node="65"} 120`, a
   `# TYPE` line each (the requests and 5xx answers counters, `_total`; the rest gauges; a metric's name made one -
   `queue.depth` is `clankforth_queue_depth`). curl's and a browser's `*/*` get the JSON, as before.
-- `request-log ( router -- )`: each request given an id - its `X-Request-Id`, else 16 hex digits made - said back in
+- `request-log ( router -- )`: each request given an id - its `X-Request-Id`, else one made (the process's 8 random hex
+  digits, the node, a count: `e4e363c965-12` - unique, not a secret) - said back in
   `X-Request-Id` (taken if it is 1 to 64 letters, digits, `-`, `_`, `.`; else one made), kept for the handler (`request-id ( req -- a n )`), timed, and a JSON line on stdout once it is
-  answered (`"event": "request"`, its id, method, path, status, ms, client). Added first, it times the rest.
+  answered (`"event": "request"`, its id, method, path, status, ms, client). Added first, it times the rest. The line
+  is made at once (no map; the time's text made once a second): it costs about a third of a small request's time.
+- `request-ids ( router -- )`: request-log without the line - the id, the time, the numbers `/metrics` says - for a
+  server whose proxy logs its requests already.
 - The numbers are the node's: each node counts what it answers. `/metrics` and `/ready` say how the server is: on a
   site that faces the internet, put them under a hook (`before-under`) that lets only your monitoring in.
 - A container image: `Dockerfile` at the repository's top (Debian, the tool and OpenSSL; an app's scripts at /app).
