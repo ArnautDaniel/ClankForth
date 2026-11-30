@@ -9,3 +9,5 @@ queue-data/
 jsondb-oidc-data/
 jsondb-oidc-tenants-data/
 jsondb-busy-data/
+__pycache__/
+*.pyc
