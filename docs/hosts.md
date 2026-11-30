@@ -11,7 +11,7 @@ must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
-## Unreleased: a live page's params - the query's names under "query" (a host's views: check)
+## 0.10.0: a live page's params - the query's names under "query" (a host's views: check)
 
 - `http.live`'s `params` (a mount's, a `request:` word's) had the route's `:names` and the query's in one map, and
   `request:` adds to the same map: a query's name could pose as what `request:` puts there (`?as-user=7` read where
