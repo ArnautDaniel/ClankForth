@@ -572,16 +572,16 @@ shared-variable direct-ok   shared-variable direct-s   shared-variable direct-n
     ia in new-string 0 done-write ;
 : integer? ( v -- flag )  object? 0= ;   \ (json> gives a whole number as a cell, all else as objects)
 : do-add ( c id field delta -- )
-    {: c i fl delta | co v old :}
+    {: c i fl delta | v rev old :}
     c string i string ?names 0= if  refuse exit  then
-    c string coll? 0= if  s" db: no such record" fail drop refuse exit  then  to co
-    i string co text? 0= if  s" db: no such record" fail drop refuse exit  then
-    parse 0= if  refuse exit  then  to v
+    c string coll? if  {: co :}  i string co rev-of to rev  i string co text?  else  false  then
+    if    parse 0= if  refuse exit  then  to v
+    else  <map> to v  then   \ (none there: made, the field its only one - a counter's first add)
     v map? 0= if  s" db: the record isn't a JSON object" fail drop refuse exit  then
     fl string v s-at if  to old  else  0 to old  then
     old integer? 0= if  fl string s" db: its {s} isn't a whole number" format fail drop refuse exit  then
     old delta +  fl string v s-at!
-    put-kind c i  i string co rev-of  v <db-op> run-one 0= if  refuse exit  then
+    put-kind c i rev v <db-op> run-one 0= if  refuse exit  then
     0  old delta +  done-write ;
 
 \ ---- a batch: [["put", c, id, value], ["put-if", c, id, rev, value], ["delete", c, id], ["delete-if", c, id, rev]]
@@ -1106,8 +1106,8 @@ PRIVATE>
 : db-delete-if ( rev c n id n db -- flag )   \ only if it is at that revision
     {: rev ca cn ia in db :}  op-delete ca cn str ia in str 0 rev 0 db ask {: ok s r :}
     ok s ?failed  r 0<> and ;
-\ a whole number field of the record added to (made 0 if it isn't there): its value now - a count no one else's
-\ change can lose
+\ a whole number field of the record added to: its value now - a count no one else's change can lose. A field not
+\ there is 0; a record not there is made, that field its only one (a counter's first add)
 : db-add ( n field n c n id n db -- n' true | false )
     {: d fa fn ca cn ia in db :}  op-add ca cn str ia in str fa fn str d 0 db ask {: ok s r :}
     ok s ?failed if  r true  else  false  then ;

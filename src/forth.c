@@ -442,6 +442,9 @@ static Word *new_word(Forth *f, const char *name, size_t len, Code code) {
     w->code = code;
     w->len = (uint8_t)len;
     memcpy(w->name, name, len);
+    if (f->nsrc > 0 && f->src[f->nsrc - 1].name != NULL && strcmp(f->src[f->nsrc - 1].name, "evaluate") == 0) {
+        w->flags |= WORD_MADE;   /* (not written in a file: made by a word - a state field's, a model's) */
+    }
     f->m.current->latest = w;
     f->latest = w;
     if (len > 0) {   /* (a nameless one - :noname, a handler - is never looked up) */
@@ -2361,13 +2364,18 @@ PRIM(p_deprecated) {
     f->latest->flags |= WORD_DEPRECATED;
 }
 
-static void interpret(Forth *f) {
+static void interpret(Forth *f, int bye_before) {   /* (bye_before: `bye` said before this text - a host's eval after it) */
     for (;;) {
         size_t n;
-        const char *s = parse_word(f, &n);
+        const char *s;
         Word *w;
         Cell x;
         Float fx;
+
+        if (f->bye && !bye_before) {   /* (`bye` said in it: the rest of the text - a file's - not read; the host ends) */
+            return;
+        }
+        s = parse_word(f, &n);
 
         if (f->unmade != NULL) {   /* (the word after its `;]` is this one: after it, then) */
             if (f->unmade_seen) {
@@ -2500,7 +2508,7 @@ static void evaluate(Forth *f, const char *text, size_t len, const char *name, c
     int level = f->nsrc;
 
     push_source(f, text, len, name, owned);
-    interpret(f);
+    interpret(f, f->bye);
     forth_flush_warning(f);
     while (f->nsrc > level) {
         pop_source(f);
@@ -2932,7 +2940,7 @@ PRIM(p_colon) {
     const char *name = parse_name(f, &len, ":");
     Word *before = f->latest, *def = new_word(f, name, len, docol);
 
-    def->flags = WORD_HIDDEN;   /* found again once complete */
+    def->flags |= WORD_HIDDEN;   /* found again once complete */
     f->defining = def;
     f->latest_before = before;
     f->compiling = -1;
@@ -3864,11 +3872,13 @@ static int program_vocab(Forth *f, const Vocab *v) {   /* the program's (or its 
 }
 /* unused-words ( -- ) each word of the program's own vocabularies (and the plain files') that nothing refers to:
  * no definition's code, no variable, no object (a router's routes, a view's events) holds it. A report to read, not
- * a rule: a word found by its name as the program runs (`evaluate`, a view's `mount: word`) is listed too. */
+ * a rule: a word found by its name as the program runs (`evaluate`, a view's `mount: word`) is listed too. Those a
+ * word made by evaluate (a state field's `name-with`, a model's `-find`) come last, under a line saying so. */
 PRIM(p_unused_words) {
     UnusedScan u = {0};
     Word **headers = NULL;
     size_t nh = 0, cap = 0, ch = 0, i, hi = 0;
+    int made;
     Vocab *v;
     Word *wd;
     const uint8_t *p;
@@ -3917,8 +3927,17 @@ PRIM(p_unused_words) {
         unused_see(*(const Cell *)p, &u);
     }
     forth_objects_cells(f, unused_see, &u);
-    for (i = 0; i < u.n; i++) {
-        if (!u.seen[i]) {
+    for (made = 0; made <= WORD_MADE; made += WORD_MADE) {   /* (those written first; then those a word made) */
+        int heading = 0;
+
+        for (i = 0; i < u.n; i++) {
+            if (u.seen[i] || (u.cands[i]->flags & WORD_MADE) != made) {
+                continue;
+            }
+            if (made && !heading) {
+                forth_printf(f, "\\ made by a declaration (evaluate's text: a state field's, a model's words):\n");
+                heading = 1;
+            }
             forth_printf(f, "%s:%.*s\n", u.cands[i]->vocab->name, (int)u.cands[i]->len, u.cands[i]->name);
         }
     }

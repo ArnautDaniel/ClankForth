@@ -9,6 +9,26 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.3 - 2026-11-30
+
+Atlas's rounds 25 and 26.
+
+- **core**: `bl`, `2nip ( a b c d -- c d )`, `second ( seq -- x )` (R26-2, R26-7).
+- **core: `bye` in a file ends it there** - the rest of the text being read when it is said is read no further (it
+  was read and run to the file's end, nodes or not: R26-3). Text a host evaluates after `bye` still runs.
+- **crypto: AES-256-GCM** - `aes-gcm-encrypt ( key n iv n plain n -- cipher n tag n )`, `aes-gcm-decrypt ( key n iv n
+  cipher n tag n -- plain n true | false )`: a 32-byte key, a 12-byte IV, a 16-byte tag (OpenSSL's EVP: R26-5).
+- **net: `listen-on ( host n port -- listener )`** - one address of the machine's, IPv4 or IPv6 (R26-8). Inside, a
+  listener's "local" flag is an address now - in the port shared among nodes (Windows) and the supervisor's line
+  (`listen <port> <address>`, `*` every one).
+- **jsondb: `db-add` on a record not there makes it** - `{"field": n}`, a counter's first add (it was refused, "no
+  such record"); docs/jsondb.md says the field is what counts from 0 (R26-6).
+- **sqlite: a list as a parameter** binds as its JSON text: `IN (SELECT value FROM json_each(:ids))` (R26-1).
+- **http.live.test**: `live-test-ms` public (it was declared in the private half: R25-3); the wait for a page's
+  answer polls without sleeping while an actor can run (1 ms polls were ~15 ms each on Windows).
+- **`unused-words`**: the words a declaration made by `evaluate` (a state field's, a model's) listed apart, last,
+  under a line saying so (R25-4).
+
 ## 0.10.2 - 2026-11-29
 
 - **sqlite: a killed actor's transaction rolled back at once** (#111) - as its task is let go, on a worker: its write

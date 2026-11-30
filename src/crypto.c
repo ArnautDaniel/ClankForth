@@ -1,7 +1,7 @@
 /* The crypto vocabulary: what a web server's secrets need - SHA-256 (FIPS 180-4), HMAC-SHA256 (RFC 2104),
  * PBKDF2-HMAC-SHA256 (RFC 8018: a password's hash, slow on purpose), and HMAC-SHA1, PBKDF2-HMAC-SHA1 for another
- * system's password hashes (ASP.NET Identity's); bytes from a secure random source; RS256 signatures (RFC 8017's
- * PKCS#1 v1.5 over SHA-256, what OpenID Connect's tokens are signed with); and a comparison that takes as long
+ * system's password hashes (ASP.NET Identity's); AES-256-GCM (a secret kept encrypted); bytes from a secure random
+ * source; RS256 signatures (RFC 8017's PKCS#1 v1.5 over SHA-256, what OpenID Connect's tokens are signed with); and a comparison that takes as long
  * whatever the bytes. The work is OpenSSL's (the machine's SHA instructions where there are; a constant-time power
  * for a private key): what is here is its words, their limits, and the signature's padding. Every host has it
  * (USING: crypto ;). Docs: docs/libraries.md, "crypto". */
@@ -20,6 +20,9 @@
 #define RANDOM_MAX (1 << 20)   /* random-bytes: at most this many at once */
 #define PBKDF2_LENGTH_MAX 1024 /* a derived key's bytes, at most */
 #define PBKDF2_ITERATIONS_MAX 100000000L   /* (more: a mistake - it would hold the node for minutes) */
+#define AES256_KEY 32          /* AES-256-GCM: a key's bytes ... */
+#define GCM_IV 12              /* ... its IV's (NIST SP 800-38D's: 96 bits) ... */
+#define GCM_TAG 16             /* ... and its tag's, whole */
 
 static const uint8_t *bytes_arg(Forth *f, size_t *n, const char *word) {   /* ( a n -- ) */
     Cell len = forth_pop(f), a = forth_pop(f);
@@ -175,6 +178,89 @@ static void p_same_bytes(Forth *f, Word *w) {
     forth_push(f, differ == 0 ? -1 : 0);
 }
 
+/* ---- AES-256-GCM (NIST SP 800-38D): a secret kept encrypted - a 32-byte key, a 12-byte IV never used twice with
+ * it (random-bytes), the 16-byte tag that proves the text unchanged ---- */
+
+static void gcm_args(Forth *f, size_t kn, size_t ivn, size_t n, const char *word) {
+    if (kn != AES256_KEY || ivn != GCM_IV) {
+        forth_error(f, "%s: a key of %d bytes and an IV of %d (given %zu and %zu)", word, AES256_KEY, GCM_IV, kn, ivn);
+    }
+    if (n > INT_MAX) {
+        forth_error(f, "%s: a text too long", word);
+    }
+    forth_worked(f, n, WORK_HASHED);
+}
+/* the text run through AES-256-GCM, into out (n bytes); tag the tag made (encrypting) or to be checked (decrypting) -
+ * 1, or 0 if OpenSSL failed (no memory) or the tag isn't the text's */
+static int gcm_run(int encrypt, const uint8_t *key, const uint8_t *iv, const uint8_t *in, size_t n, uint8_t *out,
+                   uint8_t *tag) {
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    int len, ok;
+
+    ok = ctx != NULL && EVP_CipherInit_ex(ctx, EVP_aes_256_gcm(), NULL, key, iv, encrypt) == 1 &&
+         (n == 0 || EVP_CipherUpdate(ctx, out, &len, in, (int)n) == 1);
+    if (ok && !encrypt) {   /* (the tag given before the end: the end checks it) */
+        ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, GCM_TAG, tag) == 1;
+    }
+    ok = ok && EVP_CipherFinal_ex(ctx, out + n, &len) == 1;
+    if (ok && encrypt) {
+        ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, GCM_TAG, tag) == 1;
+    }
+    EVP_CIPHER_CTX_free(ctx);
+    return ok;
+}
+/* aes-gcm-encrypt ( key n iv n plain n -- cipher n tag n ) the text encrypted (as long as it), and its tag: new
+ * strings */
+static void p_aes_gcm_encrypt(Forth *f, Word *w) {
+    size_t n, ivn, kn;
+    const uint8_t *plain = bytes_arg(f, &n, "aes-gcm-encrypt"), *iv = bytes_arg(f, &ivn, "aes-gcm-encrypt");
+    const uint8_t *key = bytes_arg(f, &kn, "aes-gcm-encrypt");
+    uint8_t tag[GCM_TAG], *out;
+    int ok;
+
+    (void)w;
+    gcm_args(f, kn, ivn, n, "aes-gcm-encrypt");
+    if ((out = malloc(n + 1)) == NULL) {   /* (+1: GCM writes nothing at the end; a 0-byte malloc may be NULL) */
+        forth_error(f, "aes-gcm-encrypt: out of memory");
+    }
+    ok = gcm_run(1, key, iv, plain, n, out, tag);
+    if (ok) {
+        push_bytes(f, out, n);
+    }
+    free(out);
+    if (!ok) {
+        forth_error(f, "aes-gcm-encrypt: OpenSSL failed (no memory?)");
+    }
+    push_bytes(f, tag, GCM_TAG);
+}
+/* aes-gcm-decrypt ( key n iv n cipher n tag n -- plain n true | false ) the text decrypted, a new string - false if the
+ * tag isn't its (another key, IV or tag, or the text changed): nothing of it given */
+static void p_aes_gcm_decrypt(Forth *f, Word *w) {
+    size_t tn, n, ivn, kn;
+    const uint8_t *tag = bytes_arg(f, &tn, "aes-gcm-decrypt"), *cipher = bytes_arg(f, &n, "aes-gcm-decrypt");
+    const uint8_t *iv = bytes_arg(f, &ivn, "aes-gcm-decrypt"), *key = bytes_arg(f, &kn, "aes-gcm-decrypt");
+    uint8_t want[GCM_TAG], *out;
+    int ok;
+
+    (void)w;
+    gcm_args(f, kn, ivn, n, "aes-gcm-decrypt");
+    if (tn != GCM_TAG) {
+        forth_error(f, "aes-gcm-decrypt: a tag of %d bytes (given %zu)", GCM_TAG, tn);
+    }
+    if ((out = malloc(n + 1)) == NULL) {
+        forth_error(f, "aes-gcm-decrypt: out of memory");
+    }
+    memcpy(want, tag, GCM_TAG);
+    ok = gcm_run(0, key, iv, cipher, n, out, want);
+    if (ok) {
+        push_bytes(f, out, n);
+    } else {
+        OPENSSL_cleanse(out, n);   /* (what was decrypted of a text that isn't the key's: not left in the heap) */
+    }
+    free(out);
+    forth_push(f, ok ? -1 : 0);
+}
+
 /* ---- RSA (RFC 8017): PKCS#1 v1.5 signatures over SHA-256 - RS256 ----
  * Numbers are big-endian bytes at the words (a JWK's n, e, d base64url-decoded). */
 #define RSA_BITS_MAX 4096
@@ -286,6 +372,8 @@ void forth_crypto_words(Forth *f) {
         {"same-bytes?", p_same_bytes, "( a n a2 n2 -- flag )"},
         {"rsa-sha256-verify", p_rsa_verify, "( msg n sig n modulus n exponent n -- flag )"},
         {"rsa-sha256-sign", p_rsa_sign, "( msg n modulus n d n -- sig len )"},
+        {"aes-gcm-encrypt", p_aes_gcm_encrypt, "( key n iv n plain n -- cipher n tag n )"},
+        {"aes-gcm-decrypt", p_aes_gcm_decrypt, "( key n iv n cipher n tag n -- plain n true | false )"},
     };
     Vocab *was = forth_current(f), *v = forth_vocab(f, "crypto");
 

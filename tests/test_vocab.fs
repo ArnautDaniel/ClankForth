@@ -116,6 +116,13 @@ list constant holder   ' held-only holder push
 : listed? ( a n -- flag )  {: a n :}  report string  a n s-find 0>= ;
 T{ s" test-vocab:never-called" listed?  s" test-vocab:called" listed?  s" test-vocab:held-only" listed? -> true false false }T
 T{ s" forth:" listed?  s" json:" listed? -> false false }T   \ (the core's, the library's: not the program's)
+testing ... those a word made by evaluate (a state field's, a model's) listed apart, after a line saying so (R25-4)
+s" : made-unused ( -- )  ;" evaluate
+: at-in-report ( a n -- i )  {: a n :}  report string  a n s-find ;
+: apart? ( -- after before heading )
+    s" made by a declaration" at-in-report {: h :}
+    s" test-vocab:made-unused" at-in-report h >  s" test-vocab:never-called" at-in-report h <  h 0> ;
+T{ apart? -> true true true }T
 
 testing deprecated": each compiling of the word warns (what to use instead) - never an error, strict or not; it runs
 : old-way ( -- n )  1 ;  deprecated" use new-way (1.0 removes it)"

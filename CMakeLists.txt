@@ -129,6 +129,9 @@ if(CLANKFORTH_TESTS)
     # a program's nodes as processes (as-nodes): the tool run as a program runs it, by a test told where it is
     add_test(NAME pool_of_nodes COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool_driver.fs" --
              "$<TARGET_FILE:clankforth-tool>" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool/pool.fs")
+    # `bye` in a file's middle: the rest not read (its next line printing fails it)
+    add_test(NAME bye_mid_file COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/bye_mid_file.fs")
+    set_tests_properties(bye_mid_file PROPERTIES PASS_REGULAR_EXPRESSION "bye next" FAIL_REGULAR_EXPRESSION "after bye")
     # long-lived live pages - events, timers, a watched collection - for SOAK_SECONDS (5 here; hours before a release)
     add_test(NAME soak_live COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/soak_live.fs")
     add_library(clanktest SHARED tests/foreign/clanktest.c)   # (for tests/test_c.fs to load: beside the tool)

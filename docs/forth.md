@@ -142,7 +142,7 @@ OpenMizzurna are two.
   `with-output ( xt -- s )` runs xt with what it prints gathered into a new string (an error in it: what it printed
   goes out, and the error goes on). `>body` of a word with no data - a primitive, a colon definition - is an error
   (`to` and `is` take a value's, a deferred word's). docs/debugging.md: looking into a running system.
-- **The version**: `clankforth-version ( -- addr len )` says it (`0.8.0`), as `clankforth --version` does; what
+- **The version**: `clankforth-version ( -- addr len )` says it (`0.10.3`), as `clankforth --version` does; what
   each version changed is in CHANGELOG.md.
 
 ## Stack effects (as in Factor)
@@ -453,7 +453,7 @@ words, and what one makes is **of the kind it was given** - `map` over a string 
   whether its quotation names a local or not (44 writing one of the word's), 72 pushed onto a buffer, 79 mapped, 46
   by `all?`; a `do ... c@ ... b-push ... loop` is 54.
 - looking: `index ( x seq -- i | -1 )` (`index-from ( x seq from -- i | -1 )` from a place on, `last-index` the
-  last), `contains? ( x seq -- flag )`, `first last`, `empty?`, `subseq-index ( seq sub -- i | -1 )`
+  last), `contains? ( x seq -- flag )`, `first second last`, `empty?`, `subseq-index ( seq sub -- i | -1 )`
   (`subseq-index-from` with where to look from), `seq-at? ( seq sub at -- flag )` (sub's items are at that place), `item-at? ( seq i x -- flag )` (x is its item
   at i; none past its end),
   `starts? ends? ( seq prefix -- flag )` (no piece made), `seq= ( a b -- flag )` (the same items, whatever the

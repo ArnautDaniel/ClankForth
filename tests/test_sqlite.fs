@@ -50,7 +50,11 @@ T{ empty-blob -> true }T
 T{ [: s" SELECT 1" list db sqlite-query ;] catch  error-message s" a map of names" s-find 0> -> -1 true }T
 T{ [: s" SELECT :nope" 0 db sqlite-query ;] catch  error-message s" sqlite: no value given for the parameter :nope" s= -> -1 true }T
 T{ [: s" SELECT ?" 0 db sqlite-query ;] catch  error-message s" ? has none" s-find 0> -> -1 true }T
-T{ [: s" SELECT :l" s\" {\"l\":[1]}" params db sqlite-query ;] catch  error-message s" not a list" s-find 0> -> -1 true }T
+T{ [: s" SELECT :m" s\" {\"m\":{\"a\":1}}" params db sqlite-query ;] catch  error-message s" not a map" s-find 0> -> -1 true }T
+testing a list as a parameter: bound as its JSON text, its items read back by json_each (R26-1)
+T{ s" SELECT count(*) AS n FROM t WHERE name IN (SELECT value FROM json_each(:names))"
+   s\" {\"names\":[\"ann\",\"zed\",\"bob\"]}" params one-json  s\" {\"n\":2}" s= -> true }T
+T{ s" SELECT :l AS l" s\" {\"l\":[1,\"a\"]}" params one-json  s\" {\"l\":\"[1,\\\"a\\\"]\"}" s= -> true }T
 
 testing errors thrown, SQLite's text
 T{ [: s" SELECT * FROM missing" q ;] catch  error-message s" sqlite: no such table: missing" s= -> -1 true }T
@@ -258,7 +262,9 @@ testing nothing left of the requests: objects as they were (what they gave let g
     s" SELECT * FROM t" q json-free  s" UPDATE t SET n = 7" ex drop  ['] add-fay db sqlite-transaction
     s" SELECT :a AS a" s\" {\"a\":\"text\"}" params {: p :}  p db sqlite-one json-free  p json-free
     [: s" SELECT * FROM missing" q ;] catch drop  [: ['] changed-mind db sqlite-transaction ;] catch dispose   \ (the error's text: the catcher's)
-    s" SELECT 1 WHERE 0" 0 db sqlite-one drop ;
+    s" SELECT 1 WHERE 0" 0 db sqlite-one drop
+    s" SELECT value FROM json_each(:l)" s\" {\"l\":[1,2]}" params {: l :}  l db sqlite-query json-free
+    [: s" SELECT :l, :nope" l db sqlite-query ;] catch drop  l json-free ;   \ (a list's JSON text let go, thrown or not)
 requests   \ (once first: what a first use makes for good - a word's compiled text)
 T{ objects  requests  objects swap - -> 0 }T
 db sqlite-close
