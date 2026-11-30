@@ -695,7 +695,9 @@ rc-asker -1 s" rc-asker" spawn constant rc-asking
 T{ rc-run  rc-seen-done @  rc-from @ rc-target address = -> 3 true }T
 
 testing a long walk of C's gives way in its middle: map-each of a big map, sort-by and sort of a long list - another
-testing  actor's message handled in the same round, the walker still busy (it was one turn, its node held, before)
+testing  actor's message handled in the same round, the walker still busy (it was one turn, its node held, before).
+testing  Threaded (no machine code: ARM64, CLANKFORTH_THREADED) a word of C's can't stop in its middle: one turn still
+: native-here? ( -- flag )  [: ;] native? ;
 <map> rescue-all constant big-map   : fill-map ( -- )  200000 0 do  i i big-map at!  loop ;   fill-map
 list rescue-all constant big-list   : fill-list ( -- )  300000 0 do  300000 i - big-list push  loop ;   fill-list
 variable walk-sum   shared-variable pinged
@@ -710,10 +712,10 @@ walker -1 s" walker" spawn constant wk   tapped -1 s" tapped" spawn constant tp
 : settled ( -- )  begin  wk actor-busy?  while  deliver  repeat ;
 : walk-gives-way? ( xt -- busy? pinged )   \ (the walk's message, then a tap: after one round, is the walker still at it?)
     {: xt :}  0 pinged !  xt execute  tp send tap  deliver  wk actor-busy?  pinged @  settled ;
-T{ [: wk send walk-map ;] walk-gives-way?  walk-sum @ -> true 1 200000 199999 * }T
-T{ [: wk send sort-big ;] walk-gives-way?  0 big-list nth  big-list length 1- big-list nth -> true 1 300000 1 }T
+T{ [: wk send walk-map ;] walk-gives-way?  walk-sum @ -> native-here? 1 200000 199999 * }T
+T{ [: wk send sort-big ;] walk-gives-way?  0 big-list nth  big-list length 1- big-list nth -> native-here? 1 300000 1 }T
 : unsorted ( -- )  big-list [: > ;] sort-by  big-list [: drop 0 ;] map drop  big-list [: > ;] sort-by ;   \ (back to 300000 ... 1)
 unsorted
-T{ [: wk send sort-plain ;] walk-gives-way?  0 big-list nth -> true 1 1 }T
+T{ [: wk send sort-plain ;] walk-gives-way?  0 big-list nth -> native-here? 1 1 }T
 
 test-summary

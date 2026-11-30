@@ -258,7 +258,8 @@ errors actor to ask one that failed to put itself right.
   comparison): there the old limit holds, 20 million steps with no place to give way - and the way it couldn't give
   there it gives at the first step after. `map-each` gives it between two entries, `sort-by` between two
   comparisons, `sort` and `sort-strings` when their time - counted by the clock - has spent the slice: a walk of a
-  hundred thousand entries, a sort of a long list, doesn't hold the node (it was one turn). What was walked or
+  hundred thousand entries, a sort of a long list, doesn't hold the node (it was one turn) - where there is machine
+  code (x86-64); threaded (ARM64, `CLANKFORTH_THREADED`) a word of C's can't stop in its middle, and is one turn still. What was walked or
   sorted may be changed meanwhile by the handler's own code only; the map, the list looked up again after. An object made counts as 20 steps (a tenth of a microsecond, made and let go: a loop making them gives
   way as often as one doing as much in Forth). What a handler keeps between its words is its own (What a handler
   may keep where).
