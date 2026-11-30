@@ -31,7 +31,7 @@ T{ s" /" get  2dup status-of -rot body-of s" secure" s= -> 200 true }T
 T{ s" /" get body-of s" secure" s= -> true }T
 testing a long answer (sent in many writes) and keep-alive, over TLS
 T{ s" /large" get body-of nip -> 200000 }T
-T{ s\" GET / HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\nConnection: close\r\n\r\n" fetch s" secure" hits -> 2 }T
+T{ s\" GET / HTTP/1.1\r\nHost: t\r\n\r\nGET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch s" secure" hits -> 2 }T
 testing a certificate not trusted, or not the host's: no connection (net-closed), nothing read
 ' by-other-address is connect-to
 T{ s" /" get nip  closed @ -> 0 1 }T

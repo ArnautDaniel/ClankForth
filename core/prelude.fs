@@ -22,11 +22,11 @@ IN: forth
 \ begin ... while ... repeat     ( -- flag ) in the middle
 
 : if     inside-definition postpone 0branch here 0 , ; immediate
-: then   inside-definition here swap ! ; immediate
+: then   inside-definition (orig?) here swap ! ; immediate
 : else   inside-definition postpone branch here 0 , swap postpone then ; immediate
 : begin  inside-definition here ; immediate
-: again  inside-definition postpone branch , ; immediate
-: until  inside-definition postpone 0branch , ; immediate
+: again  inside-definition (dest?) postpone branch , ; immediate
+: until  inside-definition (dest?) postpone 0branch , ; immediate
 : while  inside-definition postpone if swap ; immediate
 : repeat inside-definition postpone again postpone then ; immediate
 
@@ -34,8 +34,8 @@ IN: forth
 \ `leave` needs no patching: `do` leaves ( exit-slot loop-start ) for `loop` to finish.
 : do     inside-definition postpone (do) here 0 , here ; immediate
 : ?do    inside-definition postpone (?do) here 0 , here ; immediate
-: loop   inside-definition postpone (loop) , here swap ! ; immediate
-: +loop  inside-definition postpone (+loop) , here swap ! ; immediate
+: loop   inside-definition (do?) postpone (loop) , here swap ! ; immediate
+: +loop  inside-definition (do?) postpone (+loop) , here swap ! ; immediate
 
 \ case ... of ... endof ... endcase   ( x -- )
 : case    inside-definition 0 ; immediate

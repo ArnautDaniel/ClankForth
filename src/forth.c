@@ -3089,6 +3089,44 @@ PRIM(p_inside_definition) {
         forth_error(f, "only inside a definition");
     }
 }
+/* ---- what a control word takes from the stack as it compiles, seen to be what it should be - a mismatched one (`do
+ * ... then`, `begin ... loop`, `endof` with no `of`) patched a branch into whatever address was there, and the word
+ * crashed as it ran. A forward branch's slot is a 0 after a branch or 0branch; a loop's, a 0 after (do) or (?do) with
+ * the loop's start the cell after; a place to branch back to, in the code being compiled. ---- */
+static int in_code(Forth *f, Cell a) {   /* a cell of the code being compiled, before here */
+    const uint8_t *lo = f->defining != NULL ? (const uint8_t *)f->defining->body : f->mem;
+
+    return (const uint8_t *)a >= lo && (const uint8_t *)a <= f->here && (UCell)a % sizeof(Cell) == 0;
+}
+static _Noreturn void control_mismatch(Forth *f, const char *word) {
+    forth_error(f, "%s: not after the word that begins it (an if, begin, do or of not ended, or ended by another's word)",
+                word);
+}
+PRIM(p_check_orig) {   /* (orig?) ( orig -- orig ) a forward branch's slot, not yet patched: then's */
+    Cell a = *top(f, 1);
+
+    if (!in_code(f, a) || (const uint8_t *)a + sizeof(Cell) > f->here || (const uint8_t *)a < f->mem + sizeof(Cell) ||
+        *(Cell *)a != 0 || (((Word **)a)[-1] != f->w_branch && ((Word **)a)[-1] != f->w_0branch)) {
+        control_mismatch(f, "then");
+    }
+}
+PRIM(p_check_dest) {   /* (dest?) ( dest -- dest ) a place in the code being compiled: again's, until's - an
+                        * instruction there (begin's), not a forward branch's slot, still 0 (if's, do's) */
+    Cell a = *top(f, 1);
+
+    if (!in_code(f, a) || ((const uint8_t *)a < f->here && *(Cell *)a == 0)) {
+        control_mismatch(f, "again");
+    }
+}
+PRIM(p_check_do) {   /* (do?) ( slot start -- slot start ) a do's: loop's */
+    Cell *t = top(f, 2), start = t[0], a = t[-1];
+
+    if (!in_code(f, a) || start != (Cell)((UCell)a + sizeof(Cell)) || !in_code(f, start) ||
+        (const uint8_t *)a < f->mem + sizeof(Cell) || *(Cell *)a != 0 ||
+        (((Word **)a)[-1] != f->w_do && ((Word **)a)[-1] != f->w_qdo)) {
+        control_mismatch(f, "loop");
+    }
+}
 PRIM(p_tick) { PUSH(parse_find(f, "'")); }
 PRIM(p_brackettick) {
     comma(f, (Cell)f->w_lit);
@@ -5778,6 +5816,8 @@ static void define_core(Forth *f) {
         {"spaces", p_spaces, "( n -- )"}, {"base", p_base, "( -- addr )"}, {"state", p_state, "( -- addr )"},
         {":", p_colon, "( \"name\" -- )"}, {":noname", p_noname, "( -- xt )"}, {"immediate", p_immediate, "( -- )"},
         {"]", p_rbracket, "( -- )"}, {"inside-definition", p_inside_definition, "( -- )"},
+        {"(orig?)", p_check_orig, "( orig -- orig )"}, {"(dest?)", p_check_dest, "( dest -- dest )"},
+        {"(do?)", p_check_do, "( slot start -- slot start )"},
         {"'", p_tick, "( \"name\" -- xt )"}, {"create", p_create, "( \"name\" -- )"},
         {">body", p_tobody, "( xt -- addr )"}, {"latest", p_latest, "( -- xt )"},
         {"find", p_find, "( addr len -- xt|0 )"}, {"parse-name", p_parse_name, "( \"name\" -- addr len )"},

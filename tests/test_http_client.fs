@@ -127,6 +127,13 @@ T{ [: s" http://127.0.0.1/a b" http-get ;] run  failed @ -> true }T
 T{ got-error got-error-n @ s" no spaces or control bytes" s-find 0>= -> true }T
 T{ [: s\" GET / HTTP/1.1\r\nX:" raw-url s" " s" " http-request ;] run  failed @ -> true }T
 T{ [: s" GET" raw-url s\" X-A: 1\rX-B: 2\r\n" s" " http-request ;] run  failed @ -> true }T
+testing headers that would end the head early (an empty line: what follows a body, or a request of its own), a
+testing content type with a line's end: refused, nothing sent
+: refused? ( a n -- flag )  {: a n :}  failed @  got-error got-error-n @ a n s-find 0>=  and ;
+T{ [: s" GET" raw-url s\" X-A: 1\r\n\r\nGET /x HTTP/1.1\r\n" s" " http-request ;] run  s" headers" refused? -> true }T
+T{ [: s" GET" raw-url s\" \r\nX-A: 1\r\n" s" " http-request ;] run  s" headers" refused? -> true }T
+T{ [: s" GET" raw-url s\" X-A: 1" s" " http-request ;] run  s" headers" refused? -> true }T
+T{ [: s" x" s\" text/plain\r\nX-B: 2" raw-url http-post ;] run  s" content type" refused? -> true }T
 testing answers before the answer (1xx) passed over - so many of them an error, not a stack overflowed
 T{ s\" HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" can  [: raw-url http-get ;] run  got-status @ -> 200 }T
 : many-1xx ( -- a n )  <bytes> {: b :}  200 0 do  s\" HTTP/1.1 100 Continue\r\n\r\n" b b-append  loop

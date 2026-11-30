@@ -142,7 +142,7 @@ OpenMizzurna are two.
   `with-output ( xt -- s )` runs xt with what it prints gathered into a new string (an error in it: what it printed
   goes out, and the error goes on). `>body` of a word with no data - a primitive, a colon definition - is an error
   (`to` and `is` take a value's, a deferred word's). docs/debugging.md: looking into a running system.
-- **The version**: `clankforth-version ( -- addr len )` says it (`0.10.3`), as `clankforth --version` does; what
+- **The version**: `clankforth-version ( -- addr len )` says it (`0.10.4`), as `clankforth --version` does; what
   each version changed is in CHANGELOG.md.
 
 ## Stack effects (as in Factor)
@@ -645,7 +645,9 @@ Each of these has cost someone time:
 - **No word can be defined while another is being compiled** (`: a [ 5 constant b ] ;`): its header would land
   in the middle of the definition's code. It is an error; define it before.
 - **Control words compile only inside a definition**: `if`, `do`, `?do`, `case`, `begin` at the top
-  of a file or at `--eval` are an error ("only inside a definition"). Wrap them: `: go ... ; go`.
+  of a file or at `--eval` are an error ("only inside a definition"). Wrap them: `: go ... ; go`. One ended by
+  another's word - `do ... then`, `begin ... loop`, `if ... again`, `endof` with no `of` - is an error as it compiles
+  (it patched a branch into whatever was on the stack, and the word crashed as it ran).
 - **A quotation using its word's locals lasts only while the word runs**: a closure, in the word's frame. Keep or
   start a task with a quotation that uses none, and pass it what it needs on the stack.
 - **What `>r` puts on the return stack comes off before the word returns** (and before `exit`; `unloop` before an

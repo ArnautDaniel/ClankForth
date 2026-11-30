@@ -22,7 +22,7 @@ shared-variable client     \ the address requests come from (a string), 0 for 12
 s" client-address" >string drop permanent constant client-key   \ (the request's attribute http's client-address reads)
 variable done
 2000 constant turns-max    \ (deliveries to wait for an answer, at most)
-24 constant keep-bytes     \ (three cells: a body in chunks read so far, how far, the length needed - request-at's)
+4 cells constant keep-bytes   \ (a body in chunks read so far, how far, the length needed, where it begins - request-at's)
 : keep-answer ( a n -- )  answered @ ?dup if  dispose  then  >string drop rescue-all answered ! ;
 : zeros ( n -- b )  <bytes> {: b :}  0 ?do  0 b b-push  loop  b ;
 \ the request in text put through the router, its answer kept: as a connection does it (http's next-request)

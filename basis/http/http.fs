@@ -169,7 +169,7 @@ variable date-at   create date-text 32 allot   variable date-n
         t date-at @ <> if  t >http-date {: s n :}  s date-text n move  n date-n !  s dispose  t date-at !  then
         date-text date-n @ ;] atomically ;
 : log ( status req -- )
-    {: status r :}  http-log @ if  r req-method type space r req-path type space status . cr  then ;
+    {: status r :}  http-log @ if  r req-method type-shown space r req-path type-shown space status . cr  then ;
 PRIVATE>
 \ bytes to the client as they are (to one that has gone - its connection let go while the handler waited - nothing:
 \ not an error); to a request with no connection, kept in its `sent` (http.test's)
@@ -477,6 +477,11 @@ PRIVATE>
 <PRIVATE
 : hex? ( c -- flag )  {: c :}  c [char] 0 [char] 9 1+ within  c 32 or [char] a [char] f 1+ within or ;   ' hex? byte-class hex-class
 : blank? ( c -- flag )  {: c :}  c 32 =  c 9 = or ;   ' blank? byte-class blank-class
+\ (a byte a chunk's extension or a trailer's field may hold: no control byte but a tab - a bare CR or LF there is
+\  where a lenient proxy ends the line, and reads another body than this one does)
+: field-byte? ( c -- flag )  {: c :}  c 32 >=  c 127 <> and  c 9 = or ;   ' field-byte? byte-class field-class
+\ the bytes of in from `from` up to `to` are all a field's
+: clean-line? ( in from end -- flag )  {: in from e :}  in field-class from span e >= ;
 \ a chunk's size: the hex digits at `from` of in, before any `;` extension, in the line that ends before eol - capped
 \ at limit+1; false if there is no hex number there, or something after it that is no extension
 : chunk-size ( in from eol limit -- size true | false )
@@ -485,6 +490,7 @@ PRIVATE>
     d from = if  false exit  then
     in blank-class d span eol min to e
     e eol < if  e in nth [char] ; <> if  false exit  then  then
+    in e eol clean-line? 0= if  false exit  then
     in from d 16 digits>number 0= if  limit 1+ true exit  then   \ (past a cell: more than any limit)
     limit 1+ min true ;
 
@@ -501,7 +507,7 @@ PRIVATE>
 \ holds how far into the body the chunks put in b so far go (0 to begin) - so a body that comes a piece at a time is
 \ read once, not again each time more comes (the same b and at kept between, the bytes before at as they were)
 : dechunk ( in limit b at -- used | 0 | -status )
-    {: in limit b at | pos n le size :}  in length to n  at @ to pos
+    {: in limit b at | pos n le size colon :}  in length to n  at @ to pos
     begin
         pos limit 2* chunk-line-max + > if  -413 exit  then   \ (its size lines and extensions too: bounded, not just its data)
         in pos line-end to le
@@ -514,6 +520,10 @@ PRIVATE>
                 pos trailer-at - trailer-max > if  -431 exit  then
                 in pos line-end to le
                 le 1 < if  le exit  then
+                le 2 > if   \ (a field: a name, a colon, a value - no control byte in it)
+                    in pos  pos le + 2 -  clean-line? 0= if  -400 exit  then
+                    [char] : in pos index-from to colon  colon pos <=  colon pos le + 2 - >= or if  -400 exit  then
+                then
                 pos le + to pos
                 le 2 = if  pos exit  then
             again
@@ -550,7 +560,7 @@ PRIVATE>
 
 \ what a body in chunks has given so far - kept at keep (two cells: the bytes, 0 none; how far into the body they
 \ go) between the reads of its request as more of it comes (the connection actor's)
-: chunks-done ( keep -- )  {: k :}  k @ ?dup if  dispose  then  0 k !  0 k cell+ ! ;
+: chunks-done ( keep -- )  {: k :}  k @ ?dup if  dispose  then  0 k !  0 k cell+ !  0 k 3 cells + ! ;
 \ a request's body in chunks, after its head (at h of in): the request's whole length, 0 not yet, or -status - read
 \ on from what keep has
 : chunked-at ( in h req keep -- total | 0 | -status )
@@ -559,19 +569,31 @@ PRIVATE>
     k @ 0= if  <bytes> rescue-actor k !  0 k cell+ !  then
     in h tail-slice http-body-max k @ k cell+ dechunk to used
     used 0< if  k chunks-done  used exit  then
-    used 0= if  0 exit  then
+    used 0= if  h k 3 cells + !  0 exit  then   \ (where its body begins: the next reads read on from there)
     r k @ b>string drop >>body drop  k chunks-done
     h used + ;
 
+\ the Host a request says is one, if it says one: not two (said twice, they are joined by ", "), no blank inside -
+\ and HTTP/1.1 must say one (RFC 9112, 3.2: a 400 otherwise)
+: host-ok? ( req -- flag )
+    {: r :}  s" host" r req-header 0= if  r req-version s" HTTP/1.0" s=  exit  then  {: a n :}
+    a n s" ," s-find 0<  a n 33 s-under 0< and ;
+
 \ the request at the start of in (what has come: a slice): its length if it is all there, 0 if not yet, or minus the
 \ status of what is wrong (keep: where a body in chunks read so far is kept - chunked-at's - and, its third cell, the
-\ whole length once its head is read and its body's length known: not looked at again till that much has come)
+\ whole length once its head is read and its body's length known: not looked at again till that much has come; its
+\ fourth, where a body in chunks begins once its head is read - what came since read on, the head not parsed again
+\ till the body is all there: a long head and a body a byte a packet parsed the head at each)
 : request-at ( in req keep -- used | 0 | -status )
     {: in r k | h cl n :}  in length to n
+    k 3 cells + @ ?dup if   \ (the chunks read on: not all there, nothing more to do; else the request read whole)
+        in swap tail-slice http-body-max k @ k cell+ dechunk 0= if  0 exit  then
+    then
     in blank-line subseq-index to h
     h 0< if  n http-headers-max > if  -431  else  0  then  exit  then
     h http-headers-max > if  -431 exit  then
     in h r parse-head 0= if  -400 exit  then
+    r host-ok? 0= if  -400 exit  then
     s" transfer-encoding" r req-header if   \ (chunked alone: another coding isn't read)
         r req-version s" HTTP/1.0" s= if  2drop -400 exit  then   \ (1.0 has none: RFC 9112 - faulty, read no further)
         s-lower s" chunked" s= 0= if  -501 exit  then   \ (the value as it is: no blank of any kind before it)
@@ -609,7 +631,9 @@ state: http-conn-state
     cell field hc-running   \ its request's handler is running (counted in http-in-flight)
     cell field hc-chunks    \ the body in chunks of the request coming, read so far (bytes), 0 none ...
     cell field hc-chunk-at  \ ... and how far into it that goes (chunked-at's keep: these two, in this order) ...
-    cell field hc-need      \ ... and the bytes the request coming needs, once its head said (0: not known)
+    cell field hc-need      \ ... and the bytes the request coming needs, once its head said (0: not known) ...
+    cell field hc-body-at   \ ... and, a body in chunks coming, where it begins (its head read and found good: not
+                            \ parsed again at each piece that comes, only once all of it has), 0 none
     cell field hc-pump      \ the timer to answer on once what waits to go has gone (0 none)
     cell field hc-unsent    \ what waited to go when last fewer bytes did (0: not being watched), and when
     cell field hc-unsent-ms

@@ -216,6 +216,8 @@ struct ForthNet {
 #ifndef _WIN32   /* (epoll) */
     int epoll;          /* Linux: the sockets are the system's to watch (epoll) - a wait tells those with something
                          * on them, whatever the number of the quiet ones; the array above is not used */
+    int spare;          /* a descriptor held back (of /dev/null): out of them, it is let go to take a waiting connection
+                         * and close it - else the listener stays ready and the loop spins (-1: none) */
 #endif
 #ifdef _WIN32   /* (a completion port) */
     HANDLE iocp;        /* Windows: the wait is a completion port's - a connection's read is asked of it, and it
@@ -1905,7 +1907,22 @@ static void accept_all(Forth *f, int slot) {
         Sock s = accept(N->conns[slot].sock, (struct sockaddr *)&sa, &len);
 
         if (s == BAD_SOCK) {
-            return;   /* (none more now; an error - out of descriptors - tried again next time) */
+#ifndef _WIN32   /* (epoll) */
+            if ((errno == EMFILE || errno == ENFILE) && N->spare >= 0) {
+                /* (out of descriptors: the connection waiting is taken with the spare one and closed - left in
+                 *  the backlog, its listener would be ready at every wait, the loop spinning till one is free) */
+                close(N->spare);
+                s = accept(N->conns[slot].sock, NULL, NULL);
+                if (s != BAD_SOCK) {
+                    close(s);
+                }
+                N->spare = open("/dev/null", O_RDONLY | O_CLOEXEC);
+                if (s != BAD_SOCK) {
+                    continue;
+                }
+            }
+#endif
+            return;   /* (none more now) */
         }
 #ifdef _WIN32   /* (a completion port) */
         WSAEventSelect(s, NULL, 0);   /* (it has its listener's events, as accepted: none of its own yet) */
@@ -2583,6 +2600,9 @@ void forth_net_free(Forth *f) {
     if (N->epoll >= 0) {
         close(N->epoll);
     }
+    if (N->spare >= 0) {
+        close(N->spare);
+    }
 #endif
     SSL_CTX_free(N->client_ctx);
     free(N->conns);
@@ -2637,8 +2657,14 @@ void forth_net(Forth *f) {
     N->free_conn = N->free_timer = -1;
 #ifndef _WIN32   /* (epoll) */
     N->epoll = -1;
+    N->spare = open("/dev/null", O_RDONLY | O_CLOEXEC);
 #endif
     if (!conns_grow(N) || wake_pair(N->wake) != 0) {
+#ifndef _WIN32
+        if (N->spare >= 0) {
+            close(N->spare);
+        }
+#endif
         free(N->tend);
         free(N->fds);
         free(N->fd_conn);

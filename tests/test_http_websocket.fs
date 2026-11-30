@@ -85,9 +85,9 @@ last-owner @ kill
 T{ handshake  open-ws  60 wait-for  last-owner @ kill  500 polls  s\" \x88\x02\x03\xe9" heard?  closed @ -> true 1 }T
 testing a request that is no handshake: 400; another version: 426
 T{ s" /ws" get status-of -> 400 }T
-T{ s\" GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: x\r\nSec-WebSocket-Version: 8\r\nConnection: close\r\n\r\n"
+T{ s\" GET /ws HTTP/1.1\r\nHost: t\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: x\r\nSec-WebSocket-Version: 8\r\nConnection: close\r\n\r\n"
    fetch  2dup status-of -rot s" Sec-WebSocket-Version: 13" has? -> 426 true }T
-T{ s\" GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: \r\nSec-WebSocket-Version: 13\r\nConnection: close\r\n\r\n"
+T{ s\" GET /ws HTTP/1.1\r\nHost: t\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: \r\nSec-WebSocket-Version: 13\r\nConnection: close\r\n\r\n"
    fetch status-of -> 400 }T   \ (a key of nothing)
 T{ s\" GET /ws HTTP/1.0\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
    fetch status-of -> 400 }T   \ (HTTP/1.0 has no Upgrade)

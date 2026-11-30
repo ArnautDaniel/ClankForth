@@ -584,9 +584,13 @@ static Tag item_tag(const Flow *fl, const FlowState *s, const Tags *tags, int k)
 
 /* the deferred word whose body's address is x (what `is name` lays down), NULL if x isn't one's */
 static Word *deferred_of(Forth *f, Cell x) {
-    Word *d = (Word *)((uint8_t *)x - offsetof(Word, body));
+    Word *d;
 
-    return (UCell)x >= offsetof(Word, body) && forth_is_word(f, (Cell)d) && forth_code_of(d) == CODE_DEFER ? d : NULL;
+    if ((UCell)x < offsetof(Word, body)) {   /* (a small number: no word's body - and no pointer made of it) */
+        return NULL;
+    }
+    d = (Word *)(uintptr_t)((UCell)x - offsetof(Word, body));
+    return forth_is_word(f, (Cell)d) && forth_code_of(d) == CODE_DEFER ? d : NULL;
 }
 
 /* a token (what is known of it) put where words of effect `wants` are kept, by `in` (a slot's word, a deferred word,

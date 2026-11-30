@@ -75,7 +75,9 @@ v json-free
 
 `>base64 ( a n -- s len )` the bytes as base64, padded; `>base64url` the URL form (`- _`, no padding: a URL's, a
 cookie's, a token's); `base64> ( a n -- s len true | false )` back - padded or not, `+ /` or the URL form's `- _` -
-false for text that isn't base64.
+false for text that isn't base64: a byte that is no digit, one digit over a whole byte (`Q`), bits set past the last
+byte (`QR==` - each byte string has one base64, so a token or a signature can't be written two ways), padding where
+the whole isn't a number of 4, or more than two `=`.
 
 ## checksums, checksums.sha1, checksums.crc32
 
