@@ -34,6 +34,17 @@ s" /race" ' race site on-get
 : shown ( req -- )  {: r :}  r sessions session flash 0= if  s" no message"  then  r answer ;
 s" /saved" ' saved site on-get
 s" /shown" ' shown site on-get
+: into-params ( req -- )  {: r :}  <map> {: p :}  r p sessions flash-into  s" flash" p json-text  r answer ;
+s" /into" ' into-params site on-get
+: three-and-in ( sess -- )   \ (a sign-in's writes: its roles, its name, where it goes - then the user)
+    {: ss :}  s" admin" s" role" ss session-string!  s" Ann" s" name" ss session-string!  s" /" s" next" ss session-string!
+    s" ann" ss log-in ;
+: in-one ( req -- )  {: r :}  ['] three-and-in  r sessions session session-update  s" ok" r answer ;
+: in-many ( req -- )  {: r :}  r sessions session three-and-in  s" ok" r answer ;
+: failing-update ( req -- )
+    {: r :}  [: [: {: ss :}  s" x" s" lost" ss session-string!  true abort" stop" ;] r sessions session session-update ;] catch drop
+    s" lost" r sessions session session@ if  drop s" kept"  else  s" none"  then  r answer ;
+s" /in-one" ' in-one site on-get   s" /in-many" ' in-many site on-get   s" /failing" ' failing-update site on-get
 site 0 http-listen listener-port web-port !
 
 \ ---- the client's side: the sid cookie an answer set, sent back ----
@@ -83,7 +94,12 @@ T{ s" /saved" get  2dup keep-sid  2dup status-of -rot s" Location: /shown" has? 
 T{ s" /shown" with-sid body-of s" Saved." s= -> true }T
 T{ s" /shown" with-sid body-of s" no message" s= -> true }T   \ (taken: once)
 T{ s" /shown" get body-of s" no message" s= -> true }T        \ (another visitor's: none)
+T{ s" /saved" get  keep-sid  s" /into" with-sid body-of s" Saved." s=  s" /into" with-sid body-of nip -> true 0 }T   \ (flash-into: taken, once)
 T{ s" /get" with-sid body-of s" none" s= -> true }T
+testing session-update: several changes and a sign-in, one write - one Set-Cookie (one by one: two, the first deleted)
+T{ s" /in-many" get  s" Set-Cookie: sid=" hits  s" /in-one" get  s" Set-Cookie: sid=" hits -> 2 1 }T
+T{ s" /in-one" get  keep-sid  s" /who" with-sid body-of s" ann" s= -> true }T
+T{ s" /failing" get body-of s" none" s= -> true }T   \ (its word failed: nothing written)
 testing CSRF: the session's token sent back by a form or a header; a wrong one, or none, refused
 s" /put?v=again" get keep-sid
 create token 128 allot   variable token-n

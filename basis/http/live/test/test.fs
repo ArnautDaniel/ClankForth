@@ -11,7 +11,7 @@
 \
 \ One page at a time. A push (live-tell, a timer, a database's change) is seen with live-look after it.
 IN: http.live.test
-USING: actors json http.live ;
+USING: actors net system json http.live ;
 
 <PRIVATE
 message lt-open ( params view -- )
@@ -20,21 +20,29 @@ message lt-look ( -- )
 shared-variable seen   \ the last answer (a string: its JSON), kept (one page tested at a time: the test's own)
 variable the-page  \ the page actor
 variable done
-2000 constant turns-max   \ (deliveries to wait for an answer, at most)
+10000 value live-test-ms   \ how long a test waits for the page's answer (a mount that asks a database: its answer
+                           \ comes over the network, polled while it waits)
 : keep-seen ( s -- )  seen @ ?dup if  dispose  then  string >string drop rescue-all seen ! ;
 behaviour lt-driver
     on lt-open ( params view -- )
         {: p v :}  live-page live-state s" live-test" spawn {: pg :}  pg the-page !
-        p v pg send live-start  await live-html drop
+        p v pg send live-start  await live-html {: h st :}
+        st 200 <> if   \ (its mount refused it: live-refuse - no page)
+            [: s\" {\"refused\":" %s  st %n  s\" ,\"html\":" %s  h >json %s  s" }" %s ;] build keep-seen
+            0 the-page !  true done !  exit
+        then
         self pg send live-test-look  await live-test-seen keep-seen  true done ! ;
     on lt-do ( name value -- )
         {: s v :}  s v self the-page @ send live-test-event  await live-test-seen keep-seen  true done ! ;
     on lt-look ( -- )  self the-page @ send live-test-look  await live-test-seen keep-seen  true done ! ;
 end-behaviour
 lt-driver -1 s" live-test-driver" spawn constant driver
-: wait-answer ( -- )
-    turns-max 0 do  done @ if  unloop exit  then  deliver  loop
-    true abort" live.test: no answer from the page (its handler failed? the error is above)" ;
+: wait-answer ( -- )   \ (the network polled meanwhile: what the page awaits may come over it)
+    ms-now live-test-ms + {: deadline :}
+    begin  done @ 0=  while
+        ms-now deadline > abort" live.test: no answer from the page (its handler failed? the error is above)"
+        deliver  1 net-poll drop
+    repeat ;
 : answer ( -- m )   \ the last answer, read (a map, in the caller's region)
     seen @ 0= abort" live.test: no page open (live-open)"  seen @ string json> ;
 PRIVATE>
@@ -52,6 +60,7 @@ PRIVATE>
     {: ia in :}  s" regions" answer json-map@ 0= if  s" " exit  then  {: r :}  ia in r json-string@ 0= if  s" "  then ;
 : live-body ( -- a n )  s" html" answer json-string@ 0= if  s" "  then ;
 : tested-state ( -- m )  s" state" answer json-map@ 0= if  <map>  then ;
+: live-refused ( -- status )  s" refused" answer json-int@ 0= if  0  then ;   \ (live-refuse's status; 0 none)
 : live-redirected ( -- a n )  s" redirect" answer json-string@ 0= if  s" "  then ;   \ ("" none)
 : tested-page ( -- addr )  the-page @ address ;   \ (for live-tell)
 \ the page gone (its actor killed: what it watched let go)

@@ -16,6 +16,8 @@ T{ s" 12345678901234567890" >base32 rfc-secret s= -> true }T
 T{ rfc-secret 59 totp-at  rfc-secret 1111111109 totp-at -> 287082 81804 }T
 T{ rfc-secret 1234567890 totp-at  rfc-secret 2000000000 totp-at -> 5924 279037 }T
 T{ s" not base32!" 59 totp-at -> -1 }T
+T{ s" " 59 totp-at  s" MZXW6YTBOI" 59 totp-at -> -1 -1 }T   \ (empty, and 6 bytes: no secret)
+T{ s" 000000" s" " 0 totp-verify -> false }T
 
 testing a code checked: the step now (and one either side), its step given back; not one after `last` refused
 : now-step ( -- n )  time-now 30 / ;

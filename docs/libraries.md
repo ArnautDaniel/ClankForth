@@ -12,6 +12,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `checksums`, `checksums.sha1`, `checksums.crc32` | hex, SHA-1, CRC-32 | below |
 | `compression` (built in, C; zlib's work where the build has it) | DEFLATE both ways, gzip - what HTTP's pages and WebSockets' messages go in | below |
 | `crypto` (built in, C), `crypto.passwords`, `crypto.tokens`, `crypto.jwt` | SHA-256, HMAC, PBKDF2, secure random bytes; password hashes; tokens, UUIDs, signed values | below |
+| `zip`, `xml` | a zip file made (an .xlsx's, a .docx's); text escaped for XML | below |
 | `calendar` | dates from the clock's seconds, HTTP's and ISO 8601's forms of them | below |
 | `logging` | a log file that is an actor: lines from anywhere, their times, rotated; JSON lines to stdout (needs `system`) | below |
 | `supervisor` | an errors actor by default: a handler's failure logged, its actor on; one failing too often killed | docs/actors.md |
@@ -21,6 +22,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `json.query` | a query written in Forth - `where$=`, `sorted-by`, `page` - for jsondb and `sql.model` | docs/jsondb.md |
 | `jsondb` | a JSON database that is an actor: fsynced log, snapshot, indexes (needs `system`) | docs/jsondb.md |
 | `azure.identity` | a managed identity's access tokens (SQL Database, Key Vault ...), kept till near their end (needs `net`) | docs/sql.md |
+| `sharing` | what a node's actors share: one look for many askers (`once-per`), a value replaced while others read it (needs `system`) | below |
 | `sql` and its parts | SQL Server from actors: a pool, parameters, models, watching; locked to its database (needs `net`) | docs/sql.md |
 
 A new library gets its own folder in `basis/`, its parts vocabularies of their own, and a test
@@ -60,8 +62,10 @@ v json-free
 - A value's fields, of the kind wanted - what a client sent, checked as it is read: `json-string@ ( key n v -- a n
   true | false )`, `json-int@ ( key n v -- n true | false )`, `json-bool@ ( key n v -- flag true | false )`,
   `json-list@`, `json-map@ ( key n v -- x true | false )`. With a default, no flag: `json-text ( key n v -- a n )`
-  (a string, a whole number in decimal, else ""), `json-int ( key n v -- n )` (else 0), `json-flag ( key n v --
-  flag )` (else false) - what a page reads of a row or a form a hundred times. Each false if v isn't an object, it has no such field, or
+  (a string, a whole number in decimal, else ""), `json-int ( key n v -- n )` (a flag as 1 or 0 - a SQL bit column;
+  else 0), `json-flag ( key n v -- flag )` (a number not 0 true; else false), `json-number ( key n v -- n )` (a
+  whole number, or text that is one - `string>int`'s: a form's field, a route's `:id`; else 0), `json-list` and
+  `json-map ( key n v -- x )` (else a new empty one) - what a page reads of a row or a form a hundred times. Each false if v isn't an object, it has no such field, or
   the field is of another kind (`"age": "41"` isn't `json-int@`'s).
 - `json-string! ( a n key n m -- )`: a field written - the text as a new string of the map's (a number, a map, a
   list: `s-at!`).
@@ -128,7 +132,9 @@ bytes as base32: keep it in the user's record); `totp-uri ( secret n account n i
 `otpauth://totp/...` URI to show as a QR code; `totp-verify ( code n secret n last -- step true | false )` a code
 typed (spaces passed over) against this step, the one before or the one after - the step it matched, kept in the
 user's record and given as `last` next time, so a code seen once can't be used again (false for a step not after
-`last`). `totp-code ( secret n -- s len )` the code now; `totp-at ( secret n seconds -- code )` at a time (tests);
+`last`). A secret shorter than 10 bytes (an empty one: not enrolled) matches nothing. The program's part: so many
+tries a user (`http.limits`' `<rate-limit>` by account - each guess is 3 in a million), and `last` read and written
+in one step (two sign-ins with one code at once: the second must see the first's). `totp-code ( secret n -- s len )` the code now; `totp-at ( secret n seconds -- code )` at a time (tests);
 `>base32 ( a n -- s len )`, `base32> ( a n -- s len true | false )`.
 
 ## compression
@@ -158,6 +164,17 @@ user's record and given as `last` next time, so a code seen once can't be used a
   deflated each time it is asked for. Measured, gzip of a 2.5 KB page: 18 us; a 62 KB JSON text 87.
 - `max` bounds what a stream may make (a small stream that would inflate to gigabytes is refused, not followed).
 
+## zip, xml
+
+`<zip> ( -- z )`, `zip-add ( a n name n z -- )` (a file of those bytes under that name - `xl/workbook.xml`: `/`
+between folders; deflated, or stored if that is no smaller; the name UTF-8), `zip-done ( z -- b )` - the zip's
+bytes, a byte buffer (z let go). Every file is dated 1980-01-01: the same files make the same zip. No ZIP64 (65,535
+files, 4 GB). What an .xlsx or a .docx is: a zip of XML files.
+
+`xml-escaped ( a n -- s len )`: `&` `<` `>` `"` `'` as entities, and the control bytes XML 1.0 has no place for (below
+32 but tab, LF, CR) left out - one in a cell and Excel calls the whole file broken. `%xml ( a n -- )` the same onto
+what is being built (`build`'s). `xml-declaration ( -- a n )` what an XML file begins with.
+
 ## calendar
 
 Dates from the clock's seconds (`system`'s `time-now`), UTC, the proleptic Gregorian calendar.
@@ -172,6 +189,30 @@ Dates from the clock's seconds (`system`'s `time-now`), UTC, the proleptic Grego
   string; `iso-date> ( a n -- s true | false )` reads one - a date alone, a time (`T` or a space), a fraction of a
   second (dropped), `Z` or an offset (`+01:00`, `-0500`; none: UTC); false for a date or a time there isn't.
 - `seconds-per-day`, `seconds-per-hour`, `seconds-per-minute`.
+
+`iso-date? ( a n -- flag )`: the text is a day as ISO 8601 writes one (`2026-11-29`) and a day there is
+(`2026-02-30` isn't) - a form's date checked.
+
+## money
+
+Amounts as whole cents - exact from a decimal's text, back as text with thousands' commas; no float between.
+`decimal>cents ( a n -- n true | false )`: SQL Server's money and decimals come as text (`"1234.5000"`): a sign,
+digits, a point and up to two digits (more only if zeros) - false for anything else, a third digit not 0 included
+(no whole number of cents: not rounded away). `cents>text ( n -- s len )`: `123450` is `1,234.50`, `-5` is `-0.05`.
+
+## sharing
+
+What a node's actors share (each node has its own). Values are JSON's: numbers, strings, maps, lists.
+
+- `once-per ( key n ms xt -- v )`: xt `( -- v )` run once for many askers - the first runs it; those that ask while it
+  runs, or within ms after, take its answer, a copy each (their own). n pages open on one company: one look for a
+  notice, not n. One that fails is thrown to its asker; the next asker runs it again. `once-forget ( key n -- )`: the
+  key's answer let go - the next asker looks again (after a write that makes it wrong).
+- A value replaced while others read it, in a `shared-variable`: `v var shared-swap!` puts in a copy of its own and
+  lets the one before go; `var shared@ ( -- v )` gives a copy, the caller's (in its region, as a handler's things
+  are); `xt var shared-with` gives xt `( v -- )` the value itself, no copy - no other actor runs meanwhile, so it
+  can't be replaced under xt: keep it short, nothing that waits. (Not a value swapped in `atomically` and freed later
+  "when no handler reads it".)
 
 ## logging
 

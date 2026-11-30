@@ -359,6 +359,31 @@ static Word *new_word(Forth *f, const char *name, size_t len, Code code) {
         forth_warn(f, "%.*s hides the core's %.*s in %s (forth:%.*s still names it)", (int)len, name, (int)len, name,
                    f->m.current->name, (int)len, name);
     }
+    /* (... and so does one of a vocabulary the file uses: `hidden` with two argument orders, one in sight through
+     *  USING: and one of the file's own - right where it is, a trap for whoever moves a word. A vocabulary and its
+     *  private half are one source) */
+    if (!f->m.listener && len > 0 && f->m.current != f->core && !reading_builtin(f) &&
+        name_beyond_core(f, name_hash(name, len)) && in_vocab(f->m.current, name, len) == NULL) {
+        size_t cl = strlen(f->m.current->name);
+        int i;
+
+        for (i = 0; i < f->m.norder; i++) {
+            Vocab *v = f->m.order[i];
+
+            size_t vl = strlen(v->name);
+
+            if (v == f->m.current || v == f->core ||
+                (strncmp(v->name, f->m.current->name, cl) == 0 && strcmp(v->name + cl, ".private") == 0) ||
+                (strncmp(f->m.current->name, v->name, vl) == 0 && strcmp(f->m.current->name + vl, ".private") == 0)) {
+                continue;
+            }
+            if (in_vocab(v, name, len) != NULL) {
+                forth_warn(f, "%.*s hides %s:%.*s in %s (written %s:%.*s, that one is still named)", (int)len, name,
+                           v->name, (int)len, name, f->m.current->name, v->name, (int)len, name);
+                break;
+            }
+        }
+    }
     align_here(f);
     w = allot(f, sizeof(Word));
     memset(w, 0, sizeof(Word));
@@ -2236,6 +2261,57 @@ static void quotation_made(Forth *f) {
     }
 }
 
+/* ---- deprecated": a word on its way out, said where it is compiled - a release's renaming a morning's work, not
+ * a word found failing only when run ---- */
+struct Deprecated {
+    struct Deprecated *next;
+    const Word *w;
+    char text[];   /* what to use instead */
+};
+static void warning_text(Forth *f, char *line, size_t size, const char *fmt, va_list ap);
+static void deprecated_line(Forth *f, char *line, size_t size, const char *fmt, ...) {
+    va_list ap;
+
+    va_start(ap, fmt);
+    warning_text(f, line, size, fmt, ap);
+    va_end(ap);
+}
+/* (said, counted - never an error, strict or not: a word deprecated is one that still works, for a release, so a
+ *  program loaded under strict goes on loading while it moves to the new one) */
+static void deprecated_said(Forth *f, const Word *w) {
+    const struct Deprecated *d;
+    char line[512];
+
+    for (d = f->deprecated; d != NULL && d->w != w; d = d->next) {
+    }
+    forth_flush_warning(f);
+    deprecated_line(f, line, sizeof(line), "%s:%.*s is deprecated: %s", w->vocab->name, (int)w->len, w->name,
+                    d != NULL ? d->text : "");
+    f->warnings++;
+    forth_type(f, line, strlen(line));
+}
+/* deprecated" ( "text<quote>" -- ) the word defined last is on its way out: each compiling of it warns, saying text
+ * (what to use instead) - kept a release, then gone (docs/stability.md) */
+PRIM(p_deprecated) {
+    size_t len;
+    const char *text = parse_until(f, '"', &len);
+    struct Deprecated *d;
+
+    if (f->latest == NULL || f->latest->len == 0) {
+        forth_error(f, "deprecated\": no word to say it of");
+    }
+    d = malloc(sizeof(*d) + len + 1);
+    if (d == NULL) {
+        forth_error(f, "deprecated\": out of memory");
+    }
+    d->w = f->latest;
+    memcpy(d->text, text, len);
+    d->text[len] = 0;
+    d->next = f->deprecated;
+    f->deprecated = d;
+    f->latest->flags |= WORD_DEPRECATED;
+}
+
 static void interpret(Forth *f) {
     for (;;) {
         size_t n;
@@ -2302,6 +2378,9 @@ static void interpret(Forth *f) {
                                w->effect.kind == EFFECT_HIGHER ? ", running a token" : "", other->vocab->name, (int)n, s,
                                other->effect.in, other->effect.out,
                                other->effect.kind == EFFECT_HIGHER ? ", running a token" : "");
+                }
+                if (w->flags & WORD_DEPRECATED) {
+                    deprecated_said(f, w);
                 }
                 if ((w->flags & WORD_COMPILED_ONLY) && w->operands > 0) {   /* (named, nothing lays its operands) */
                     forth_error(f, "%.*s: the compiler's word, laid down with its operands by the words that use it "
@@ -2593,7 +2672,10 @@ struct FileName {
     char name[];
 };
 
-static void include_file(Forth *f, const char *path, size_t plen) {
+/* include a file (v: the vocabulary whose file it is - it starts in that one alone, not in `scratch`, so the words
+ * of whoever included it aren't in its sight: a test's own `with` made a vocabulary's `with` ambiguous; 0: a plain
+ * file, in scratch) */
+static void include_file_in(Forth *f, const char *path, size_t plen, Vocab *v) {
     struct FileName *kept = malloc(sizeof(struct FileName) + plen + 1);
     char *name, *text;
     size_t len;
@@ -2611,11 +2693,19 @@ static void include_file(Forth *f, const char *path, size_t plen) {
     if (text == NULL) {
         forth_error(f, "include: can't read %s", name);
     }
+    if (f->program_mark == NULL && strncmp(name, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) != 0) {
+        f->program_mark = f->here;   /* (what is defined from here on, out of the library's files, is the program's) */
+    }
     fresh = fresh_manifest(f, 0);
+    if (v != NULL) {
+        fresh.current = v;
+        fresh.order[0] = v;
+    }
     enter_view(f, &fresh);
     evaluate(f, text, len, name, text);
     leave_view(f);   /* (on an error the catch point puts its own view back) */
 }
+static void include_file(Forth *f, const char *path, size_t plen) { include_file_in(f, path, plen, NULL); }
 
 /* a definition an error left unfinished: dropped, its space given back; back to interpreting */
 /* the compiler as it was (`compiling`), after an error: with no definition open and nothing being compiled, no
@@ -3338,8 +3428,13 @@ PRIM(p_paren) {   /* ( comment ) - at a definition's start, its stack comment: `
 
     if (after_defer(f, start) && forth_parse_effect(s, len, &e)) {   /* (a second comment - its floats - after it) */
         k = strlen(f->deferred_text);
-        snprintf(f->deferred_text + k, sizeof(f->deferred_text) - k, "%s( %.*s )", k > 0 ? " " : "", (int)len, s);
-        if (forth_parse_effect(f->deferred_text, strlen(f->deferred_text), &e)) {
+        if ((size_t)snprintf(f->deferred_text + k, sizeof(f->deferred_text) - k, "%s( %.*s )", k > 0 ? " " : "",
+                             (int)len, s) >= sizeof(f->deferred_text) - k) {
+            memset(&e, 0, sizeof(e));   /* (longer than is kept: its items cut short were miscounted - not checked) */
+            e.kind = EFFECT_VARIES;
+            f->deferred->effect = e;
+            f->deferred->effect_tried = 1;
+        } else if (forth_parse_effect(f->deferred_text, strlen(f->deferred_text), &e)) {
             f->deferred->effect = e;
             f->deferred->effect_tried = 1;
         }
@@ -3369,7 +3464,13 @@ PRIM(p_paren) {   /* ( comment ) - at a definition's start, its stack comment: `
             f->declared_text[0] = 0;
         }
         k = strlen(f->declared_text);
-        snprintf(f->declared_text + k, sizeof(f->declared_text) - k, "%s( %.*s )", k > 0 ? " " : "", (int)len, s);
+        if ((size_t)snprintf(f->declared_text + k, sizeof(f->declared_text) - k, "%s( %.*s )", k > 0 ? " " : "",
+                             (int)len, s) >= sizeof(f->declared_text) - k) {
+            /* (longer than is kept: its items cut short were miscounted - taken as varying, nor its callers checked by it) */
+            memset(&f->declared, 0, sizeof(f->declared));
+            f->declared.kind = EFFECT_VARIES;
+            return;
+        }
         forth_parse_effect(f->declared_text, strlen(f->declared_text), &f->declared);
     }
 }
@@ -3593,7 +3694,7 @@ static Vocab *require(Forth *f, const char *name, size_t len) {
         longjmp(*prev, 1);
     }
     f->catch = &jb;
-    include_file(f, path, strlen(path));
+    include_file_in(f, path, strlen(path), v);
     f->catch = prev;
     v->state = VOCAB_LOADED;
     return v;
@@ -3626,7 +3727,7 @@ static Vocab *reload(Forth *f, const char *name, size_t len) {
         longjmp(*prev, 1);
     }
     f->catch = &jb;
-    include_file(f, path, strlen(path));
+    include_file_in(f, path, strlen(path), v);
     f->catch = prev;
     f->reloading--;
     v->state = VOCAB_LOADED;
@@ -3662,6 +3763,119 @@ PRIM(p_vocab_files) {
         forth_list_push(f, l, forth_new_string(f, path, strlen(path)));
     }
     PUSH(l);
+}
+
+/* ---- unused-words: the program's words nothing refers to ---- */
+typedef struct UnusedScan {
+    Word **cands;   /* the program's words, by address */
+    char *seen;
+    size_t n;
+} UnusedScan;
+static int by_address(const void *a, const void *b) {
+    uintptr_t x = (uintptr_t)*(Word *const *)a, y = (uintptr_t)*(Word *const *)b;
+
+    return x < y ? -1 : x > y;
+}
+static void unused_see(Cell x, void *ctx) {
+    UnusedScan *u = ctx;
+    size_t lo = 0, hi = u->n;
+
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+
+        if ((uintptr_t)u->cands[mid] == (uintptr_t)x) {
+            u->seen[mid] = 1;
+            return;
+        }
+        if ((uintptr_t)u->cands[mid] < (uintptr_t)x) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+}
+static int program_vocab(Forth *f, const Vocab *v) {   /* the program's (or its private half): not the library's */
+    char name[VOCAB_NAME_MAX + 1], path[1024];
+    size_t len = strlen(v->name);
+    const char *dot = len > 8 ? v->name + len - 8 : NULL;
+
+    if (v == f->core) {
+        return 0;
+    }
+    if (dot != NULL && strcmp(dot, ".private") == 0) {
+        len -= 8;
+    }
+    snprintf(name, sizeof(name), "%.*s", (int)len, v->name);
+    if (strcmp(name, "accessors") == 0) {   /* (a tuple's slot words: every TUPLE: makes them, used or not) */
+        return 0;
+    }
+    /* (a vocabulary of the library's file is the library's; one of a file of the program's, or of no file - a plain
+     * file's IN: - the program's) */
+    return !(vocab_file(f, name, len, path, sizeof(path)) && strncmp(path, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) == 0);
+}
+/* unused-words ( -- ) each word of the program's own vocabularies (and the plain files') that nothing refers to:
+ * no definition's code, no variable, no object (a router's routes, a view's events) holds it. A report to read, not
+ * a rule: a word found by its name as the program runs (`evaluate`, a view's `mount: word`) is listed too. */
+PRIM(p_unused_words) {
+    UnusedScan u = {0};
+    Word **headers = NULL;
+    size_t nh = 0, cap = 0, ch = 0, i, hi = 0;
+    Vocab *v;
+    Word *wd;
+    const uint8_t *p;
+
+    for (v = f->vocabs; v != NULL; v = v->next) {
+        int mine = f->program_mark != NULL && program_vocab(f, v);
+
+        for (wd = v->latest; wd != NULL; wd = wd->link) {
+            if (nh == ch) {
+                ch = ch ? ch * 2 : 256;
+                headers = realloc(headers, ch * sizeof(Word *));
+            }
+            if (mine && (const uint8_t *)wd >= f->program_mark && wd->len > 0 && !(wd->flags & WORD_HIDDEN) &&
+                forth_code_of(wd) != CODE_OTHER) {   /* (not C's) */
+                if (u.n == cap) {
+                    cap = cap ? cap * 2 : 64;
+                    u.cands = realloc(u.cands, cap * sizeof(Word *));
+                }
+                if (u.cands == NULL) {
+                    break;
+                }
+                u.cands[u.n++] = wd;
+            }
+            if (headers == NULL) {
+                break;
+            }
+            headers[nh++] = wd;
+        }
+    }
+    u.seen = calloc(u.n + 1, 1);
+    if (headers == NULL || u.seen == NULL || (u.n > 0 && u.cands == NULL)) {
+        free(headers);
+        free(u.cands);
+        free(u.seen);
+        forth_error(f, "unused-words: out of memory");
+    }
+    qsort(u.cands, u.n, sizeof(Word *), by_address);
+    qsort(headers, nh, sizeof(Word *), by_address);
+    for (p = f->mem; p + sizeof(Cell) <= f->here; p += sizeof(Cell)) {   /* (every cell laid down, but the words' own headers) */
+        while (hi < nh && (const uint8_t *)headers[hi] + sizeof(Word) <= p) {
+            hi++;
+        }
+        if (hi < nh && p >= (const uint8_t *)headers[hi]) {
+            continue;
+        }
+        unused_see(*(const Cell *)p, &u);
+    }
+    forth_objects_cells(f, unused_see, &u);
+    for (i = 0; i < u.n; i++) {
+        if (!u.seen[i]) {
+            forth_printf(f, "%s:%.*s\n", u.cands[i]->vocab->name, (int)u.cands[i]->len, u.cands[i]->name);
+        }
+    }
+    free(headers);
+    free(u.cands);
+    free(u.seen);
 }
 
 int forth_reload(Forth *f, const char *name) {   /* (as forth_include, its file found as USING: finds it) */
@@ -5514,7 +5728,7 @@ static void define_core(Forth *f) {
         {"vocabs", p_vocabs, "( -- )"}, {"vocab-words", p_vocab_words, "( \"name\" -- )"}, {"IN:", p_in, "( -- )"},
         {"USING:", p_using, "( -- )"}, {"reload", p_reload, "( \"name\" -- )"},
         {"reloading?", p_reloading_q, "( -- flag )"}, {"vocab-files", p_vocab_files, "( -- l )"}, {"USE:", p_use, "( -- )"}, {"<PRIVATE", p_private_begin, "( -- )"},
-        {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"catch", p_catch, NULL},
+        {"PRIVATE>", p_private_end, "( -- )"}, {"bye", p_bye, "( -- )"}, {"unused-words", p_unused_words, "( -- )"}, {"deprecated\"", p_deprecated, "( -- )"}, {"catch", p_catch, NULL},
         {"error-message", p_error_message, "( -- addr len )"}, {"(task-var)", p_task_var, "( i -- addr )"},
         {"(task-var-new)", p_task_var_new, "( -- i )"}, {"atomically", p_atomically, "( xt -- )"},
         {"n>str", p_n_to_str, "( n -- addr len )"}, {"($)", p_text_buf, "( -- addr )"}, {"($len)", p_text_len, "( -- addr )"},
@@ -5673,6 +5887,12 @@ void forth_free(Forth *f) {
     free(f->shared_index);
     free(f->meant_shared);
     free(f->views);
+    while (f->deprecated != NULL) {
+        struct Deprecated *d = f->deprecated;
+
+        f->deprecated = d->next;
+        free(d);
+    }
     while (f->file_names != NULL) {
         struct FileName *n = f->file_names;
 

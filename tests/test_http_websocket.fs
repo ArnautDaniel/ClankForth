@@ -158,6 +158,11 @@ testing  client sends waits in the connection (TCP holds it back)
 : slow-flood ( -- )  slow-handshake  500 0 do  s" 0123456789" text  loop  open-ws  30 polls ;
 T{ slow-flood  slow-owner @ actor-mail 70 < -> true }T
 slow-owner @ kill-if-alive  10 polls
+testing  ... and the socket kept meanwhile, pinged or not: its pongs unread while it reads nothing, not missed
+50 to ws-ping-ms
+T{ slow-flood  closed @  slow-owner @ actor-mail 70 < -> 0 true }T
+30000 to ws-ping-ms
+slow-owner @ kill-if-alive  10 polls
 
 testing nothing kept: the sockets' records and messages freed, their actors gone
 same-site-owner kill  allowed-owner kill

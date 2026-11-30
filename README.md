@@ -67,7 +67,7 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
 - **C libraries**: `LIBRARY: zlib libz.so.1` and `zlib FUNCTION: crc32 ( crc bytes n -- uint )` - a library loaded
   as the program runs, its functions words ([docs/c.md](docs/c.md)).
 - **The rest**: `crypto` (SHA-256, HMAC, PBKDF2, secure random bytes, RSA signatures, JWTs), `compression` (DEFLATE,
-  gzip - zlib's work), `json`, `base64`, `checksums`, `calendar`, `logging`, `urls.encoding`, `tester`.
+  gzip - zlib's work), `json`, `base64`, `checksums`, `calendar`, `money`, `logging`, `urls.encoding`, `tester`.
 
 ## Building
 
@@ -114,7 +114,8 @@ forth_include(f, "scripts/main.fs");
 libraries on them). A `Forth` is a handle: what a host needs of the system has a function in `forth.h`
 (`forth_compiling`, `forth_bye`, `forth_task`, `forth_current`, `forth_errors`, `forth_last_error`,
 `forth_set_budget`, `forth_set_reader` ...). The system's own state is `src/forth_internal.h`, for the system's own
-files. [docs/hosts.md](docs/hosts.md) lists the functions, and what a host changes to take each newer version.
+files. [docs/hosts.md](docs/hosts.md) lists the functions, and what a host changes to take each newer version. What
+breaks a program from one release to the next, and how such a change is made and said: [docs/stability.md](docs/stability.md).
 
 A host's own tool (its tests, with its words) is `forth_tool_main(argc, argv, bind)` - see `src/tool.c`.
 

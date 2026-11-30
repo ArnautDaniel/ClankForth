@@ -7,7 +7,7 @@
 \
 \ The numbers are this node's (each node has its own: a request is answered by the node that took it).
 IN: http.ops
-USING: actors http json logging system crypto.tokens ;
+USING: actors http json calendar system crypto.tokens ;
 
 <PRIVATE
 variable requests      \ answered since the start
@@ -19,6 +19,9 @@ list constant ready-checks   \ xts ( -- ok? )
 list constant extra-metrics  \ name and xt ( -- n ) pairs
 s" request-started" >string drop constant started-key
 s" request-id" >string drop constant id-key
+variable iso-at   create iso-text 32 allot   variable iso-n
+4 random-hex drop permanent constant id-prefix   \ (this process's: each node of as-nodes loads it again)
+variable ids                                     \ (a node's ids made so far)
 
 : all-ready? ( -- flag )  http-draining 0=  ready-checks [: execute ;] all? and ;
 : health ( req -- )  {: r :}  s\" {\"status\":\"ok\"}" 200 r respond-json ;
@@ -61,25 +64,41 @@ s" request-id" >string drop constant id-key
 ' other-char? byte-class not-id
 : id-ok? ( a n -- flag )   \ a client's request id taken as it is: 1 to 64 of letters, digits, - _ . (else one made)
     {: a n :}  n 1 65 within  if  a n not-id s-marked n =  else  false  then ;
+\ a new request id: the process's random prefix, the node, a count - unique, not a secret (a random one per request
+\ was a fifth of a small request's time)
+: new-id ( -- s )  1 ids +!  ids @ {: n :}  [: id-prefix % node %n [char] - %c n %n ;] build ;
 : start-request ( req x -- true )   \ (a before: its time, its id - taken from the client's X-Request-Id, else made)
     drop {: r :}
     us-now started-key string r req-attr!
-    s" x-request-id" r req-header if  2dup id-ok? if  >string drop  else  2drop  8 random-hex drop  then
-    else  8 random-hex drop  then {: id :}
+    s" x-request-id" r req-header if  2dup id-ok? if  >string drop  else  2drop  new-id  then
+    else  new-id  then {: id :}
     id id-key string r req-attr!
     id string s" X-Request-Id" r header!
     true ;
-: end-request ( req x -- )   \ (an after: counted, a JSON line)
-    drop {: r | us m :}
-    started-key string r req-attr if  us-now swap -  else  0  then to us
+: took-us ( req -- us )   \ how long it took (start-request's time), or 0
+    {: r :}  started-key string r req-attr if  us-now swap -  else  0  then ;
+: counted ( req us -- )   \ (an after's: the numbers /metrics says)
+    {: r us :}
     1 requests +!  us request-us +!  [: us slowest-us @ max slowest-us ! ;] atomically   \ (read and written: atomically)
-    r req-status 500 >= if  1 failures +!  then
-    <map> to m
-    id-key string r req-attr if  s" request_id" m s-at!  then
-    r req-method >string drop s" method" m s-at!  r req-path >string drop s" path" m s-at!
-    r req-status s" status" m s-at!  us 1000 / s" ms" m s-at!
-    r client-address >string drop s" client" m s-at!
-    s" info" s" request" m log-event ;
+    r req-status 500 >= if  1 failures +!  then ;
+: count-request ( req x -- )  drop {: r :}  r  r took-us  counted ;   \ (request-ids' after)
+\ this second's time as ISO text onto what is built (made once a second, as http's Date: the node's actors share it)
+: %iso-now ( -- )
+    [:  time-now {: t :}
+        t iso-at @ <> if  t >iso-date {: s n :}  s iso-text n move  n iso-n !  s dispose  t iso-at !  then
+        iso-text iso-n @ %s ;] atomically ;
+: %json-text ( a n -- )  >string drop >json %s ;   \ text as a JSON string onto what is built (in its scratch)
+\ the line made at once (not a map, then its JSON: half a small request's time, measured): {"time": ..., "ms": ...}
+: request-line ( req us -- s len )
+    {: r us :}
+    [:  s\" {\"time\":\"" %s  %iso-now  s\" \",\"level\":\"info\",\"event\":\"request\"" %s
+        id-key string r req-attr if  s\" ,\"request_id\":" %s  string %json-text  then
+        s\" ,\"method\":" %s  r req-method %json-text  s\" ,\"path\":" %s  r req-path %json-text
+        s\" ,\"status\":" %s  r req-status %n  s\" ,\"ms\":" %s  us 1000 / %n
+        s\" ,\"client\":" %s  r client-address %json-text  s\" }\n" %s ;] build  dup length ;
+: end-request ( req x -- )   \ (request-log's after: counted, a JSON line)
+    drop {: r :}  r took-us {: us :}  r us counted
+    r us request-line {: s sn :}  s sn type  s dispose ;
 PRIVATE>
 
 \ GET /health (alive: 200), /ready (200 - or 503 while draining or a ready-check says false), /metrics (this node's
@@ -91,6 +110,9 @@ PRIVATE>
 \ stdout once it is answered: {"time", "level": "info", "event": "request", "request_id", "method", "path",
 \ "status", "ms", "client"}. The first before added: it times the rest.
 : request-log ( router -- )  {: rt :}  ['] start-request 0 rt before-each-with  ['] end-request 0 rt after-each-with ;
+\ request-log without the line: each request its id (X-Request-Id), timed and counted for /metrics - for a server
+\ whose proxy logs its requests already
+: request-ids ( router -- )  {: rt :}  ['] start-request 0 rt before-each-with  ['] count-request 0 rt after-each-with ;
 \ /ready answers 503 while xt ( -- ok? ) says false (the database not there ...); added from the program's top
 : ready-check ( xt -- )  in-handler ready-checks push ;   \ (run in a request's handler: checked as one)
 \ a number /metrics says: xt ( -- n ), under that name (a pool's connections ...)

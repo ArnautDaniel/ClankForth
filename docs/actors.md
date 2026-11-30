@@ -86,7 +86,8 @@ end-behaviour
   before it has been handled: `receipt ( addr -- )` to the asker (`await receipt`, or a handler `on receipt`), addr
   the actor that got there. No handler of its runs for it, whatever its behaviour; on any node. What a sender faster
   than its receiver asks every so often, holding back while its receipts are outstanding - a WebSocket's frames to a
-  slow owner are (docs/http.md).
+  slow owner are (docs/http.md). A receiver killed before its turn answers none: `await-within-ms receipt`, or
+  `monitor` it (its `died`), rather than `await receipt` alone.
 - `yield` lets what else can run have its turn; the handler goes on at the loop's next round (`serve`'s, a node's,
   `deliver`'s). One that yields over and over keeps its node awake: to wait for a time, `sleep-ms`.
 - Killed while busy, an actor's last words run and the waiting handler is let go. Last words can't wait.
@@ -180,7 +181,9 @@ end-behaviour
   field leads to, is not the actor's to keep - `rescue-all` it (the program's own, kept till `dispose`).
   `collect-always! ( flag -- )` (or `CLANKFORTH_COLLECT_ALWAYS` in the environment) looks through at every
   handler's end: a test run so shows at once what a slip would show one day under load; `objects-collected ( -- n
-  )` counts what was let go.
+  )` counts what was let go on this node - each node (a Forth on its thread) counts its own actors' collections,
+  so asked from a test's prompt it says nothing of a page or a connection that runs on another node (an HTTP
+  server's connections go to the least busy one): ask it from a handler of the actor's node.
 - `actor-objects ( id -- n )` counts what an actor holds - what it rescued, and its running or waiting handler's;
   `.actor-objects ( id -- )` by kind; `.actors` shows the count. An actor whose count only grows is a leak to look at.
 
@@ -253,8 +256,11 @@ errors actor to ask one that failed to put itself right.
   parse) doesn't hold the node, nor is it stopped as a loop that never ends. `slice-steps! ( n -- )` (0: none - a
   handler runs till it ends or waits). A slice doesn't end inside code C runs (`atomically`, `map-each`'s, a sort's
   comparison): there the old limit holds, 20 million steps with no place to give way - and the way it couldn't give
-  there it gives at the first step after, so a handler sorting a list for each of its pages gives way after each
-  sort. An object made counts as 20 steps (a tenth of a microsecond, made and let go: a loop making them gives
+  there it gives at the first step after. `map-each` gives it between two entries, `sort-by` between two
+  comparisons, `sort` and `sort-strings` when their time - counted by the clock - has spent the slice: a walk of a
+  hundred thousand entries, a sort of a long list, doesn't hold the node (it was one turn) - where there is machine
+  code (x86-64); threaded (ARM64, `CLANKFORTH_THREADED`) a word of C's can't stop in its middle, and is one turn still. What was walked or
+  sorted may be changed meanwhile by the handler's own code only; the map, the list looked up again after. An object made counts as 20 steps (a tenth of a microsecond, made and let go: a loop making them gives
   way as often as one doing as much in Forth). What a handler keeps between its words is its own (What a handler
   may keep where).
 - **Steps are the same thing in both ways of running**: threaded code counts every word it runs; machine code

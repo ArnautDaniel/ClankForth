@@ -21,7 +21,7 @@
 IN: sql.model
 USING: actors json accessors sql calendar ;
 
-TUPLE: model-column  name type required not-null ;
+TUPLE: model-column  name type required not-null fixed ;
 \ a model: its name, its table ("dbo.Tasks"), its key column and whether the server numbers it (identity), its
 \ columns (a list of model-column, the key first), its rowversion column (or 0); its hooks (xts, or 0): a form's
 \ checks (validate:), and what follows a write (on-insert:, on-update:, on-delete: - an audit row's)
@@ -31,7 +31,7 @@ TUPLE: table-model  name table key identity columns version validate on-insert o
 variable defining
 : ?defining ( -- m )  defining @ ?dup 0= abort" sql.model: only between model and end-model" ;
 : parsed ( -- s )  parse-name dup 0= abort" sql.model: a name or type expected" >string drop rescue-all ;
-: add-column ( name type -- )  false false <model-column> rescue-all ?defining columns>> push ;
+: add-column ( name type -- )  false false false <model-column> rescue-all ?defining columns>> push ;
 : hook-named ( "word" -- xt )   \ (a hook's word, defined before)
     parse-name 2dup find-word ?dup 0= if  s" sql.model: no word {s} (defined before the model)" format true -rot (abort")  then
     nip nip ;
@@ -52,6 +52,9 @@ PRIVATE>
 : required ( -- )  ?defining columns>> last  true >>required drop ;
 \ the text column declared last is NOT NULL: left empty in a form it is "" (else empty text is NULL)
 : not-null ( -- )  ?defining columns>> last  true >>not-null drop ;
+\ the column declared last is never taken from a form (model-form passes it over): the program sets it - an owner,
+\ a department - and a hand-made event can't move a row to another
+: fixed ( -- )  ?defining columns>> last  true >>fixed drop ;
 \ ( changes row errors -- ): a form's own checks, after its values' types - field-error says what is wrong
 : validate: ( "word" -- )  ?defining hook-named >>validate drop ;
 \ ( row key db -- ): after a row is put in - its db the write's (a transaction's: the audit row in it too)
@@ -431,13 +434,15 @@ PRIVATE>
 PRIVATE>
 
 \ a form (a map of field names to the text typed: a live view's submit, form-params') against the row read before
-\ (0: a new one): each column the form has - not the key the server numbers, nor the version - as its type's value;
+\ (0: a new one): each column the form has - not the key the server numbers, nor the version, nor a fixed one - as
+\ its type's value;
 \ the changes (those not the row's already) and the errors (field -> message: "a whole number", "required", "at most
 \ 200 characters" ... and the model's validate: word's). No errors: the changes are what model-update takes.
 : model-form ( form row m -- changes errors )
     {: form row m | changes errors :}  <map> to changes  <map> to errors
     m columns>> [: {: col :}
         col m writable? 0= if  exit  then
+        col fixed>> if  exit  then   \ (the program's to set, never a form's)
         col name>> string form s-at 0= if  exit  then {: text :}
         text string? 0= if  exit  then
         text string col value-of 0= if  col name>> string errors field-error  exit  then {: v :}

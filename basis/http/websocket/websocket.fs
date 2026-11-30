@@ -256,7 +256,7 @@ behaviour ws-connection
     on died ( id reason -- )  2drop  close-going close-with ;   \ (its owner gone)
     on timer-fired ( timer -- )   \ (a ping: answered with a pong by any browser - nothing since the last one: gone)
         drop  done? if  exit  then  rec closing>> if  exit  then
-        rec heard>> 0= if  close-going close-with exit  then
+        rec heard>> 0=  owner-behind? 0= and if  close-going close-with exit  then   \ (behind: its pong unread, not missed)
         rec false >>heard drop  s" " op-ping send-frame  ping-later ;
     on killed ( -- )  let-go ;
 end-behaviour

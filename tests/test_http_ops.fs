@@ -1,6 +1,6 @@
 \ http.ops (basis/http/ops): /health, /ready (a check, draining), /metrics; request ids and their JSON lines
 IN: test-http-ops
-USING: tester actors net http http.ops json vocabs.webclient ;
+USING: tester actors net http http.ops http.test json vocabs.webclient ;
 
 <router> constant site
 : hello ( req -- )  {: r :}  s" hello" 200 r respond ;
@@ -16,12 +16,23 @@ testing /health, /ready (503 while a check says false)
 T{ s" /health" get  2dup status-of -rot body-of s\" {\"status\":\"ok\"}" s= -> 200 true }T
 T{ s" /ready" get status-of -> 200 }T
 T{ false ready? !  s" /ready" get status-of  true ready? ! -> 503 }T
-testing a request's id: its own, given back; else one made (16 hex digits)
+testing a request's id: its own, given back; else one made (the process's 8 hex digits, the node, a count: each new)
 T{ s" /hello" s\" X-Request-Id: abc-123\r\n" get-with  s" X-Request-Id: abc-123" has? -> true }T
-: made-id ( -- n )   \ the id's length in the answer's X-Request-Id
-    s" /hello" get {: a n :}  a n s" X-Request-Id: " s-find 14 + {: at :}  a n at n at - s-slice s\" \r\n" s-find ;
-T{ made-id -> 16 }T
+: made-id ( -- s )   \ the answer's X-Request-Id
+    s" /hello" get {: a n :}  a n s" X-Request-Id: " s-find 14 + {: at :}  a n at n at - s-slice  2dup s\" \r\n" s-find
+    nip >string drop ;
+: id-shape? ( s -- flag )  string s" -" s-find 9 >= ;   \ (8 hex digits, the node, a dash, a count)
+: prefix ( s -- a n )  string drop 8 ;
+: two-ids ( -- f f f f )
+    made-id made-id {: x y :}  x id-shape?  y id-shape?  x prefix y prefix s=  x string y string s= ;
+T{ two-ids -> true true true false }T
 T{ s" /hello" s\" X-Request-Id: <script>\r\n" get-with  s" X-Request-Id: <script>" has? -> false }T   \ (an odd one: one made)
+testing request-ids: an id and counted, no line (a site of its own, through http.test)
+<router> constant quiet
+s" /q" ' hello quiet on-get
+quiet request-ids
+: counted-now ( -- n )  s" /metrics" get body-of json> {: v :}  s" requests" v json-int@ drop ;
+T{ counted-now  s" /q" quiet test-get  s" X-Request-Id" tested-header nip nip  counted-now rot - -> true 2 }T
 testing /metrics: the requests counted, a metric of the program's
 : metrics-json ( -- v )  s" /metrics" get body-of json> ;
 T{ s" requests" metrics-json json-int@ drop 4 >= -> true }T

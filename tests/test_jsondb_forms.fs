@@ -45,6 +45,26 @@ testing a name sent twice (a list): wrong; the schema's own check, after the kin
 T{ s\" {\"title\":[\"a\",\"b\"]}" 0 checked nip  s" title" err s" one value" s= -> true }T
 T{ s\" {\"title\":\"x\",\"priority\":\"5\",\"done\":\"on\"}" 0 checked nip  s" priority" err s" not above 3 once done" s= -> true }T
 
+testing a whole number as a person types it: a sign and digits - not Forth's $3, 'A' or #4; one past a cell "too large"
+: prio ( text n -- a n )   \ the message for priority, "" if none
+    {: a n :}  [: s\" {\"title\":\"x\",\"priority\":\"" %s  a n %s  s\" \"}" %s ;] build string  0 checked nip  s" priority" err ;
+T{ s" $3" prio s" a whole number" s=  s" 'A'" prio s" a whole number" s=  s" #4" prio s" a whole number" s= -> true true true }T
+T{ s" 18446744073709551619" prio s" too large" s= -> true }T
+T{ s" +4" prio nip  s" -0" prio nip -> 0 0 }T
+T{ s\" {\"title\":\"x\",\"priority\":\"+4\"}" 0 checked drop  s" priority" rot json-int@ drop -> 4 }T
+testing a bound of -1 (it was kept as 0: none)
+form-schema neg-form
+    field: t int  min: -1  max: -1
+end-form-schema
+: t-err ( text n -- a n )
+    {: a n :}  [: s\" {\"t\":\"" %s  a n %s  s\" \"}" %s ;] build string json> 0 neg-form schema-form nip  s" t" err ;
+T{ s" -1000" t-err s" from -1 to -1" s=  s" 99" t-err s" from -1 to -1" s=  s" -1" t-err nip -> true true 0 }T
+testing an email: no control character, space, or what an address would quote (a header's line put in it, markup)
+: email-err ( text n -- a n )
+    {: a n :}  [: s\" {\"title\":\"x\",\"email\":\"" %s  a n %s  s\" \"}" %s ;] build string  0 checked nip  s" email" err ;
+T{ s\" a\\r\\nBcc:x@b.c" email-err s" an email address" s=  s" <script>@b.c" email-err s" an email address" s= -> true true }T
+T{ s" ann.lee+q@example.org" email-err nip -> 0 }T
+
 testing a schema said wrong: an error as it is read
 T{ [: s" form-schema f2  field: x float  end-form-schema" evaluate ;] catch 0<> -> true }T
 0 jsondb.forms.private:defining !

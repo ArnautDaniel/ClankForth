@@ -11,6 +11,14 @@ must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
+## 0.10.0: a live page's params - the query's names under "query" (a host's views: check)
+
+- `http.live`'s `params` (a mount's, a `request:` word's) had the route's `:names` and the query's in one map, and
+  `request:` adds to the same map: a query's name could pose as what `request:` puts there (`?as-user=7` read where
+  the session's user was meant). The query's names are under `"query"` now, a map of their own: `s" page" p json-text`
+  becomes `s" page" s" query" p json-map json-text`; the route's `:names` are where they were. A view that read a
+  query's name at the top reads nothing there now - search the views for each query name they read.
+
 ## 0.9.0: actors.h's kernel kinds - `ask-receipt`, `receipt` (rebuild)
 
 - `FORTH_KIND_ASK_RECEIPT` and `FORTH_KIND_RECEIPT` are new kernel kinds, before `FORTH_KERNEL_KINDS`: a host that

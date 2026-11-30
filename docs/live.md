@@ -39,14 +39,23 @@ tasks change, the pages spread over the nodes, each reading its node's replica.
 
 `live-view name ... end-live-view` declares one - the constant `name` - naming the words it is made of:
 
-- `mount: word` - `( params -- )`: the page opened. `params` is a map of strings: the route's `:names` and the query's
-  names. Load what the page shows into its state; `db-watch` what it shows, so its changes come.
+- `mount: word` - `( params -- )`: the page opened. `params` is a map: the route's `:names` (strings), the query's
+  names under `"query"` (a map of strings of its own: `s" page" s" query" p json-map json-text`) - apart, so a query's
+  name can't pose as what `request:` puts beside them (`?as-user=7` read where the session's user was meant) - and
+  what `request:` put there. Load what the page shows into its state; `db-watch` what it shows, so its changes come.
 - `render: word` - `( -- )` (required): its HTML, from its state - `html`'s words, templates (docs/html.md).
 - `event: name word` - `( value -- )`: an event of that name from the browser (below); `value` is what came with it (a
   string, a map of a form's fields, or null). After it, the page renders again, and the browser is answered - with
   `{"r":[]}` if nothing changed.
+- `event$: name word` - `( a n -- )`, `event#: name word` - `( n -- )`, `event-form: name word` - `( m -- )`: the
+  same, its value of one kind - text; a whole number (a number, or text of one: a `live-value`'s); a form's map - so
+  the word needn't prove it. A value of another kind is refused (said on the log, the word not run).
+- `needs: word` - `( -- ok? )`, after an event's line: that event refused unless word says true (a role in the
+  page's state, put there by its mount). `needs-all` in a view: every event of it must have a `needs:` - one without
+  is an error as the view is declared, not an endpoint open to everyone till someone remembers (`needs: anyone` for
+  one that is).
 - `changed: word` - `( c id rev json -- )`: a collection the page watches changed (jsondb's `db-changed`; json 0 for
-  deleted). After it, the page renders again.
+  deleted). After it, the page renders again. A view may have several: each runs, in turn.
 - `info: word` - `( x -- )`: `live-tell ( x page -- )` from any actor (a chat room, a job done). After it, the page
   renders again.
 - Every page hears `live-redraw` (`broadcast live-redraw`: each page of the node): drawn again, the whole body sent -
@@ -64,7 +73,12 @@ tasks change, the pages spread over the nodes, each reading its node's replica.
   same.
 - `state-map: name` (`name@ ( -- m | 0 )`, the map or 0) and `state-list: name` (`name@ ( -- l )`, the list or an
   empty one): a row, a list of rows. Their `name!` keeps a copy of what it is given - a message's value, a query's
-  rows, a form's map - so nothing needs `json-copy` before it, nor is kept after.
+  rows, a form's map - so nothing needs `json-copy` before it, nor is kept after. `name-with ( xt -- )` gives xt
+  `( m -- )` (or `( l -- )`) the page's own map or list - changed in place, not copied out and in again on every key
+  of a long form (an empty one made if none); `map-with` / `list-with ( xt key n -- )` the same by a key.
+- `uses: parts` - what `live-parts parts ... end-live-parts` declared (as a view is, without `render:`) taken into
+  the view: its events and `changed:` words added to the view's own; its `info:`, `timer:` and `guard:` where the
+  view has none. The bar's events, the bell's, a `dismiss` - declared once, used by every view that shows them.
 - `request: word` - `( req params -- continue? )`: run in the page's GET, before the page is made - what the page
   needs of its request put in `params` (the user its session has: `r sessions session session-user if ... s" user"
   params s-at! then`); or the request answered here (a redirect to sign in) and false: no page.
@@ -96,6 +110,10 @@ In the view's words (its page actor's handlers):
   sends its whole body when it changes. Regions don't nest; one written inside a string built apart and put in
   with `raw` counts as part of what is round the regions.
 - `live-redirect ( url n -- )`: the browser sent elsewhere after this event (a new page: after a save, say).
+- `live-refuse ( status msg n -- )`, in the mount: no page - the GET answered `status` (a 403, a 404) with that text,
+  and the page actor gone, so no guard, `changed:` or timer needs to ask whether the mount refused.
+- `after-do ( xt ms -- timer )`: xt `( -- )` run by the page in ms, then it renders again - a timer that knows its
+  word (a toast's, a check's), where a `timer:` word must tell its timers apart. `cancel-timer` stops it.
 - `in-live-page? ( -- flag )`: the running actor is a live page - false from any other actor (an errors actor, a
   log), never an error: what a helper shared by pages and the rest asks before a page's words.
 
@@ -112,10 +130,14 @@ Attributes on the page's elements say what the browser sends (in a template, wri
   of its values; a checkbox not ticked, `"off"` - so `model-form` can turn one off). The page doesn't reload.
 - `live-change="name"` on a form - a change to any of its fields (as one types: 200 ms after the last key) sends `name`
   with its fields: filters, a search box.
+- `live-form` on a `live-click` element: the click sends `{"value": ..., "form": {fields}}` - the fields of the form
+  round it (`live-form=""`) or of the form of that id - so a second button of a form needs no copy of it in state.
+- A change still waiting its 200 ms is sent before a click or a submit: "Save" pressed straight after typing saves
+  the last keys.
 - A region drawn again keeps the field being typed in: its focus, value and selection - found again by its `id`, else
-  its `name` (and which of that name), else its place in the region.
-
-A field the user is typing in keeps its value and caret while the region round it is swapped.
+  its `name` (and which of that name), else its place in the region. The other fields the user changed keep what
+  they hold too, where the new drawing draws them as before (what the server drew differently wins); a `<details>`
+  with an `id` stays open or shut as the user left it.
 
 ## Testing a view (`http.live.test`)
 
@@ -135,7 +157,9 @@ live-close
 - `live-open ( params view -- )`, `live-do ( value name n -- )`, `live-look ( -- )`, `live-close ( -- )`: one page at
   a time. `live-region ( id n -- a n )` a region's HTML (inside its `<div id>`), `live-body ( -- a n )` the whole
   body, `tested-state ( -- m )` its state, `live-redirected ( -- a n )` where an event sent it ("" none),
-  `tested-page ( -- addr )` its actor. A page under test waits for no socket.
+  `tested-page ( -- addr )` its actor, `live-refused ( -- status )` what `live-refuse` answered (0 none). A page under
+  test waits for no socket; the test waits up to `live-test-ms` (10 s) for its answer, the network polled meanwhile
+  (a mount that asks a database gets its answer).
 
 ## How it runs
 

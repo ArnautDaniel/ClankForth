@@ -91,6 +91,7 @@ typedef struct Map {
     Cell live;
     int32_t *index;     /* MAP_EMPTY, MAP_DELETED, or an entry's number */
     Cell slots;         /* a power of 2 */
+    Cell changes;       /* entries added, taken away, packed: a walk (map-each) sees one made under it */
 } Map;
 
 #define MAP_EMPTY (-1)
@@ -935,6 +936,7 @@ typedef struct Reached {
     size_t n, cap;
     int failed;
 } Reached;
+static void note_permanent_tuple(Forth *f, ObjectSlot *sl);   /* (the tuples', further down) */
 static void make_permanent(Forth *f, ObjectSlot *c, void *ctx) {
     Reached *todo = ctx;
 
@@ -956,6 +958,9 @@ static void make_permanent(Forth *f, ObjectSlot *c, void *ctx) {
     region_unlist(f->objects, c);
     c->region = 0;
     todo->at[todo->n++] = c;
+    if (c->kind == OBJ_TUPLE) {
+        note_permanent_tuple(f, c);
+    }
 }
 static void permanent_with_contents(Forth *f, ObjectSlot *sl) {
     Reached todo = {NULL, 0, 0, 0};
@@ -2204,6 +2209,8 @@ typedef struct TupleClass {
     int nslots;
     int slot[TUPLE_SLOTS_MAX];   /* each slot's name (its index among the slots' names): the parent's first */
     struct TupleClass *next;     /* every class */
+    Cell *perm;                  /* its permanent instances, in the order made so (json-null, json-true, json-false): */
+    int nperm, permcap;          /* ... one goes to another node as its place here, the same program's same there */
 } TupleClass;
 
 typedef struct SlotName {
@@ -2255,6 +2262,7 @@ static void tuples_free(Forth *f) {
         TupleClass *c = t->classes;
 
         t->classes = c->next;
+        free(c->perm);
         free(c);
     }
     for (i = 0; i < t->ngenerics; i++) {
@@ -2292,6 +2300,24 @@ static TupleClass *class_arg(Forth *f, Cell x, const char *word) {
 }
 
 static Cell *tuple_arg(Forth *f, Cell x, const char *word) { return object_arg(f, x, OBJ_TUPLE, word); }
+
+/* a tuple made permanent, noted in its class's list (out of memory: not noted - packed whole, as another tuple) */
+static void note_permanent_tuple(Forth *f, ObjectSlot *sl) {
+    TupleClass *c = (TupleClass *)((Cell *)sl->at)[0];
+
+    (void)f;
+    if (c->nperm == c->permcap) {
+        int cap = c->permcap ? c->permcap * 2 : 4;
+        Cell *more = realloc(c->perm, (size_t)cap * sizeof(Cell));
+
+        if (more == NULL) {
+            return;
+        }
+        c->perm = more;
+        c->permcap = cap;
+    }
+    c->perm[c->nperm++] = REF(sl->at);
+}
 
 static int is_a(const TupleClass *c, const TupleClass *of) {   /* (`object` is every class's last parent) */
     for (; c != NULL; c = c->parent) {
@@ -2890,6 +2916,7 @@ PRIM(p_string_to_number) {   /* string>number ( a n -- n flag ) a whole number i
     PUSH(ok ? x : 0);
     PUSH(ok ? -1 : 0);
 }
+#define FLOAT_DIGITS_MAX 64   /* a whole number read as a float: its text at most (more is no number one types) */
 PRIM(p_string_to_float) {   /* string>float ( a n -- flag ) ( F: -- x ) a float (1.5 2e): 0e false if not */
     Cell n = POP(), a = POP();
     size_t len;
@@ -2897,6 +2924,20 @@ PRIM(p_string_to_float) {   /* string>float ( a n -- flag ) ( F: -- x ) a float 
     Float x = 0;
     int ok = len > 0 && forth_parse_float(s, len, &x);
 
+    if (!ok && len > 0 && len < FLOAT_DIGITS_MAX) {   /* (a whole number as text - "10", a form's - is a float too) */
+        char buf[FLOAT_DIGITS_MAX];
+        size_t i = (s[0] == '-' || s[0] == '+') ? 1 : 0;
+
+        ok = i < len;
+        for (; ok && i < len; i++) {
+            ok = s[i] >= '0' && s[i] <= '9';
+        }
+        if (ok) {
+            memcpy(buf, s, len);
+            buf[len] = 0;
+            x = strtod(buf, NULL);
+        }
+    }
     FPUSH(ok ? x : 0.0);
     PUSH(ok ? -1 : 0);
 }
@@ -3038,6 +3079,44 @@ PRIM(p_s_eq_ci) {
     }
     forth_worked(f, i, WORK_FAST);
     PUSH(len == len2 && i == len ? -1 : 0);
+}
+static int fold(unsigned char c) { return c >= 'A' && c <= 'Z' ? c | 0x20 : c; }   /* (ASCII's letters: lower case) */
+/* s-find-ci ( a n a2 n2 -- i ) where the second is in the first, ASCII letters' case aside; -1 if not - a list
+ * searched as one types, with no lower-cased copy of each row made */
+PRIM(p_s_find_ci) {
+    Cell n2 = POP(), a2 = POP(), n = POP(), a = POP();
+    size_t len, len2, at, i;
+    const char *s = text_at(f, a, n, "s-find-ci", &len), *t = text_at(f, a2, n2, "s-find-ci", &len2);
+
+    for (at = 0; len2 <= len && at <= len - len2; at++) {
+        for (i = 0; i < len2 && fold((unsigned char)s[at + i]) == fold((unsigned char)t[i]); i++) {
+        }
+        if (i == len2) {
+            forth_worked(f, at + len2, WORK_FAST);
+            PUSH((Cell)at);
+            return;
+        }
+    }
+    forth_worked(f, len, WORK_FAST);
+    PUSH(-1);
+}
+/* compare-ci ( a n a2 n2 -- -1|0|1 ) as compare, ASCII letters' case aside: a list sorted as people read it */
+PRIM(p_compare_ci) {
+    Cell n2 = POP(), a2 = POP(), n = POP(), a = POP();
+    size_t len, len2, i;
+    const char *s = text_at(f, a, n, "compare-ci", &len), *t = text_at(f, a2, n2, "compare-ci", &len2);
+
+    for (i = 0; i < len && i < len2; i++) {
+        int x = fold((unsigned char)s[i]), y = fold((unsigned char)t[i]);
+
+        if (x != y) {
+            forth_worked(f, i, WORK_FAST);
+            PUSH(x < y ? -1 : 1);
+            return;
+        }
+    }
+    forth_worked(f, i, WORK_FAST);
+    PUSH(len < len2 ? -1 : len > len2 ? 1 : 0);
 }
 PRIM(p_s_starts) { PUSH(ends_with(f, 1, "s-starts?") ? -1 : 0); }
 PRIM(p_s_ends) { PUSH(ends_with(f, 0, "s-ends?") ? -1 : 0); }
@@ -3493,7 +3572,8 @@ void forth_region_print(Forth *f, int region) {   /* (`.actor-objects`: by kind,
  * kept till `dispose` (as `rescue-all` keeps one) ---- */
 
 #define PACK_DEPTH_MAX 32   /* objects within objects one may carry (a list holding itself is an error) */
-enum { PACK_CELL = 'c', PACK_STRING = 's', PACK_LIST = 'l', PACK_TUPLE = 't', PACK_BYTES = 'b', PACK_MAP = 'm' };
+enum { PACK_CELL = 'c', PACK_STRING = 's', PACK_LIST = 'l', PACK_TUPLE = 't', PACK_BYTES = 'b', PACK_MAP = 'm',
+       PACK_PERMANENT = 'p' };   /* (a permanent tuple: its class and its place among the class's permanent ones) */
 
 /* (the maps' and byte buffers' own, further down) a map's entry made again: its key a string's bytes or a cell */
 static void map_put_unpacked(Forth *f, Map *m, int is_text, const char *text, size_t len, Cell key, Cell value);
@@ -3591,8 +3671,22 @@ static void pack_object(Forth *f, ForthBytes *b, const ObjectSlot *sl, int depth
         const Cell *t = sl->at;
         const TupleClass *c = (const TupleClass *)t[0];
         uint8_t len = (uint8_t)strlen(c->name), vlen = (uint8_t)strlen(c->vocab);
-        int i;
+        int i, k = -1;
 
+        for (i = 0; sl->permanent && i < c->nperm; i++) {   /* (json-true is json-true there, not a copy that isn't) */
+            if (c->perm[i] == REF(sl->at)) {
+                k = i;
+            }
+        }
+        if (k >= 0) {
+            pack_tag(f, b, PACK_PERMANENT);
+            pack_bytes(f, b, &vlen, 1);
+            pack_bytes(f, b, c->vocab, vlen);
+            pack_bytes(f, b, &len, 1);
+            pack_bytes(f, b, c->name, len);
+            pack_cell(f, b, (Cell)k);
+            return;
+        }
         pack_tag(f, b, PACK_TUPLE);
         pack_bytes(f, b, &vlen, 1);   /* (its vocabulary and its name: two classes may have one name) */
         pack_bytes(f, b, c->vocab, vlen);
@@ -3648,7 +3742,7 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
     if (tag == PACK_CELL) {
         return unpack_bytes(u, out, sizeof(Cell));
     }
-    if (tag == PACK_TUPLE) {
+    if (tag == PACK_TUPLE || tag == PACK_PERMANENT) {
         char name[WORD_NAME_MAX + 1], vocab[VOCAB_NAME_MAX + 1];
         uint8_t len;
         TupleClass *c;
@@ -3662,6 +3756,13 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
             return 0;
         }
         name[len] = 0;
+        if (tag == PACK_PERMANENT) {   /* (this node's own of that place: none made) */
+            if (!unpack_bytes(u, &n, sizeof(n)) || (c = class_named(f, vocab, name)) == NULL || n < 0 || n >= c->nperm) {
+                return 0;
+            }
+            *out = c->perm[n];
+            return 1;
+        }
         if (!unpack_bytes(u, &n, sizeof(n)) || (c = class_named(f, vocab, name)) == NULL || c->nslots != n) {
             return 0;   /* (no such class here, or another of that name) */
         }
@@ -3762,6 +3863,17 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
 }
 
 /* a string's or a byte buffer's bytes, by its reference (the text a word is given as `ref len`); NULL: x is neither */
+/* a bytes object's own memory, C's to write into; NULL if x isn't one (a string can't be changed) */
+char *forth_bytes_writable(Forth *f, Cell x, size_t *len) {
+    const ObjectSlot *sl = object_of(f, x);
+
+    if (sl == NULL || sl->kind != OBJ_BYTES || ((const Bytes *)sl->at)->p == NULL) {
+        return NULL;
+    }
+    *len = (size_t)((const Bytes *)sl->at)->n;
+    return (char *)((const Bytes *)sl->at)->p;
+}
+
 const char *forth_object_bytes(Forth *f, Cell x, size_t *len) {
     const ObjectSlot *sl = object_of(f, x);
 
@@ -3993,6 +4105,7 @@ static void map_room(Forth *f, Map *m) {
         }
     }
     m->n = j;
+    m->changes++;
     free(m->index);
     m->index = index;
     m->slots = slots;
@@ -4028,6 +4141,7 @@ static void map_put(Forth *f, Map *m, const Key *k, Cell value) {
     index_put(m, m->n);
     m->n++;
     m->live++;
+    m->changes++;
 }
 
 static void map_put_unpacked(Forth *f, Map *m, int is_text, const char *text, size_t len, Cell key, Cell value) {
@@ -4057,6 +4171,7 @@ static void map_delete(Forth *f, Map *m, const Key *k) {
     let_go_key(f, e);
     e->live = 0;
     m->live--;
+    m->changes++;
 }
 
 static void map_clear(Forth *f, Map *m) {
@@ -4069,6 +4184,7 @@ static void map_clear(Forth *f, Map *m) {
     }
     forth_worked(f, (size_t)m->n + (size_t)m->slots / 2, WORK_ITEMS);
     m->n = m->live = 0;
+    m->changes++;
     for (i = 0; i < m->slots; i++) {
         m->index[i] = MAP_EMPTY;
     }
@@ -4308,12 +4424,12 @@ PRIM(p_values) { map_list(f, 1); }
  * it is walked (at! of a key it has), not entries added or taken away: an error. */
 PRIM(p_map_each) {
     Word *xt = forth_xt_arg(f, POP(), "map-each");
-    Cell x = POP(), i, n, live;
+    Cell x = POP(), i, n, changes;
     Map *m = map_arg(f, x, "map-each");
 
-    for (i = 0, n = m->n, live = m->live; i < n; i++) {   /* (a map all of whose entries were taken away before: none walked) */
+    for (i = 0, n = m->n, changes = m->changes; i < n; i++) {   /* (a map all of whose entries were taken away before: none walked) */
         m = map_arg(f, x, "map-each");
-        if (m->n != n || m->live != live) {
+        if (m->changes != changes) {   /* (not its counts: added and taken away as many, a packing between, were the same) */
             forth_error(f, "map-each: entries added or taken away as the map was walked");
         }
         if (!m->e[i].live) {
@@ -4322,6 +4438,8 @@ PRIM(p_map_each) {
         PUSH(m->e[i].key);
         PUSH(m->e[i].value);
         forth_execute(f, xt);
+        forth_give_way(f, 0);   /* (a slice that ended in xt: the way given here, between two entries - a map of a
+                                 *  hundred thousand walked held its node for all of them. The map is looked up again) */
     }
 }
 
@@ -4683,13 +4801,19 @@ typedef struct Sorting {
     Forth *f;
     Word *xt;           /* (sort-by's) */
     int kind;           /* SORT_* */
+    size_t compared;    /* (numbers' and strings') comparisons so far ... */
+    long long since;    /* ... and when their time was last counted (forth_work_steps') */
 } Sorting;
 
 enum { SORT_NUMBERS, SORT_STRINGS, SORT_BY };
 
+#define SORT_BREATH 4096   /* comparisons of C's between looks at the clock (a sort of numbers or strings) */
 static int sort_before(Sorting *s, Cell a, Cell b) {   /* does a go before b? */
     Forth *f = s->f;
 
+    if (s->kind != SORT_BY && ++s->compared % SORT_BREATH == 0) {   /* (its time counted; the slice spent, given way) */
+        forth_give_way(f, forth_work_steps(&s->since));
+    }
     if (s->kind == SORT_NUMBERS) {
         return a < b;
     }
@@ -4708,7 +4832,12 @@ static int sort_before(Sorting *s, Cell a, Cell b) {   /* does a go before b? */
     PUSH(a);
     PUSH(b);
     forth_execute(f, s->xt);
-    return POP() != 0;
+    {
+        int before = POP() != 0;
+
+        forth_give_way(f, 0);   /* (a slice that ended in xt: given here, between two comparisons) */
+        return before;
+    }
 }
 
 static void merge_sort(Sorting *s, Cell *a, Cell *tmp, Cell n) {
@@ -4738,45 +4867,36 @@ static NOT_IN_LINE List *list_as_was(Forth *f, Cell x, Cell n) {
 
     return sl != NULL && sl->kind == OBJ_LIST && ((List *)sl->at)->n == n ? (List *)sl->at : NULL;
 }
-/* the items sorted as a copy (sort-by's code may do anything meanwhile), then put back if the list is as it was */
+/* the items sorted as a copy (sort-by's code may do anything meanwhile), then put back if the list is as it was. The
+ * copy is a byte buffer of the task's region, not a block of C's: the sort gives way in its middle (a long one's
+ * time counted by the clock, sort-by's in its comparisons), and a task killed meanwhile lets it go with the rest */
 static void sort_list(Forth *f, Cell x, int kind, Word *xt, const char *word) {
     List *l = object_arg(f, x, OBJ_LIST, word);
     Cell n = l->n;
-    Cell *volatile items = malloc((size_t)(n > 0 ? n : 1) * 2 * sizeof(Cell));
-    jmp_buf jb, *prev = f->catch;
-    Sorting s = {f, xt, kind};
+    Cell copy = forth_new_bytes(f, NULL, 0);
+    Bytes *b = bytes_arg(f, copy, word);
+    Cell *items;
+    Sorting s = {f, xt, kind, 0, 0};
 
-    if (items == NULL) {
-        forth_error(f, "%s: out of memory for %ld items", word, (long)n);
-    }
-    if (setjmp(jb) != 0) {   /* (an error in xt, or an item not a string: the copy let go, the error passed on) */
-        free(items);
-        f->catch = prev;
-        longjmp(*prev, 1);
-    }
-    f->catch = &jb;
+    bytes_room(f, b, (Cell)((size_t)(n > 0 ? n : 1) * 2 * sizeof(Cell)));
+    items = (Cell *)b->p;   /* (its block stays where it is: nothing grows it) */
+    l = object_arg(f, x, OBJ_LIST, word);
     if (n > 0) {   /* (none: no address to copy from) */
         memcpy(items, l->items, (size_t)n * sizeof(Cell));
     }
-    {   /* (n items sorted: each compared with another about log2 n times - a step each) */
-        size_t compared = 0, k;
-
-        for (k = (size_t)n; k > 1; k /= 2) {
-            compared += (size_t)n;
-        }
-        forth_worked(f, compared, 1);
+    (void)forth_work_steps(&s.since);
+    merge_sort(&s, items, items + n, n);   /* (an error in xt, or an item not a string: the copy is the region's) */
+    if (kind != SORT_BY) {
+        forth_slice_charge(f, forth_work_steps(&s.since));
     }
-    merge_sort(&s, items, items + n, n);
-    f->catch = prev;
     l = list_as_was(f, x, n);
     if (l == NULL) {
-        free(items);
         forth_error(f, "%s: the list changed as it was sorted", word);
     }
     if (n > 0) {   /* (... nor one to copy back to) */
         memcpy(l->items, items, (size_t)n * sizeof(Cell));
     }
-    free(items);
+    object_free(f, object_of(f, copy));
 }
 PRIM(p_sort) { sort_list(f, POP(), SORT_NUMBERS, NULL, "sort"); }   /* ( l -- ) */
 PRIM(p_sort_strings) { sort_list(f, POP(), SORT_STRINGS, NULL, "sort-strings"); }   /* ( l -- ) */
@@ -5662,6 +5782,35 @@ static int format_spec(const char **p, const char *end, Spec *sp) {
     return 1;
 }
 
+/* what a template takes: its cells (a {s} two, every other spec but {f} one) and its floats; 0 if it can't be read
+ * (the stack checker's, for a template written as a literal) */
+int forth_format_needs(const char *fmt, size_t n, int *cells, int *floats) {
+    const char *p = fmt, *end = fmt + n;
+
+    *cells = 0;
+    *floats = 0;
+    while (p < end) {
+        Spec sp;
+
+        if ((*p == '{' || *p == '}') && p + 1 < end && p[1] == *p) {
+            p += 2;
+            continue;
+        }
+        if (*p++ != '{') {
+            continue;
+        }
+        if (!format_spec(&p, end, &sp)) {
+            return 0;
+        }
+        if (sp.kind == 'f') {
+            ++*floats;
+        } else {
+            *cells += sp.kind == 's' ? 2 : 1;
+        }
+    }
+    return 1;
+}
+
 /* the text made (out NULL: only measured - and its arguments checked, so an error leaves nothing to free); its
  * length. args: the cells, in order; floats likewise. */
 static size_t format_text(Forth *f, const char *fmt, size_t n, const Cell *args, const Float *floats, char *out) {
@@ -5867,6 +6016,7 @@ void forth_objects_words(Forth *f) {
         {"s-find", p_s_find, "( a n a2 n2 -- i )"}, {"s-under", p_s_under, "( a n c -- i )"}, {"s-find-last", p_s_find_last, "( a n a2 n2 -- i )"},
         {"s-marked", p_s_marked, "( a n table -- i )"}, {"crlf-lines?", p_crlf_lines_q, "( a n -- flag )"}, {"s-bytes", p_s_bytes, "( a n -- addr n )"}, {"s-slice", p_s_slice, "( a n i len -- a' n' )"},
         {"s-trim", p_s_trim, "( a n -- a' n' )"}, {"s-starts?", p_s_starts, "( a n a2 n2 -- flag )"}, {"s=ci", p_s_eq_ci, "( a n a2 n2 -- flag )"},
+        {"s-find-ci", p_s_find_ci, "( a n a2 n2 -- i )"}, {"compare-ci", p_compare_ci, "( a n a2 n2 -- n )"},
         {"s-ends?", p_s_ends, "( a n a2 n2 -- flag )"}, {"s-upper", p_s_upper, "( a n -- a' n )"},
         {"s-lower", p_s_lower, "( a n -- a' n )"}, {"s-split", p_s_split, "( a n a2 n2 -- l )"},
         {"s-join", p_s_join, "( l a n -- a' n' )"},
@@ -5913,4 +6063,49 @@ void forth_objects_words(Forth *f) {
 void forth_objects_free(Forth *f) {
     objects_free_all(f);
     tuples_free(f);
+}
+
+/* every cell the node's objects hold that may name a word - a list's items, a tuple's slots, a map's values - given
+ * to see (unused-words': a word held by a router, a view's events, is in use) */
+void forth_objects_cells(Forth *f, void (*see)(Cell x, void *ctx), void *ctx) {
+    struct ForthObjects *o = f->objects;
+    int i, k;
+    Cell j;
+
+    if (o == NULL) {
+        return;
+    }
+    for (i = 0; i < o->nchunks; i++) {
+        if (o->chunks[i] == &no_slots) {
+            continue;
+        }
+        for (k = 0; k < CHUNK_SLOTS; k++) {
+            ObjectSlot *sl = &o->chunks[i]->slots[k];
+
+            if (sl->tag == 0 || sl->kind == OBJ_FREE) {
+                continue;
+            }
+            if (sl->kind == OBJ_LIST) {
+                const List *l = sl->at;
+
+                for (j = 0; j < l->n; j++) {
+                    see(l->items[j], ctx);
+                }
+            } else if (sl->kind == OBJ_TUPLE) {
+                const Cell *t = sl->at;
+
+                for (j = 1; j <= ((const TupleClass *)t[0])->nslots; j++) {
+                    see(t[j], ctx);
+                }
+            } else if (sl->kind == OBJ_MAP) {
+                const Map *m = sl->at;
+
+                for (j = 0; j < m->n; j++) {
+                    if (m->e[j].live) {
+                        see(m->e[j].value, ctx);
+                    }
+                }
+            }
+        }
+    }
 }

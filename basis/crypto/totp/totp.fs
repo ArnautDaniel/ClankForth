@@ -14,6 +14,7 @@ USING: crypto system urls.encoding ;
 30 constant step-seconds
 1000000 constant six-digits
 20 constant secret-bytes    \ (160 bits: RFC 4226's length for HMAC-SHA1)
+10 constant secret-least    \ (80 bits, the shortest apps make: a shorter one - "" for not enrolled - no secret at all)
 \ each byte's value as a base32 digit (a letter in either case), or none
 : digit-values ( -- s )
     {: | b :}  <bytes> to b  256 0 do  none b push  loop
@@ -44,9 +45,11 @@ PRIVATE>
 
 \ a new secret: 20 random bytes as base32 (32 letters and digits)
 : totp-secret ( -- s len )  secret-bytes random-bytes {: r rn :}  r rn >base32  r dispose ;
-\ the code at a time (seconds since 1970) for a secret (base32): a number below a million; -1 for a secret not base32
+\ the code at a time (seconds since 1970) for a secret (base32): a number below a million; -1 for a secret not base32,
+\ or shorter than 10 bytes (an empty one: a user not enrolled - every code of it anyone could make)
 : totp-at ( secret n seconds -- code )
     {: sa sn t :}  sa sn base32> 0= if  -1 exit  then  {: k kn :}
+    kn secret-least < if  k dispose  -1 exit  then
     k kn t step-seconds / hotp  k dispose ;
 <PRIVATE
 : %six ( code -- )   \ six digits onto what is being built, leading zeros kept

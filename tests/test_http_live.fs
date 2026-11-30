@@ -15,7 +15,7 @@ s" jsondb-live-data" db-open constant db
 : show-items ( -- )  <p  s" items" state json-int@ drop number  p> ;
 : c-mount ( params -- )
     {: p :}  0 s" count" state!  0 s" items" state!
-    s" name" p json-string@ 0= if  s" nobody"  then  s" name" state-string!
+    s" name" s" query" p json-map json-string@ 0= if  s" nobody"  then  s" name" state-string!   \ (?name=: the query's)
     s" items" db db-watch drop ;
 : c-render ( -- )
     <h1 s" Counter" text h1>

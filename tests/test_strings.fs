@@ -156,4 +156,24 @@ testing s=ci: the same text, ASCII letters' case aside (no other byte's)
 T{ s" Content-Type" s" content-type" s=ci  s" content-type" s" content-typ" s=ci  s" a@" s" A`" s=ci -> true false false }T
 T{ s" " s" " s=ci  s" X-1" s" x-1" s=ci  s\" \xc3\xa9" s\" \xc3\x89" s=ci -> true true false }T
 
+testing string>int: a number as a person types one - a sign and digits, blanks round them; not $ff, 'A', 3. or 1e3
+T{ s" 42" string>int  s"  -7 " string>int  s" +3" string>int -> 42 -7 3 }T
+T{ s" $ff" string>int  s" 'A'" string>int  s" 3." string>int  s" " string>int  s" -" string>int -> 0 0 0 0 0 }T
+T{ s" 12x" string>int?  s" 99999999999999999999" string>int? -> false false }T
+T{ s" 0" string>int? -> 0 true }T
+
+testing s-find-ci, compare-ci, s<, s<ci: case aside (ASCII letters), no copies
+T{ s" Hello World" s" WORLD" s-find-ci  s" abc" s" X" s-find-ci  s" ab" s" " s-find-ci -> 6 -1 0 }T
+T{ s" abc" s" ABD" compare-ci  s" ABC" s" abc" compare-ci  s" ab" s" ABC" compare-ci -> -1 0 -1 }T
+T{ s" a" s" B" s<  s" a" s" B" s<ci  s" b" s" b" s<ci -> false true false }T
+testing sort-by-key: by a key each gives, worked out once - numbers by size, strings by their bytes
+: names ( -- l )  { " carol" " ann" " bob" } ;
+: by-length ( l -- l )  dup [: length ;] sort-by-key ;
+T{ names dup [: ;] sort-by-key  0 over nth string s" ann" s=  2 rot nth string s" carol" s= -> true true }T
+T{ { " ccc" " a" " bb" } by-length  0 over nth string s" a" s=  2 rot nth string s" ccc" s= -> true true }T
+testing %format: a format onto what is being built; string>float of a whole number's text
+T{ [: s" [" %s  3 s" {} items" %format  s" ]" %s ;] build string s" [3 items]" s= -> true }T
+T{ s" 10" string>float  s" -2" string>float  s" x" string>float -> true true false }T
+fdrop fdrop fdrop
+
 test-summary

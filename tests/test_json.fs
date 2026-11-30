@@ -135,7 +135,17 @@ s\" {\"s\":\"Bond\",\"n\":42,\"t\":true,\"f\":false,\"z\":null,\"l\":[1]}" json>
 T{ s" s" row json-text s" Bond" s=  s" n" row json-text s" 42" s= -> true true }T
 T{ s" z" row json-text nip  s" l" row json-text nip  s" q" row json-text nip  s" s" 0 json-text nip -> 0 0 0 0 }T
 T{ s" n" row json-int  s" s" row json-int  s" q" row json-int -> 42 0 0 }T
-T{ s" t" row json-flag  s" f" row json-flag  s" n" row json-flag  s" q" 7 json-flag -> true false false false }T
+T{ s" t" row json-flag  s" f" row json-flag  s" q" 7 json-flag -> true false false }T
+testing a flag as a number and a number as a flag (a SQL bit column: true/false) - json-int 1/0, json-flag not 0
+T{ s" t" row json-int  s" f" row json-int  s" n" row json-flag -> 1 0 true }T
+s\" {\"zero\":0,\"id\":\"42\",\"neg\":\" -7 \",\"hex\":\"$ff\",\"t\":true}" json> constant typed-row
+T{ s" zero" typed-row json-flag -> false }T
+testing json-number: a whole number, or text that is one (a form's, a route's), a flag 1/0; else 0 - not $ff
+T{ s" id" typed-row json-number  s" neg" typed-row json-number  s" hex" typed-row json-number -> 42 -7 0 }T
+T{ s" t" typed-row json-number  s" zero" typed-row json-number  s" q" typed-row json-number -> 1 0 0 }T
+testing json-list, json-map: with a default - a new empty one
+T{ s" l" row json-list length  s" q" row json-list length  s" s" row json-list length -> 1 0 0 }T
+T{ s" q" row json-map map?  s" q" row json-map map-size -> true 0 }T
 
 testing json> in a handler: a tree of any depth the handler's (its region's, or kept with state!) - nothing of it
 testing  left once the actor is gone (each level rescued again went a region further out: never freed)

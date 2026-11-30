@@ -21,3 +21,5 @@ message nap-ms ( ms -- )     \ ... or sleeps so many ms, then says so (carried: 
 message tell-object ( x -- )   \ is the cell it was sent an object there? told back (carried)
 message bounce ( p -- )        \ a tuple sent back as it came (bounced)
 message bounced ( p -- )
+message jv ( v -- )        \ a JSON value: written back as its text (jtext)
+message jtext ( s -- )

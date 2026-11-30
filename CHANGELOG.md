@@ -7,6 +7,97 @@ of a host. A release is a commit that moves the version, tagged `vX.Y.Z`.
 
 Changes not yet released are listed under **Unreleased**; a release renames that heading to its version.
 
+## 0.10.0 - 2026-11-30
+
+- **http.live: the query's names under `"query"`** - a breaking change (docs/hosts.md). A page's `params` held the
+  route's `:names`, the query's and what `request:` adds in one map: `?as-user=7` posed as the session's user. The
+  query is a map of its own now (Atlas's N22-1).
+- **http.test**: cookies kept and sent as a browser does (`test-cookie`, `test-cookies-clear`), a caller's `Host:` in
+  place of `test`, `test-client` for the address requests come from - a test can sign in and go on (R24-1).
+- **http.sessions**: `session-update ( xt sess -- )` - several changes and a sign-in, one write, one cookie (a
+  sign-in was 11-17 writes and two `Set-Cookie`; their order a security matter); `flash-into` takes the flash into a
+  live page's params from its `request:` word (an upload's outcome, after a redirect) (N22-7, R24-2).
+- **http.ops**: `request-log`'s line made at once, the time's text once a second, an id from the process's prefix and
+  a count (not 8 random bytes a request) - 67 000 instructions a request to 29 000 (callgrind, 2000 requests through
+  http.test); `request-ids ( router -- )` for the id and the numbers without the line (R21-1).
+- **http: routes passed over** by their number of segments and plain first segment before their segments are
+  compared: 60 routes ahead of `/ping` were 124 000 instructions a request, now 32 000 (R21-2).
+- **http.live**:
+  - `event$:` / `event#:` / `event-form:` - an event's value of one kind, given so (another kind refused) (N22-18);
+  - `needs: word` on an event, `needs-all` - a view whose every event must say who may send it (N22-23);
+  - `live-refuse ( status msg n -- )` - a mount that answers 403/404, no page left behind (N22-23);
+  - `after-do ( xt ms -- timer )` - a timer that runs its own word (N22-6);
+  - `name-with` (state-map:, state-list:), `map-with`, `list-with` - the state's own map changed in place (N22-17);
+  - `live-parts ... end-live-parts` and `uses:` - events and `changed:` words shared by views; several `changed:`
+    a view (N22-24);
+  - live.js: a region swapped keeps every field the user changed (where it is drawn as before) and each `<details
+    id>` open or shut; a waiting change sent before a click or submit; `live-form` - a click with its form's fields
+    (N22-3, N22-4);
+  - http.live.test waits by the clock (`live-test-ms`), the network polled meanwhile; `live-refused` (N22-29).
+- **sql**: `sql-exec-all ( xt db -- counts )` - several statements, parameters each their own, one round trip
+  (N22-27); `sql-sets ( xt params db -- m )` - a batch's result sets by name (N22-16); a round of more requests than
+  connections (`sql-query-all`, a watcher's) goes in waves, its connections given back between them, not held to the
+  round's end (R17-1); sql.model's `fixed` - a column `model-form` never takes (N22-5).
+- **A vocabulary loaded sees only its own `USING:`** (a bug): its file began in `scratch`, so the words of a plain
+  file that loaded it were in its sight - a test's `with` made a vocabulary's `with` ambiguous, and a word only the
+  loader had was found. It begins in its own vocabulary now, as docs/forth.md said (N22-12).
+- **A definition that hides a word seen through `USING:`** is warned of, naming both (`hidden hides
+  vocabs.a:hidden in ...`), as one hiding the core's was; not for the library's own files, nor a vocabulary's
+  private half (N22-8).
+- **The stack checker counts `format`'s (and `%format`'s) holes** against a literal template just before it - `{}` a cell, `{s}` two,
+  `{f}` a float (N22-10). It found jsondb.forms' `kind-named` leaving nothing on its error's way.
+- `catch-n ( x1..xn xt n -- ... 0 | err )`: catch, its n arguments dropped on a throw (N22-11).
+- **sharing** (new): `once-per ( key n ms xt -- v )` - one look for a node's many askers (N22-25); `shared-swap!`,
+  `shared@`, `shared-with` - a node's replaceable value, never freed under a reader (N22-26).
+- docs/actors.md: `objects-collected` counts the node's own collections (R20).
+- `unused-words ( -- )`: the program's words nothing refers to - no definition's code, variable or object (N22-9).
+- **docs/stability.md**: what breaks a program, how such a change is made (a minor release before 1.0, said in
+  CHANGELOG and docs/hosts.md, an old name kept a release with `deprecated"`), and what runs before a release.
+  `deprecated" text"` marks the word defined last: each compiling of it warns (never an error under strict).
+- **tests/soak_live.fs**: 20 live pages taking events, a timer starting itself again and a watched collection's
+  changes for `SOAK_SECONDS` (5 under ctest), each page's state checked, the objects counted back.
+- **`map-each`, `sort-by`, `sort`, `sort-strings` give way in their middle**: between entries, between comparisons, or
+  by the clock - a walk of 200,000 entries or a sort of 300,000 items was one turn, its node held (Atlas's D). A
+  sort's copy is a byte buffer of the task's region (let go with it, a task killed meanwhile).
+- **zip**, **xml** (new): a zip file made - `<zip>`, `zip-add`, `zip-done` (an .xlsx's, a .docx's); `xml-escaped`,
+  `%xml` (N22-22).
+
+- **Words Atlas wrote again and again** (its notes, N22-13 to N22-31):
+  - `string>int ( a n -- n )` / `string>int?`: a whole number as a person types one - a sign and decimal digits (not
+    `$ff`, `'A'`, `3.`); `json-number` reads one from a field that is text (a form's, a route's).
+  - `json-int` reads a flag as 1/0 and `json-flag` a number as a flag (a SQL bit column - read as 0, silently, it
+    un-archived users once); `json-list` and `json-map` with defaults.
+  - `s-find-ci`, `compare-ci` (in C, no lower-cased copies), `s<`, `s<ci`, `sort-by-key ( l xt -- )` (each key
+    worked out once); `%format` (a format onto what is being built); `string>float` reads "10".
+  - `money`: `decimal>cents` (exact from SQL's "1234.5000"; a third digit not 0 refused, not rounded) and
+    `cents>text` ("1,234.50"); `calendar`'s `iso-date?`.
+  - `sql-transaction> ( xt db -- x )` (a value back, no map to carry it); a pool's counts, `sql-requests` and
+    `sql-waited-ms` (a test's "this mount: 3 round trips"); docs/sql.md says what `sql-exec` counts after several
+    statements. `sql` uses `system` now (the clock).
+  - docs/forth.md: `included`'s scope; `bench/run.sh` finds a build and needs awk, not bc.
+
+- **A second bug and security sweep** (two reviews: what 0.9.0 added and what the last didn't reach; the C runtime).
+  - `SLOW-FUNCTION:`: the worker was given the asker's own string or bytes; the asker killed while it waited, its
+    objects freed, the worker read (or wrote) another object's memory. The job carries copies, freed with it; bytes
+    the function wrote go back to an asker still there.
+  - Messages to another node: JSON's `true`, `false`, `null` arrived as new tuples, not that node's literals (`>json`
+    failed on them there). A permanent tuple goes as its class and its place among the class's permanent ones.
+  - `start-node` with the node table full aborted the process (the new node's setup asked for its place before it had
+    one). And freeing any Forth start-node didn't make stopped every started node: a node now stops only those it
+    started.
+  - `jsondb.forms`: `int` took Forth's `$3`, `'A'`, and threw on a number past a cell (a 500 from any client) - now
+    a sign and digits; `min:`/`max:` of -1 were dropped; `email` took CR, LF and markup.
+  - `sql`: a list said twice in one request was refused (0.9.0's regression); an answer past `sql-response-max`
+    waited for the timeout (the connection stopped reading at the same 64 MiB) - its limit is above it now.
+  - `crypto.totp`: a secret under 10 bytes (an empty one: "not enrolled") matches nothing. Docs: limit the tries,
+    keep `last` in one step.
+  - WebSocket: while the owner is behind, the socket reads nothing - the client's pongs unread closed it as gone.
+  - `as-nodes`: a link connection that never proves itself is let go after 5 s (128 idle ones turned every node away).
+  - `map-each`: a change under the walk caught by a count of changes (as many added as taken away, the map packed
+    between, skipped entries silently). A stack comment longer than is kept (130 items) is taken as varying, not
+    miscounted. `listen` made room before taking its lock (an out-of-memory error there left every later one stuck).
+  - docs/sql.md and watch.fs gave `>>watcher`'s order backwards: `db watcher >>watcher drop` (Atlas's R17-2).
+
 ## 0.9.0 - 2026-11-29
 
 - **Cleanup.** The last options that left a part out: `CLANKFORTH_NODES` (pthreads are required - Linux's and

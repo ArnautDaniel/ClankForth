@@ -62,6 +62,7 @@ typedef struct Node {
     void (*wake)(void *ctx);    /* (forth_node_set_wake) told as a packet comes, the node's lock held */
     void *wake_ctx;
     int started;                /* made by start-node (its loop reads `stopping`) */
+    int parent;                 /* ... by this node's start-node (its number): stopped as that one ends */
     int draining;               /* it has on-shutdown words not yet run (the main loop waits for it) */
     int load;                   /* how busy its handlers keep it: thousandths of its time (forth_node_set_load) */
 } Node;
@@ -70,10 +71,24 @@ static Node sNodes[NODES_MAX];
 static struct { char name[FORTH_ACTOR_NAME_MAX + 1]; Cell address; } sNames[NODE_NAMES_MAX];
 /* (the tables: taken, then a node's own lock - never the other way round) */
 static pthread_mutex_t sTable = PTHREAD_MUTEX_INITIALIZER;
-/* start-node's threads still running, the table's lock guarding it: the program's end waits for them (forth_nodes_end)
- * - a process ended under them ran the C library's and mimalloc's exit with a node still in its loop */
-static int sThreads;
+/* start-node's threads still running - each the number of the node that started it - the table's lock guarding them: a
+ * node ending waits for those it started (forth_nodes_end). A process ended under them ran the C library's and
+ * mimalloc's exit with a node still in its loop */
+typedef struct Running {
+    int parent;
+    struct Running *next;
+} Running;
+static Running *sRunning;
 static pthread_cond_t sThreadsDone = PTHREAD_COND_INITIALIZER;
+static void running_remove(Running *me) {   /* (taken off the list - the table's lock held - and its end told) */
+    for (Running **r = &sRunning; *r != NULL; r = &(*r)->next) {
+        if (*r == me) {
+            *r = me->next;
+            break;
+        }
+    }
+    pthread_cond_broadcast(&sThreadsDone);
+}
 
 static int place_of(int number) { return (number - 1) % NODES_MAX; }
 
@@ -430,6 +445,7 @@ void forth_node_leave(Forth *f) {
 
 typedef struct Starting {
     Forth *f;
+    Running *running;           /* its record among the running threads (taken off as the thread ends) */
     char vocab[VOCAB_NAME_MAX + 1];
 } Starting;
 
@@ -437,6 +453,7 @@ typedef struct Starting {
 static void *node_main(void *arg) {
     Starting *s = arg;
     Forth *f = s->f;
+    Running *me = s->running;
     char line[VOCAB_NAME_MAX + 16];
     Node *node;
     int stopping = 0;
@@ -470,26 +487,29 @@ static void *node_main(void *arg) {
     }
     forth_free(f);
     pthread_mutex_lock(&sTable);
-    sThreads--;
-    pthread_cond_broadcast(&sThreadsDone);
+    running_remove(me);
     pthread_mutex_unlock(&sTable);
+    free(me);
     return NULL;
 }
 
-/* the program's Forth ending (not a started node's own): every node start-node made told to stop (as stop-node
- * does), and waited for - at most ms - so none is in its loop as the process ends under it */
+static int children_running(int parent) {   /* (the table's lock held) */
+    for (const Running *r = sRunning; r != NULL; r = r->next) {
+        if (r->parent == parent) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* a Forth ending: the nodes its start-node made told to stop (as stop-node does) and waited for - at most ms - so
+ * none is in its loop as the process ends under it (each of those, ending, does the same for its own) */
 void forth_nodes_end(Forth *f, long ms) {
     struct timespec until;
     int i;
-    Node *self = node_locked(f->node);
 
-    if (self != NULL) {
-        int started_one = self->started;
-
-        pthread_mutex_unlock(&self->lock);
-        if (started_one) {
-            return;
-        }
+    if (f->node == 0) {
+        return;   /* (no node: none started) */
     }
 
     clock_gettime(CLOCK_REALTIME, &until);
@@ -503,7 +523,7 @@ void forth_nodes_end(Forth *f, long ms) {
     for (i = 0; i < NODES_MAX; i++) {   /* (the table's lock, then each node's: the order every taker keeps) */
         Node *n = &sNodes[i];
 
-        if (n->f != NULL && n->started) {
+        if (n->f != NULL && n->started && n->parent == f->node) {
             pthread_mutex_lock(&n->lock);
             n->stopping = 1;
             pthread_cond_signal(&n->arrived);
@@ -513,16 +533,17 @@ void forth_nodes_end(Forth *f, long ms) {
             pthread_mutex_unlock(&n->lock);
         }
     }
-    while (sThreads > 0 && pthread_cond_timedwait(&sThreadsDone, &sTable, &until) == 0) {
+    while (children_running(f->node) && pthread_cond_timedwait(&sThreadsDone, &sTable, &until) == 0) {
     }
     pthread_mutex_unlock(&sTable);
 }
 
-static void started(int number) {   /* (its loop is start-node's: stop-node may end it) */
+static void started(int number, int parent) {   /* (its loop is start-node's: stop-node may end it) */
     Node *node = node_locked(number);
 
     if (node != NULL) {
         node->started = 1;
+        node->parent = parent;
         pthread_mutex_unlock(&node->lock);
     }
 }
@@ -548,6 +569,12 @@ static void p_start_node(Forth *f, Word *w) {   /* start-node ( addr len -- node
         }
         forth_error(f, "start-node: out of memory");
     }
+    if ((number = node_join(g)) == 0) {   /* (first: the host's setup asks for g's node - an error of g's would have
+                                           *  no catch: said as this one's) */
+        forth_free(g);
+        free(s);
+        forth_error(f, "start-node: %d nodes already, no room for another", NODES_MAX);
+    }
     g->node_setup = f->node_setup;
     if (g->node_setup != NULL) {
         g->node_setup(g);
@@ -567,21 +594,24 @@ static void p_start_node(Forth *f, Word *w) {   /* start-node ( addr len -- node
     }
     g->args = f->args;   /* (the program's arguments: the process's, not to be changed - every node's) */
     g->nargs = f->nargs;
-    if ((number = node_join(g)) == 0) {   /* (an error of g's would have no catch: said as this one's) */
-        forth_free(g);
-        free(s);
-        forth_error(f, "start-node: %d nodes already, no room for another", NODES_MAX);
-    }
-    started(number);
+    started(number, forth_node_of(f));
     s->f = g;
     snprintf(s->vocab, sizeof(s->vocab), "%.*s", (int)len, vocab);
+    if ((s->running = calloc(1, sizeof(Running))) == NULL) {
+        forth_free(g);
+        free(s);
+        forth_error(f, "start-node: out of memory");
+    }
+    s->running->parent = forth_node_of(f);
     pthread_mutex_lock(&sTable);
-    sThreads++;
+    s->running->next = sRunning;
+    sRunning = s->running;
     pthread_mutex_unlock(&sTable);
     if (pthread_create(&thread, NULL, node_main, s) != 0) {
         pthread_mutex_lock(&sTable);
-        sThreads--;
+        running_remove(s->running);
         pthread_mutex_unlock(&sTable);
+        free(s->running);
         forth_free(g);
         free(s);
         forth_error(f, "start-node: no thread for it");

@@ -231,4 +231,20 @@ testing leave where no do loop of the word's is open: a warning (and an error as
 T{ s" : leaves-nothing ( -- ) 1 >r 2 >r 3 >r leave ;" warns -> 1 }T
 T{ s" leaves-nothing" ' evaluate catch 0<> nip nip  error-message s" not in a do loop" s-find 0>= -> true true }T
 
+
+testing a stack comment longer than is kept (130 items): taken as varying - not counted short and wrong, as it was
+: long-comment ( -- a n )
+    [: s" : long-w ( " %s  130 0 do  s" a" %s  i %n  32 %c  loop  s" -- ) ;" %s ;] forth:build string ;
+T{ long-comment warns  s" : long-u ( -- ) 1 long-w ;" warns -> 0 0 }T
+
+testing format after a literal template: its holes counted - {} a cell, {s} two, {f} a float, {{ none
+T{ s\" : fmt-ok ( n a n -- s n )  s\" {} of {s}\" format ;" warns -> 0 }T
+T{ s\" : fmt-short ( -- s n )  s\" {} items\" format ;" warns -> 1 }T
+T{ s\" : fmt-long ( n m -- s n )  s\" {s}\" format nip ;" warns -> 1 }T
+T{ s\" : pfmt ( n -- s )  [: s\" {} items\" %format ;] forth:build ;" warns -> 0 }T
+T{ s\" : pfmt-short ( -- )  s\" {} items\" %format ;" warns -> 1 }T
+T{ s\" : fmt-float ( F: x -- ) ( -- s n )  s\" {.2f} {{}}\" format ;" warns -> 0 }T
+testing  a template reached through a jump (each way its own): not counted - nothing said
+T{ s\" : fmt-ways ( a n k -- s n )  {: a n k :}  k if  a n s\" {s}!\"  else  a n k s\" {s}{}\"  then  format ;" warns -> 0 }T
+
 test-summary

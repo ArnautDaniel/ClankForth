@@ -147,7 +147,9 @@ or `on-get`, `on-post`, `on-put`, `on-patch`, `on-delete`, `on-any ( pattern n x
 xt x router -- )` gives the handler x (`req-data`). A pattern's segments match the path's (empty ones left out:
 `/a//b/` is `/a/b`): `:name` any one segment, a last `*` what is left (none or more). The first route that fits
 answers; HEAD takes a GET route. A path that fits routes of other methods only is a 405 with `Allow`; one that fits
-none is `on-missing ( xt router -- )`'s handler, or a 404.
+none is `on-missing ( xt router -- )`'s handler, or a 404. A route whose number of segments, or plain first segment,
+can't be the path's is passed over without its segments compared (60 routes before `/ping` cost a quarter of what
+they did).
 
 ## Cookies (`http.cookies`)
 
@@ -184,6 +186,10 @@ db <session-store> constant sessions          \ (db: the database, or the node's
   string object, a map ...), `session-string! ( a n key n sess -- )`, `session-forget ( key n sess -- )`. A change is
   written at once; the first one gives a session with nothing in it its id, and the answer its cookie - so before
   the answer.
+- `session-update ( xt sess -- )`: several changes, one write - xt `( sess -- )` changes it (`session!`,
+  `session-forget`, `log-in`, `flash!`) and it is saved once after: one record written to the store's node, one
+  cookie sent (each `session!` is a write, and `log-in` after them another id - two `Set-Cookie` in one answer). A
+  sign-in fills the session and signs in, in one step. xt failing: nothing written, its changes undone.
 - `log-in ( user n sess -- )`: the session given a new id - the old one deleted (one someone else fixed in the browser
   isn't the one signed in) - and the user kept in it. `session-user ( sess -- user n true | false )`. `log-out ( sess
   -- )`: the session deleted, its cookie forgotten.
@@ -198,8 +204,10 @@ db <session-store> constant sessions          \ (db: the database, or the node's
   write takes it for the session's own; `log-in` forgets it.
 - `flash! ( a n sess -- )`: a message for the next page this session is shown - a form posted, then a redirect to a
   page that says "Saved" (POST, redirect, GET). `flash ( sess -- s len true | false )` takes it: read once, then
-  forgotten, so a reload doesn't show it again. A second `flash!` before it is taken replaces the first. (A live view
-  has its own: a region of its state.)
+  forgotten, so a reload doesn't show it again. A second `flash!` before it is taken replaces the first.
+  `flash-into ( req params store -- )`: a live page shown after a plain POST - an upload, answered by a redirect to
+  the page - takes it into its params as `"flash"`, in its view's `request:` word (`r p sessions flash-into true`);
+  its mount reads `s" flash" p json-text`. (A live page's own messages, after its events: a region of its state.)
 - `sweep-sessions ( store -- n )`: the sessions whose time is up deleted (a timer's, an hour or a day apart).
 
 Guards (hooks of `http.sessions`'s):
@@ -452,8 +460,13 @@ T{ tested-status  s" Location" tested-header drop s" /posts/1" s= -> 303 true }T
   )` (the fields as a form sends them, `a=1&b=2`).
 - `tested-status ( -- n )`, `tested-header ( name n -- a n true | false )` (by its name, any case), `tested-body ( --
   a n )` (a streamed answer's in its chunks' frames), `tested-answer ( -- a n )` (all of it, as written).
+- **Cookies, as a browser keeps them**: what an answer's `Set-Cookie` sets is kept and sent with the requests after
+  (`Max-Age=0` forgets one); a `Cookie:` among the caller's headers is sent instead. `test-cookie ( name n -- a n
+  true | false )`, `test-cookies-clear ( -- )`. So a test signs in and goes on as that user.
+- `Host: test` - or the caller's own `Host:` (a route only for a local host, tested); `test-client ( a n -- )` the
+  address the requests after come from (`client-address`: `127.0.0.1` till then).
 - The handler runs in an actor of the vocabulary's own, so it may `await` other actors as a connection's does. One
-  request at a time; the answer is kept till the next. `client-address` is `127.0.0.1`. Not a WebSocket's handshake:
+  request at a time; the answer is kept till the next. Not a WebSocket's handshake:
   that takes a connection (test those with a socket: tests/test_http_websocket.fs).
 
 ## Operating it (http.ops)
@@ -467,9 +480,13 @@ T{ tested-status  s" Location" tested-header drop s" /posts/1" s= -> 303 true }T
   Prometheus's does - the same numbers in Prometheus's text format: `clankforth_requests_total{node="65"} 120`, a
   `# TYPE` line each (the requests and 5xx answers counters, `_total`; the rest gauges; a metric's name made one -
   `queue.depth` is `clankforth_queue_depth`). curl's and a browser's `*/*` get the JSON, as before.
-- `request-log ( router -- )`: each request given an id - its `X-Request-Id`, else 16 hex digits made - said back in
+- `request-log ( router -- )`: each request given an id - its `X-Request-Id`, else one made (the process's 8 random hex
+  digits, the node, a count: `e4e363c965-12` - unique, not a secret) - said back in
   `X-Request-Id` (taken if it is 1 to 64 letters, digits, `-`, `_`, `.`; else one made), kept for the handler (`request-id ( req -- a n )`), timed, and a JSON line on stdout once it is
-  answered (`"event": "request"`, its id, method, path, status, ms, client). Added first, it times the rest.
+  answered (`"event": "request"`, its id, method, path, status, ms, client). Added first, it times the rest. The line
+  is made at once (no map; the time's text made once a second): it costs about a third of a small request's time.
+- `request-ids ( router -- )`: request-log without the line - the id, the time, the numbers `/metrics` says - for a
+  server whose proxy logs its requests already.
 - The numbers are the node's: each node counts what it answers. `/metrics` and `/ready` say how the server is: on a
   site that faces the internet, put them under a hook (`before-under`) that lets only your monitoring in.
 - A container image: `Dockerfile` at the repository's top (Debian, the tool and OpenSSL; an app's scripts at /app).

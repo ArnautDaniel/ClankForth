@@ -85,8 +85,8 @@ T{ [: s" ROLLBACK; UPDATE t SET x = 1" 0 dry sql-exec ;] run  s" ROLLBACK in a d
 
 testing a transaction: begun, its requests on its connection, committed; one that throws rolled back
 asked list-clear
-: two-updates ( tx -- )  {: tx :}  s" UPDATE a SET x = 1" 0 tx sql-exec drop  s" UPDATE b SET y = 2" 0 tx sql-exec drop ;
-T{ [: ['] two-updates db sql-transaction 0 ;] run -> 0 }T
+: exec-two ( tx -- )  {: tx :}  s" UPDATE a SET x = 1" 0 tx sql-exec drop  s" UPDATE b SET y = 2" 0 tx sql-exec drop ;
+T{ [: ['] exec-two db sql-transaction 0 ;] run -> 0 }T
 T{ asked length  0 asked nth string s" BEGIN TRANSACTION" s=  3 asked nth string s" COMMIT TRANSACTION" s= -> 4 true true }T
 asked list-clear
 : then-fails ( tx -- )  {: tx :}  s" UPDATE a SET x = 1" 0 tx sql-exec drop  s" SELECT * FROM fail" 0 tx sql-exec drop ;
@@ -218,6 +218,19 @@ server send drop-held
 : waited ( -- )  300 0 do  10 net-poll drop  deliver  done @ if  leave  then  loop ;
 T{ waited  done @  result @ -> true 1 }T
 
+testing a round of more requests than connections gives its connection back between waves: one waiting meanwhile
+testing  is served before the round's next request, not after the round
+shared-variable first-done
+: slow-round ( -- )
+    [: s" SELECT 42 AS answer SLOW" 0 sql-also  s" SELECT 42 AS answer" 0 sql-also  s" SELECT 42 AS answer" 0 sql-also ;]
+    lone sql-query-all drop  first-done @ 0= if  1 first-done !  then ;
+lone-asker -1 s" rounder" spawn constant rounder
+' slow-round rounder send ask-alone  settle settle
+0 done !  [: s" SELECT 42 AS answer" 0 lone sql-query length  first-done @ 0= if  2 first-done !  then ;] asking send ask  settle
+server send release
+T{ waited  first-done @ -> 2 }T
+settle settle
+
 testing sql-query-all whose connection dies: the error said (not "no actor"), the others given back - the next goes on
 : with-a-death ( -- )   s" SELECT 1 DIE" 0 sql-also  s" SELECT 42 AS answer" 0 sql-also  s" SELECT 42 AS answer" 0 sql-also ;
 T{ [: ['] with-a-death db sql-query-all ;] run  s" no actor" failed-with? -> -1 false }T
@@ -232,5 +245,48 @@ testing bytes as a parameter through the pool: still bytes (varbinary), not thei
 : bin-param ( -- m )  <map> {: m :}  <bytes> {: b :}  1 b b-push  2 b b-push  b s" b" m s-at!  m ;
 T{ [: s" SELECT 42 AS answer WHERE @b IS NOT NULL" bin-param db sql-query length ;] run -> 1 }T
 T{ asked last string s" @b varbinary(8000)" s-find 0>= -> true }T
+
+testing one list said twice: its items' names made again, not refused as another parameter's
+T{ [: s" SELECT name FROM t WHERE a IN (@ids) OR b IN (@ids)" s\" {\"ids\":[1,2]}" json> db sql-query length ;] run -> 1 }T
+T{ asked last string s" SELECT name FROM t WHERE a IN (@ids__0, @ids__1) OR b IN (@ids__0, @ids__1)|@ids__0 bigint, @ids__1 bigint" s= -> true }T
+testing an answer past sql-response-max: failed, saying so (the connection's own limit above it - not waited for till
+testing  sql-timeout-ms, as one past the connection's limit was)
+200000 to sql-response-max
+config 1 sql-pool constant small-pool
+T{ [: s" SELECT BIGREPLY" 0 small-pool sql-query ;] run  s" longer than sql-response-max" failed-with? -> -1 true }T
+67108864 to sql-response-max
+
+testing a pool's counts: each request (a query, sql-query-all's each, a transaction's own) one more; waits counted
+variable requests-before
+: three-requests ( -- n )   \ (run in the asker: its own word, not a quotation of a word's locals)
+    db sql-requests requests-before !
+    s" SELECT 42 AS answer" 0 db sql-query drop
+    [: s" SELECT 42 AS answer" 0 sql-also  s" SELECT 42 AS answer" 0 sql-also ;] db sql-query-all drop
+    db sql-requests requests-before @ - ;
+T{ ' three-requests run  db sql-waited-ms 0>= -> 3 true }T
+
+testing sql-transaction>: its word's value given back, committed
+: in-transaction ( -- x )  [: {: tx :}  s" UPDATE t SET x = 1" 0 tx sql-exec ;] db sql-transaction> ;
+T{ ' in-transaction run -> 3 }T
+
+testing sql-exec-all: statements with parameters of their own (the same name in each) as one batch - each count
+: both-updates ( -- )
+    s" UPDATE t SET x = @v" s\" {\"v\":1}" json> sql-also  s" UPDATE t SET y = @v" s\" {\"v\":2}" json> sql-also ;
+: exec-all ( -- counts )  ['] both-updates db sql-exec-all ;
+: counts-ok ( -- flag )  exec-all {: l :}  l length 2 =  l [: 1 = ;] all? and ;
+T{ ' counts-ok run -> true }T
+T{ asked last string s" @v_s0" s-find 0>=  asked last string s" @v_s1" s-find 0>= -> true true }T
+: exec-all-tx ( -- n )  [: {: tx :}  ['] both-updates tx sql-exec-all length ;] db sql-transaction> ;
+T{ ' exec-all-tx run -> 2 }T
+T{ [: [: ;] db sql-exec-all length ;] run -> 0 }T
+testing sql-sets: each SELECT's rows by the name it was given
+: named-sets ( -- m )
+    [: s" SELECT name FROM t SETS" s" people" sql-set  s" SELECT 42 AS answer" s" numbers" sql-set ;] 0 db sql-sets ;
+: first-of ( m name n col n -- x )  {: m na nn ca cn :}  na nn m s-at drop first  ca cn rot s-at drop ;
+: sets-read ( -- flag )
+    named-sets {: m :}  m keys length 2 =  m s" people" s" name" first-of string s" ann" s= and
+    m s" numbers" s" answer" first-of 42 = and ;
+T{ ' sets-read run -> true }T
+T{ [: s" x" s" y" sql-set ;] catch 0<> -> true }T   \ (outside sql-sets' xt: an error)
 
 test-summary

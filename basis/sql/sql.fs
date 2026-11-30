@@ -14,7 +14,7 @@
 \ server's answer must say it, and a session whose database changes (USE ...) is closed before it runs anything
 \ else. `sql-forbid` refuses SQL naming a database; `sql-dry-run` rolls every request back.
 IN: sql
-USING: actors net json accessors sql.tds supervisor ;
+USING: actors net system json accessors sql.tds supervisor ;
 
 30000 value sql-timeout-ms          \ a request with no whole answer in this long fails (its connection closed)
 60000 value sql-connect-ms          \ a connection not logged in in this long fails (a serverless database resuming takes 30-60 s)
@@ -25,6 +25,7 @@ USING: actors net json accessors sql.tds supervisor ;
                                     \ only with no sessions open
 2100 constant sql-params-max        \ SQL Server's limit on a request's parameters
 67108864 value sql-response-max     \ an answer's bytes at most: more fails it
+65536 constant response-slack        \ (the connection reads this much past it: enough to see it was passed)
 
 \ ---- what to connect to ----
 \ host, port, user, password, database, the application's name (the server's sessions show it), TLS first (true) or
@@ -147,6 +148,8 @@ end-state
         default-packet-size over  s" net:tls-record-max!" find-word execute   \ (a TDS packet a TLS record: SQL Server reads them so)
     else  ha hn port connect  then
     sc-conn !
+    sql-response-max response-slack +  sc-conn @ net-input-max!   \ (what has come is read up to its limit: below the
+                                                                 \  answer's, one too long waited for the timeout)
     connecting sc-phase !  default-packet-size sc-packet !
     sql-connect-ms start-timer ;
 : send-prelogin ( -- )
@@ -268,7 +271,7 @@ s" */" >string drop permanent constant comment-end
                             i if  s" , " %s  then
                             na nn i s" {s}__{}" format {: pa pn :}
                             x list? if  true s" sql: a list inside a list parameter" (abort")  then
-                            pa pn p2 s-at  if  drop  true s" sql: a list's item named as another parameter" (abort")  then
+                            pa pn params s-at  if  drop  true s" sql: a list's item named as another parameter" (abort")  then   \ (the caller's: one list said twice makes its own names again)
                             [char] @ %c  pa pn %s
                             x pa pn p2 s-at!
                             t2 if  na nn types s-at if  pa pn t2 s-at!  then  then
@@ -554,7 +557,7 @@ end-behaviour
 \ ---- asking ----
 \ a pool (`sql-pool`'s: its actor, and a watcher told of the writes through it - sql.watch - or nobody), or one
 \ connection lent for a transaction (`sql-transaction` gives its xt one: the connection, and its pool's db)
-TUPLE: sql-db  pool watcher size ;
+TUPLE: sql-db  pool watcher size requests waited-us ;   \ (requests, waited-us: the node's counts of its use)
 TUPLE: sql-session  conn db ;
 message sql-touched ( table -- )   \ to a db's watcher: a table written through it (sql.model's words say)
 \ the pool's db of a pool's or a session's
@@ -564,7 +567,7 @@ message sql-touched ( table -- )   \ to a db's watcher: a table written through 
 : sql-pool ( config size -- db )
     {: c n :}  sql-pooler sql-pool-state s" sql-pool" spawn {: p :}
     p essential   \ (supervised: a mistake in it logged, the pool on - not the database gone till a restart)
-    c n p send sql-pool-init  p nobody n <sql-db> ;
+    c n p send sql-pool-init  p nobody n 0 0 <sql-db> ;
 
 <PRIVATE
 : sql-fail ( s -- )  true swap string (abort") ;   \ (its text the error's: the string goes with the catch round it)
@@ -577,19 +580,28 @@ message sql-touched ( table -- )   \ to a db's watcher: a table written through 
 : give-back ( conn db -- )  pool>> send sql-done-with ;
 : sent-copy ( map|0 -- map|0 )   \ a copy to send: a message takes what it carries, and what that holds -
     {: m :}  m 0= if  0 exit  then  m json-copy ;   \ the caller's map and its values would go with the request
+: counted ( db -- )   \ (a request: the db's count one more - every actor of the node writes it, so atomically)
+    {: db :}  [: db dup requests>> 1+ >>requests drop ;] atomically ;
+: waited ( us db -- )  {: us db :}  [: db dup waited-us>> us + >>waited-us drop ;] atomically ;
 : on-conn ( sql n params types conn -- reply )
     {: a n params types c :}
     a n >string drop  params sent-copy  types sent-copy  self 0 c send sql-run
     await sql-answer {: r err conn tag :}  err if  err sql-fail  then  r ;
 PRIVATE>
 
+\ a pool's counts, this node's: the requests asked of it (in a transaction too), and the milliseconds askers waited
+\ for a connection - a test's "this page's mount: 3 round trips", taken before and after
+: sql-requests ( db -- n )  sql-db-of requests>> ;
+: sql-waited-ms ( db -- ms )  sql-db-of waited-us>> 1000 / ;
+
 \ SQL run, its parameters (a map of names - without @ - to values; 0 none) declared as `types` says (a map of names
 \ to SQL types, "varchar(50)"; 0 or a name not there: by its value) - the whole reply: its result sets, counts,
 \ messages, output parameters. A SQL error is thrown, its text the server's.
 : sql-reply-typed ( sql n params types db -- reply )
     {: a n params types db | r :}
-    db sql-session instance? if  a n params types db conn>> on-conn exit  then
-    db borrow {: c :}
+    db sql-session instance? if  db db>> counted  a n params types db conn>> on-conn exit  then
+    db counted
+    us-now {: t0 :}  db borrow {: c :}  us-now t0 - db waited
     [: a n params types c on-conn to r ;] catch as-thrown {: e :}
     c db give-back
     e if  e throw  then  r ;
@@ -610,6 +622,9 @@ PRIVATE>
     e if  [: rollback-text string 0 0 c on-conn drop ;] catch drop  then
     c db give-back
     e if  e throw  then ;
+\ ... and a value given back: xt ( session -- x ), its x what this gives once the transaction is committed (thrown on,
+\ rolled back, as sql-transaction)
+: sql-transaction> ( xt db -- x )  {: xt db | out :}  [: xt execute to out ;] db sql-transaction  out ;
 
 \ ---- several at once ----
 <PRIVATE
@@ -619,30 +634,33 @@ task-variable collecting   \ (the requests sql-also adds, while sql-query-all's 
 PRIVATE>
 \ inside sql-query-all's xt: one more request
 : sql-also ( sql n params -- )
-    {: a n p :}  collecting @ 0= abort" sql-also: only inside sql-query-all's xt"
+    {: a n p :}  collecting @ 0= abort" sql-also: only inside the xt of sql-query-all, sql-reply-all or sql-exec-all"
     a n >string drop  p <sql-request> collecting @ push ;
 <PRIVATE
 : requests-of ( xt -- qs )  list collecting !  execute  collecting @  0 collecting ! ;
 \ the requests run at once on up to the pool's size of its connections, all awaited: each one's reply in its place
-\ (0 where it failed), and the first error (a string, or 0). With no connection to be had: thrown.
+\ (0 where it failed), and the first error (a string, or 0). With no connection to be had: thrown. More requests
+\ than connections go in waves: each wave's connections given back as they answer and asked for again - so the
+\ pool's other askers (a page's query, behind a watcher's round of 100) take their turns between waves, not after.
 : run-all ( qs db -- replies err )
-    {: qs db | results conns next out err :}
+    {: qs db | results conns next out err k :}
     qs [: drop 0 ;] map to results
     qs empty? if  results 0 exit  then
-    ?in-actor  list to conns
-    qs length db size>> min {: k :}
-    k 0 do  self db pool>> send sql-want  loop
-    k 0 do  await sql-lent {: lc le :}  le if  le to err  else  lc conns push  then  loop
-    conns empty? if  err sql-fail  then
-    [: {: c :}   \ (the next request on to a connection: tagged with its place)
-        next qs nth {: q :}  q sql>> string >string drop  q params>> sent-copy  0  self next c send sql-run
-        next 1+ to next  out 1+ to out ;] {: dispatch :}
-    conns [: {: c :}  next qs length < if  c dispatch execute  else  c db give-back  then ;] each
-    begin  out 0>  while
-        await sql-answer {: r ae ac tag :}  out 1- to out
-        ae if  err 0= if  ae to err  then  else  r tag results nth!  then
-        ac gone? if   \ (its connection died with the error: nothing more sent to it, nothing given back)
-        else next qs length < if  ac dispatch execute  else  ac db give-back  then then
+    ?in-actor
+    [: db dup requests>> qs length + >>requests drop ;] atomically   \ (counted: sql-requests)
+    begin  next qs length <  while
+        qs length next - db size>> min to k  list to conns
+        k 0 do  self db pool>> send sql-want  loop
+        k 0 do  await sql-lent {: lc le :}  le if  le to err  else  lc conns push  then  loop
+        conns empty? if  err sql-fail  then
+        conns [: {: c :}   \ (a request to each: tagged with its place)
+            next qs nth {: q :}  q sql>> string >string drop  q params>> sent-copy  0  self next c send sql-run
+            next 1+ to next  out 1+ to out ;] each
+        begin  out 0>  while
+            await sql-answer {: r ae ac tag :}  out 1- to out
+            ae if  err 0= if  ae to err  then  else  r tag results nth!  then
+            ac gone? 0= if  ac db give-back  then   \ (one that died with the error: not given back)
+        repeat
     repeat
     results err ;
 PRIVATE>
@@ -663,3 +681,50 @@ PRIVATE>
 : sql-reply-all ( xt db -- replies )
     {: xt db :}  db sql-session instance? abort" sql-reply-all: of a pool, not in a transaction"
     xt requests-of db run-all drop ;
+
+\ ---- several statements, one round trip ----
+<PRIVATE
+TUPLE: sql-named  sql name ;
+\ the statements as one batch: each one's parameters given a suffix of its own (_s0, _s1 ...: the same name in two
+\ means two values), the rows each one changed selected after it; the parameters together
+: one-batch ( qs -- sql params )
+    {: qs | all :}  <map> to all
+    [:  qs [: {: q i :}
+            q params>> ?dup 0= if  <map>  then {: p :}
+            i s" _s{}" format {: xa xn :}
+            q sql>> string p xa xn sql-suffixed {: s p2 :}
+            s %  s\" ;\nSELECT @@ROWCOUNT AS [count];\n" %s
+            p2 [: {: k v :}  v k string all s-at! ;] map-each ;] each-index ;] build
+    all ;
+: count-of ( set -- n )   \ a set of SELECT @@ROWCOUNT's: its number
+    rows>> {: rows :}  rows empty? if  -1 exit  then  s" count" rows first s-at 0= if  -1  then ;
+PRIVATE>
+\ the statements xt adds (sql-also: INSERT, UPDATE, DELETE - each with parameters of its own) sent as one batch: one
+\ round trip, not one a statement - each one's count of rows changed, in order (a list). In a transaction
+\ (sql-transaction's session) they are its; else the batch is no transaction (a failure part way leaves those before).
+: sql-exec-all ( xt db -- counts )
+    {: xt db :}  xt requests-of {: qs :}
+    qs empty? if  list exit  then
+    qs one-batch {: s p :}
+    s string p db sql-reply sets>> {: sets :}
+    sets length qs length <> if   \ (a statement that gives rows of its own: the counts can't be told apart)
+        true  qs length sets length s" sql-exec-all: {} result sets for {} statements - a SELECT among them?" format (abort")
+    then
+    sets [: count-of ;] map ;
+
+\ inside sql-sets' xt: a SELECT, its rows kept under that name
+: sql-set ( sql n name n -- )
+    {: a n na nn :}  collecting @ 0= abort" sql-set: only inside sql-sets' xt"
+    a n >string drop  na nn >string drop <sql-named> collecting @ push ;
+\ the SELECTs xt names (sql-set) as one batch, with these parameters: a map of each one's rows by its name - not
+\ result sets by their place, wrong as soon as one is added in the middle. Each named statement gives one set.
+: sql-sets ( xt params db -- m )
+    {: xt p db :}  xt requests-of {: qs :}
+    [: qs [: {: q :}  q sql>> %  s\" ;\n" %s ;] each ;] build {: s :}
+    s string p db sql-reply sets>> {: sets :}
+    sets length qs length <> if
+        true  qs length sets length s" sql-sets: {} result sets for {} statements - each named one a SELECT" format (abort")
+    then
+    <map> {: m :}
+    qs [: {: q i :}  i sets nth rows>>  q name>> string m s-at! ;] each-index
+    m ;

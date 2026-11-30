@@ -112,7 +112,9 @@ Inside an actor (a handler: the answer is a message):
 
 - `sql-query ( sql n params db -- rows )`: the first result set's rows - a list of maps, each column's name to its
   value. `sql-one ( ... -- row | 0 )` its first row; `sql-exec ( ... -- n )` the rows its last statement changed (-1
-  if none were counted); `sql-reply ( ... -- reply )` all of it (sql.tds's `tds-reply`: every result set, counts,
+  if none were counted) - of several in one request (`UPDATE ..; INSERT ..`), the last one that said a count: the
+  INSERT's (a SELECT says one too; `SET NOCOUNT ON` stops them; the sum, or one before, by `; SELECT @@ROWCOUNT AS
+  n` after it and `sql-one`); `sql-reply ( ... -- reply )` all of it (sql.tds's `tds-reply`: every result set, counts,
   the server's messages, output parameters).
 - **Parameters**: `params` is a map of names (without `@`) to values, or 0 - sent with sp_executesql, never put into
   the SQL's text. A list is several: `WHERE Id IN (@ids)` with `ids` [3, 5, 8] is sent as `IN (@ids__0, @ids__1,
@@ -135,11 +137,16 @@ Inside an actor (a handler: the answer is a message):
   A connection that fails throws why (`sql: the connection closed`, `sql: login failed: ...`).
 - `sql-transaction ( xt db -- )`: xt `( session -- )` runs on one connection in a transaction - committed if it
   ends, rolled back if it throws (the error thrown on). Its requests take the session as their db.
+- `sql-transaction> ( xt db -- x )`: the same, xt `( session -- x )` - its x given back once committed (a key
+  inserted, a count): no map made to carry it out.
 - **A connection given back clean**: one returned to the pool with a transaction still open (a rollback that failed,
   a BEGIN TRANSACTION of the caller's own) is rolled back before it is lent again - or closed if that fails. No
   request ever runs in someone else's transaction.
 - **Parameters stay the caller's**: a copy of the map and its values goes with the request (a message takes what it
   carries); the caller's map, and the values in it, are as they were - one map may go with many requests.
+- **A pool's counts**: `sql-requests ( db -- n )` the requests asked of it on this node (a transaction's, each of
+  `sql-query-all`'s), `sql-waited-ms ( db -- ms )` how long askers waited for one of its connections - taken before
+  and after a page's mount, a test says "3 round trips" and fails when it is 7.
 - **Fewer round trips**: one round trip to Azure is ~50 ms, so a page's queries add up. Several SELECTs in one batch
   are one round trip - `sql-reply`'s `sets>>` has each one's rows, in order. Queries that can't share a batch go out
   at once with `sql-query-all ( xt db -- lists )`: xt adds them (`sql-also ( sql n params -- )`), they run on as many
@@ -147,7 +154,17 @@ Inside an actor (a handler: the answer is a message):
   were added - as long as the slowest, not their sum. The first error is thrown once all have answered. (In a
   transaction - one connection - they go one after another.) `sql-reply-all ( xt db -- replies )` is the same with
   each request's whole reply (as `sql-reply`'s) and nothing thrown for one that fails - 0 in its place, the others'
-  there all the same: for a caller that goes on with those that worked.
+  there all the same: for a caller that goes on with those that worked. More requests than connections go in waves,
+  each wave's connections given back as they answer: the pool's other askers (a page's query, behind a watcher's
+  round) take their turns between waves.
+- `sql-exec-all ( xt db -- counts )`: the statements xt adds with `sql-also` - INSERT, UPDATE, DELETE, each with
+  parameters of its own (the same name in two is two values: each statement's are given a suffix) - sent as one
+  batch, one round trip: each one's count of rows changed, in order. In a `sql-transaction`'s session they are its;
+  else the batch is no transaction. A statement that gives rows of its own is an error (the counts can't be told
+  apart).
+- `sql-sets ( xt params db -- m )`: the SELECTs xt names - `s" SELECT ..." s" companies" sql-set` - as one batch,
+  with those parameters: a map of each one's rows by its name, not result sets by their place (wrong as soon as
+  one is added in the middle).
 - No request inside a `map-each` (a walk of C's can't wait): walk `keys` with `each` instead.
 
 ## Models (sql.model)
@@ -196,7 +213,9 @@ Each model has words named after it (and `model-get` ... taking the model):
   field that is wrong to its message.
 - A checkbox not ticked isn't sent by a browser: a live view's form sends `"off"` for it. A form posted the old way
   puts a hidden field of the same name after it, `value="off"` (`form-param` takes the first: "on" when ticked).
-- In the model: `required` after a column, `not-null` after a text column the table doesn't let be NULL; `validate: word` ( changes row errors -- ) - the model's own rules, after
+- In the model: `required` after a column, `not-null` after a text column the table doesn't let be NULL, `fixed`
+  after one a form may never set (an owner, a department: `model-form` passes it over - the program sets it, and a
+  hand-made event can't move the row to another); `validate: word` ( changes row errors -- ) - the model's own rules, after
   the types, its messages added with `field-error ( msg n field n errors -- )`.
 - `on-insert: word` ( row key db -- ), `on-update: word` ( changes row db -- ), `on-delete: word` ( row db -- ): after
   a write that happened (not one someone else's change refused), with the same db - in a transaction, the audit row
@@ -236,7 +255,8 @@ SQL Server pushes nothing a login without schema rights can turn on, so a watche
 - **One watcher for a server's nodes**: the actors told may be on other nodes than the watcher (they give it
   `self address`, as `sql-watch` and `model-watch` do: pass them the watcher's `address`). One on another node is
   monitored - only its own node can say whether it is alive - and taken off every watch when it dies or its node
-  ends. A node's own db tells that watcher of its writes once it is given it: `watcher-address db >>watcher`.
+  ends. A node's own db tells that watcher of its writes once it is given it: `db watcher >>watcher drop` - the
+  db first, the watcher's address after (`>>watcher ( db watcher -- db )`, an accessor: `USING: accessors ;`).
 - A round's looks go as one request - a statement and a result set for each watch, `sql-watch-batch` (100) of them
   at most a request - so a round costs a round trip, not one a watch. A round of several requests sends them at
   once, on as many of the pool's connections as it has (`sql-reply-all`): as long as the slowest, and those
