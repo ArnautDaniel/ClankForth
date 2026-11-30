@@ -63,7 +63,8 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
 - **Data**: `jsondb`, a JSON database that is an actor - every write fsynced, queries, indexes, watching
   ([docs/jsondb.md](docs/jsondb.md)). `sql`: SQL Server and Azure SQL from actors - TLS first, a pool, models of
   existing tables with forms and validation, watching, logins by password or Entra ID (a managed identity), locked to
-  one database ([docs/sql.md](docs/sql.md)).
+  one database ([docs/sql.md](docs/sql.md)). `sqlite`: SQLite 3.54.1 built in - a file's database (or one in memory)
+  from actors, each request on a worker thread, transactions, `sql.model`'s table words ([docs/sqlite.md](docs/sqlite.md)).
 - **C libraries**: `LIBRARY: zlib libz.so.1` and `zlib FUNCTION: crc32 ( crc bytes n -- uint )` - a library loaded
   as the program runs, its functions words ([docs/c.md](docs/c.md)).
 - **The rest**: `crypto` (SHA-256, HMAC, PBKDF2, secure random bytes, RSA signatures, JWTs), `compression` (DEFLATE,
@@ -82,7 +83,7 @@ On a Raspberry Pi (64-bit Raspberry Pi OS) or another small board: [docs/small-d
 CI runs the suite on ARM64; there every word is threaded (the native backend is x86-64's).
 
 One build, on Linux (x86-64, ARM64) and Windows (MinGW): it needs OpenSSL, zlib and, on Linux, mimalloc (the
-`clankforth` program's malloc) - `apt install libssl-dev zlib1g-dev libmimalloc-dev`; on Windows, MSYS2's UCRT64
+`clankforth` program's malloc) - SQLite is built in (`third_party/sqlite`) - `apt install libssl-dev zlib1g-dev libmimalloc-dev`; on Windows, MSYS2's UCRT64
 `openssl` and `zlib`. Options: `-DCLANKFORTH_FUZZ=ON` with clang (the fuzzers, docs/forth.md's Tests),
 `-DCLANKFORTH_WERROR=ON` (as CI builds). A `Dockerfile` at the top builds a container for a web app (docs/http.md).
 

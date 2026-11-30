@@ -181,7 +181,8 @@ model task dbo.Tasks
 end-model
 ```
 
-Each model has words named after it (and `model-get` ... taking the model):
+Each model has words named after it (and `model-get` ... taking the model). They take a SQLite db too
+(docs/sqlite.md, `sql.model` on SQLite: its SQL, no rowversion):
 
 - `task-get ( key db -- row | 0 )`; `task-select ( q db -- rows )`, `task-count-of ( q db -- n )`: a query written
   in Forth (`json.query`: `[: s" open" s" Status" where$=  s" -Priority" sorted-by  0 50 page ;] query` -

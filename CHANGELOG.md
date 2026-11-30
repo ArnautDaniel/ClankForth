@@ -9,6 +9,20 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.1 - 2026-11-29
+
+- **sqlite**: SQLite 3.54.1 built in (its amalgamation in `third_party/sqlite`: the same version on every platform)
+  - a database in a file or in memory from actors (docs/sqlite.md). `sqlite-open`, `sqlite-query`, `sqlite-one`,
+  `sqlite-exec`, `sqlite-transaction` / `sqlite-transaction>`; parameters by name from a map, rows as maps (as
+  `sql`'s). Its connections are a pool the process shares, every request a job on a worker thread - the node runs
+  its other actors meanwhile; a lock another holds is waited out by the clock (`sqlite-busy-ms`), never on a worker;
+  a transaction idle past `sqlite-session-idle-ms!` (10 s: its actor killed in it) rolled back; a database's connections
+  32 at most, `sqlite-connections!` its own limit (1 to 128). Given with `system`
+  (docs/hosts.md: nothing to do).
+- **sql.model on SQLite**: a model's words take a SQLite db (or session) - LIMIT/OFFSET, RETURNING, changes();
+  `integer`, `boolean`, `double` types; no rowversion there (a model with `version:` refused).
+- objects.c: `forth_new_map`, `forth_map_put_text`, `forth_map_next`, `forth_tuple_slot1`, `forth_object_dispose`
+  for the system's C files (forth_internal.h).
 - The repository: a committed Python cache (`tools/__pycache__`) removed, and `__pycache__/` and `*.pyc` ignored.
 
 ## 0.10.0 - 2026-11-30
