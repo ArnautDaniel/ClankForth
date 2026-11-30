@@ -26,6 +26,25 @@ T{ s" password" s" salt" 4096 32 pbkdf2-sha256
    s" c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a" hex= -> true }T
 T{ s" p" s" s" 0 32 ' pbkdf2-sha256 catch nip nip nip nip nip nip -> -1 }T
 T{ s" p" s" s" 1 0 ' pbkdf2-sha256 catch nip nip nip nip nip nip -> -1 }T
+testing AES-256-GCM: the GCM spec's test cases 13 (nothing, a zero key) and 15; the tag checked (R26-5)
+: unhex ( a n -- s len )  hex> drop ;
+: k15 ( -- s len )  s" feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308" unhex ;
+: iv15 ( -- s len )  s" cafebabefacedbaddecaf888" unhex ;
+: p15 ( -- s len )  s" d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255" unhex ;
+: c15 ( -- s len )  s" 522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015ad" unhex ;
+: t15 ( -- s len )  s" b094dac5d93471bdec1a502270e3cc6c" unhex ;
+create zeros32 32 allot  zeros32 32 0 fill
+T{ zeros32 32 zeros32 12 s" " aes-gcm-encrypt  s" 530f8afbc74536b9a963b4f1c4cb738b" hex=  rot dispose -> 0 true }T
+T{ k15 iv15 p15 aes-gcm-encrypt  t15 s=  >r  c15 s=  r> -> true true }T
+T{ k15 iv15 c15 t15 aes-gcm-decrypt  >r  p15 s=  r> -> true true }T
+: flipped ( -- s len )  s" b194dac5d93471bdec1a502270e3cc6c" unhex ;   \ (a tag one bit off)
+T{ k15 iv15 c15 flipped aes-gcm-decrypt -> false }T
+T{ zeros32 32 iv15 c15 t15 aes-gcm-decrypt -> false }T
+: round-trip ( -- flag )  k15 iv15 s" round trip" aes-gcm-encrypt {: c cn t tn :}  k15 iv15 c cn t tn aes-gcm-decrypt drop  s" round trip" s= ;
+T{ round-trip -> true }T
+T{ zeros32 16 iv15 s" x" ' aes-gcm-encrypt catch  nip nip nip nip nip nip -> -1 }T   \ (a key not 32 bytes: an error)
+T{ k15 zeros32 16 s" x" ' aes-gcm-encrypt catch  nip nip nip nip nip nip -> -1 }T   \ (an IV not 12)
+T{ k15 iv15 c15 zeros32 8 ' aes-gcm-decrypt catch  nip nip nip nip nip nip nip nip -> -1 }T   \ (a tag not 16)
 testing SHA-1: FIPS 180's vectors (one block, none, two, a million a's)
 T{ s" abc" sha1 s" a9993e364706816aba3e25717850c26c9cd0d89d" hex= -> true }T
 T{ s" " sha1 s" da39a3ee5e6b4b0d3255bfef95601890afd80709" hex= -> true }T

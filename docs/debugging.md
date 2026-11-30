@@ -69,7 +69,10 @@ unused-words             \ the program's words nothing refers to (no definition,
 
 `unused-words` is a report to read, not a rule: a word used only by a file's top level (a test's helper, a constant
 of the program's top), or found by its name as the program runs (`evaluate`, `find-word`), is listed too. A view's
-words, a route's and a handler's are held by their router or view, so they aren't.
+words, a route's and a handler's are held by their router or view, so they aren't. The words a declaration made -
+a state field's `name@ name! name-with`, a model's `-find -count -select ...` (each made by `evaluate`) - come last,
+under a line `\ made by a declaration ...`: read those as "this field, this model, never used this way", not as
+dead code.
 
 **A server larger than what it holds.** What a handler frees goes to C's allocator, which keeps it for the next
 request: after a burst, `process-bytes` stays near the burst's peak though `.objects` and `actor-bytes` are back where

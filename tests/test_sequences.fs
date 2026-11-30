@@ -69,6 +69,7 @@ T{ " hi" 9 head  s" hi" is  " hi" 9 tail length -> true 0 }T
 T{ " hello" 3 9 ' subseq catch nip nip nip -> -1 }T
 T{ " abc" reverse  s" cba" is  { 1 2 3 } reverse  { 3 2 1 } seq= -> true true }T
 T{ " abc" first  " abc" last  " " empty?  { 1 } empty? -> 97 99 true false }T
+T{ " abc" second  { 5 6 } second  1 2 3 4 2nip  bl -> 98 6 3 4 32 }T
 testing index, contains?, subseq-index, starts?, ends?, seq=
 T{ 3 { 1 2 3 } index  9 { 1 2 3 } index  char c " abc" contains? -> 2 -1 true }T
 T{ " hello" " ll" subseq-index  " hello" " lo!" subseq-index  " hello" " " subseq-index -> 2 -1 0 }T

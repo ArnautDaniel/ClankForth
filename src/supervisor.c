@@ -35,6 +35,7 @@
 #define POOL_ENV "CLANKFORTH_NODE"   /* a node's: "index/count/life/port/secret" - set by its supervisor */
 #define SECRET_BYTES 16              /* the secret a node says first on its line: random, the pool's own */
 #define SECRET_HEX (2 * SECRET_BYTES)
+#define ANY_HOST "*"                 /* a port listened on at every address, as a node's line says it */
 #define POOL_LINE_MAX 2048           /* a line of the supervisor's, or a node's (the longest: a connection handed) */
 
 static int sArgc;        /* the command line this process was started by: a node is that again (forth_set_program) */
@@ -641,8 +642,8 @@ static int control_say(const char *line) {
     return said;
 }
 
-int forth_pool_listen(long port, int local) {   /* (local: on this machine only - listen-local) */
-    char line[64];
+int forth_pool_listen(long port, const char *host) {   /* (host: an address, as text - NULL every address) */
+    char line[64 + FORTH_LISTEN_HOST_MAX];
     struct timespec until;
     int refused;
 
@@ -653,7 +654,7 @@ int forth_pool_listen(long port, int local) {   /* (local: on this machine only 
     sAsked.port = port;
     sAsked.answered = 0;
     pthread_mutex_unlock(&sAsked.lock);
-    snprintf(line, sizeof(line), "listen %ld %d\n", port, local != 0);
+    snprintf(line, sizeof(line), "listen %ld %s\n", port, host != NULL ? host : ANY_HOST);
     if (!control_say(line)) {
         return ENOTCONN;
     }
@@ -999,7 +1000,7 @@ typedef struct Child {
  * connections accepted there and handed to a node, each held here too till the node says it has it */
 typedef struct Port {
     long port;
-    int local;                   /* listened on for this machine only (listen-local): as its first node asked */
+    char host[FORTH_LISTEN_HOST_MAX];   /* the address listened at ("*": every one) - as its first node asked */
     Sock s;
     unsigned turn;               /* whose the next connection is */
 } Port;
@@ -1207,15 +1208,36 @@ static void handed_forget(Pool *p, int child, long id) {   /* those of a node (i
 }
 
 #ifdef _WIN32
-/* the port listened on, as net.c's listeners are: every address, IPv6 and IPv4 on one socket where it can be - or
- * (local) this machine's own only, 127.0.0.1 */
-static SOCKET port_listen(long port, int local, int *error) {
+/* the port listened on, as net.c's listeners are: every address (ANY_HOST), IPv6 and IPv4 on one socket where it can
+ * be - or one address (IPv4 or IPv6, as text: listen-local's 127.0.0.1, listen-on's) */
+static SOCKET port_listen(long port, const char *host, int *error) {
     struct sockaddr_storage sa;
+    struct sockaddr_in *one4 = (struct sockaddr_in *)&sa;
+    struct sockaddr_in6 *one6 = (struct sockaddr_in6 *)&sa;
     int sa_len, on = 1, off = 0;
-    SOCKET s = local ? INVALID_SOCKET : own(socket(AF_INET6, SOCK_STREAM, 0));
+    int any = strcmp(host, ANY_HOST) == 0;
+    SOCKET s = INVALID_SOCKET;
 
     memset(&sa, 0, sizeof(sa));
-    if (s != INVALID_SOCKET && setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&off, sizeof(off)) == 0) {
+    if (!any) {   /* (one address: its family's socket) */
+        if (inet_pton(AF_INET, host, &one4->sin_addr) == 1) {
+            one4->sin_family = AF_INET;
+            one4->sin_port = htons((unsigned short)port);
+            sa_len = sizeof(*one4);
+        } else if (inet_pton(AF_INET6, host, &one6->sin6_addr) == 1) {
+            one6->sin6_family = AF_INET6;
+            one6->sin6_port = htons((unsigned short)port);
+            sa_len = sizeof(*one6);
+        } else {
+            *error = WSAEINVAL;
+            return INVALID_SOCKET;
+        }
+        if ((s = own(socket(sa.ss_family, SOCK_STREAM, 0))) == INVALID_SOCKET) {
+            *error = WSAGetLastError();
+            return INVALID_SOCKET;
+        }
+    } else if ((s = own(socket(AF_INET6, SOCK_STREAM, 0))) != INVALID_SOCKET &&
+               setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&off, sizeof(off)) == 0) {
         struct sockaddr_in6 *a6 = (struct sockaddr_in6 *)&sa;
 
         a6->sin6_family = AF_INET6;
@@ -1233,7 +1255,7 @@ static SOCKET port_listen(long port, int local, int *error) {
             return INVALID_SOCKET;
         }
         a4->sin_family = AF_INET;
-        a4->sin_addr.s_addr = htonl(local ? INADDR_LOOPBACK : INADDR_ANY);
+        a4->sin_addr.s_addr = htonl(INADDR_ANY);
         a4->sin_port = htons((unsigned short)port);
         sa_len = sizeof(*a4);
     }
@@ -1301,9 +1323,10 @@ static void port_accept(Pool *p, int k) {
 static void child_said(Pool *p, int i, const char *line) {
     Child *c = &p->child[i];
     long port, id;
-    int k, local = 0;
+    int k;
+    char host[FORTH_LISTEN_HOST_MAX] = ANY_HOST;
 
-    if (sscanf(line, "listen %ld %d", &port, &local) >= 1) {
+    if (sscanf(line, "listen %ld %63s", &port, host) >= 1) {   /* (63: FORTH_LISTEN_HOST_MAX - 1) */
         char reply[64];
         int refused = 0;
 
@@ -1312,16 +1335,16 @@ static void child_said(Pool *p, int i, const char *line) {
 #ifdef _WIN32
         if (k == p->nports && k < POOL_PORTS_MAX) {
             p->ports[k].port = port;
-            p->ports[k].local = local;
+            snprintf(p->ports[k].host, sizeof(p->ports[k].host), "%s", host);
             p->ports[k].s = NO_SOCK;
             p->nports++;
         }
         if (k == POOL_PORTS_MAX) {
             refused = WSAENOBUFS;
         } else if (p->ports[k].s == NO_SOCK && !p->stopping) {
-            p->ports[k].local = local;
-            p->ports[k].s = port_listen(port, local, &refused);
-        } else if (p->ports[k].local != local) {   /* (one port, for the machine alone and for everyone: not both) */
+            snprintf(p->ports[k].host, sizeof(p->ports[k].host), "%s", host);
+            p->ports[k].s = port_listen(port, host, &refused);
+        } else if (strcmp(p->ports[k].host, host) != 0) {   /* (one port, at one address: not two) */
             refused = WSAEADDRINUSE;
         }
         if (refused == 0 && k < POOL_PORTS_MAX) {

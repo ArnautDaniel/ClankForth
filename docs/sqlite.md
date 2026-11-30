@@ -49,7 +49,8 @@ s" INSERT INTO tasks (title) VALUES (:t) RETURNING id" params db sqlite-one  ( -
 - **Parameters**: `params` is a map of names (without `:`, `@` or `$`) to values, or 0 - bound, never put into the
   SQL's text. `:name`, `@name` and `$name` all name `name`; `?` has no name (an error). A whole number binds as an
   integer, a json-float as a real, a string as text, a bytes object as a blob (its bytes as they are), json-true and
-  json-false as 1 and 0, json-null as NULL; a list, map or other object is an error. A name the SQL has and the map
+  json-false as 1 and 0, json-null as NULL, a list as its JSON text (`>json`: `IN (SELECT value FROM
+  json_each(:ids))` takes its items, each bound, none in the SQL's text); a map or other object is an error. A name the SQL has and the map
   hasn't is an error ("no value given for the parameter :x").
 - **Values read**: an integer a cell (one past 4.6 x 10^18 that would pass for an object's reference: a json-float,
   as JSON's reading has it); a real a json-float; text a string; a blob a bytes object; NULL json-null. A boolean

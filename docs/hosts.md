@@ -288,7 +288,7 @@ a long-running world leaked whatever wasn't disposed. Now a handler runs in a sc
 | | |
 |---|---|
 | `forth_compiling(f)` | inside a definition? (a prompt says ` ok` only outside one) |
-| `forth_bye(f)` | `bye` was run: the host should stop |
+| `forth_bye(f)` | `bye` was run: the host should stop (the text being read as it was said - a file, `forth_eval`'s - is read no further; text evaluated after it runs) |
 | `forth_task(f)` | the task running now: its stacks (`sp` items on `ds`, `fp` on `fs`) |
 | `forth_current(f)` | the vocabulary definitions go to (`forth_set_current` sets it) |
 | `forth_find_vocab(f, name)` | the vocabulary of that name, NULL if there is none (`forth_vocab` would make it) |

@@ -13,6 +13,7 @@ IN: forth
 : not 0= ;
 : 2! ( x1 x2 addr -- ) swap over ! cell+ ! ;
 : 2@ ( addr -- x1 x2 ) dup cell+ @ swap @ ;
+: 2nip ( a b c d -- c d )  2swap 2drop ;
 
 \ ---- conditionals and loops ----
 \ if ... else ... then           ( flag -- )
@@ -45,6 +46,7 @@ IN: forth
 \ ---- defining words ----
 : variable   create 0 , ;
 : constant   create , does> @ ;
+32 constant bl   \ a space's character
 : fvariable  create 0e f, ;
 : fconstant  create f, does> f@ ;
 : value      create , does> @ ;
@@ -167,6 +169,7 @@ IN: forth
 : contains? ( x seq -- flag )  index 0>= ;
 : empty? ( seq -- flag )  length 0= ;
 : first ( seq -- x )  0 swap nth ;
+: second ( seq -- x )  1 swap nth ;
 : last ( seq -- x )  -1 swap nth ;
 : head ( seq n -- seq' )  {: s n :}  s 0 n s length min subseq ;      \ its first n (all, if it has fewer)
 : tail ( seq n -- seq' )  {: s n :}  s  n s length min  s length subseq ;   \ all but its first n

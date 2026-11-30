@@ -71,8 +71,10 @@ Records:
 - `db-insert ( json n c n db -- id n true | false )`: a new record, its id the collection's next number ("1", "2"
   ...; one an id already in use passed over).
 - `db-delete ( c n id n db -- flag )` (true if there was one), `db-delete-if ( rev c n id n db -- flag )`.
-- `db-add ( n field n c n id n db -- n' true | false )`: a whole number field of the record added to (made 0 if it
-  isn't there): its value now. A count - views, likes - that no one else's change can lose.
+- `db-add ( n field n c n id n db -- n' true | false )`: a whole number field of the record added to: its value now.
+  A count - views, likes - that no one else's change can lose. A field not there counts from 0; a record not there is
+  made, `{"field": n}` (a counter's first add makes it). False (`db-error`) if the record isn't a JSON object or
+  the field isn't a whole number.
 
 Many at once:
 

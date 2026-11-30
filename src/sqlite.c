@@ -895,7 +895,7 @@ static void pack_value(Forth *f, Out *o, const Json *js, Cell v, const char *nam
     } else if (FORTH_IS_REF(v)) {
         free(o->p);
         forth_error(f, "sqlite: the parameter %.*s: a whole number, a float, text, bytes, true, false or null - not "
-                    "a list, a map or another object", (int)nn, name);
+                    "a map or another object", (int)nn, name);
     } else {
         put_tag(o, V_INT);
         put_u64(o, (uint64_t)v);

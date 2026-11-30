@@ -380,6 +380,7 @@ Word *forth_parse_find(Forth *f, const char *who);
 int forth_parse_int(Forth *f, const char *s, size_t n, Cell *out);
 int forth_parse_float(const char *s, size_t n, Float *out);
 #define WORD_DEPRECATED 64   /* (a Word's flags, the system's own: forth.h's go to 32) deprecated": compiled, it warns */
+#define WORD_MADE 128        /* defined by evaluate's text - a word's making it (state-int:, model) - not a file's */
 void forth_objects_cells(Forth *f, void (*see)(Cell x, void *ctx), void *ctx);   /* (objects.c) */
 int forth_format_needs(const char *fmt, size_t n, int *cells, int *floats);   /* (objects.c) a template's cells, floats */
 /* x's digits in the base (a buffer of the system's: used before the next) */
@@ -622,9 +623,11 @@ void forth_pool_named(const char *name, size_t len, Cell address);
 void forth_pool_greet(int number);
 Cell forth_pool_whereis(const char *name, size_t len);
 /* (where the system can't spread a port's connections over processes: Windows) this node asks the supervisor to
- * listen on the port for the pool - 0, or the error's number - and to hand it no more; a connection the supervisor
+ * listen on the port for the pool (at host: an address as text, NULL every address) - 0, or the error's number - and to hand it no more; a connection the supervisor
  * accepted there and handed to this process (net.c's: to its listener on the port) */
-int forth_pool_listen(long port, int local);
+#define FORTH_LISTEN_HOST_MAX 64   /* an address listened on, as text (IPv6's longest is 45), and its 0 */
+#define FORTH_LISTEN_LOCAL "127.0.0.1"   /* listen-local's address (host NULL: every address) */
+int forth_pool_listen(long port, const char *host);
 void forth_pool_unlisten(long port);
 void forth_net_handed(long port, uintptr_t handed);
 /* (nodes.c's, for supervisor.c: from its reading thread) a packet come for this process's node from another's; a

@@ -37,6 +37,9 @@ An actor that doesn't handle one of them doesn't hear it (they are the kernel's 
   IPv6); port 0 takes a free one, `listener-port (
   listener -- port )` says which.
 - `listen-local ( port -- listener )`: as `listen`, on this machine only (127.0.0.1).
+- `listen-on ( host n port -- listener )`: as `listen`, at one of this machine's addresses - IPv4 or IPv6, as text
+  (`s" 10.8.0.2"`, `s" ::1"`; not a name): a VPN's address alone, the port kept off the others. Not an address is an
+  error, as is one this machine hasn't (`Cannot assign requested address`).
 - `repl-listen ( port -- listener )`: a repl on this machine's port (127.0.0.1 only: whoever connects runs any code) -
   each connection a session whose lines run as the prompt's, answered line by line (docs/debugging.md). No actor's: the
   loop (`serve`, a host's forth_net_poll) runs its lines between frames.

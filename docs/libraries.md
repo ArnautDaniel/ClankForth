@@ -99,6 +99,11 @@ for an RSA signature); the other two are Forth on it.
 - `sha1 ( a n -- s len )`, `hmac-sha1 ( key n msg n -- s len )`, `pbkdf2-sha1 ( password n salt n iterations length
   -- s len )`: the same with SHA-1 (20-byte digests) - for reading what another system made (ASP.NET Identity 2's
   password hashes), never for a new secret.
+- `aes-gcm-encrypt ( key n iv n plain n -- cipher n tag n )`: AES-256-GCM (NIST SP 800-38D) - a 32-byte key, a
+  12-byte IV (`12 random-bytes`: never two texts under one key and IV), the text encrypted (as long as it) and its
+  16-byte tag, new strings. `aes-gcm-decrypt ( key n iv n cipher n tag n -- plain n true | false )`: the text back -
+  false if the tag isn't its (another key or IV, the text or the tag changed), nothing of it given. A key, IV or tag
+  of another length is an error. For a secret kept encrypted in a database (keep the IV and tag beside it).
 - `random-bytes ( n -- s len )`: from OpenSSL's secure random generator (`RAND_bytes`, seeded by the system) - for
   anything a guesser mustn't guess. (`random` is a seeded generator, for games and tests: never for a secret.)
 - `same-bytes? ( a n a2 n2 -- flag )`: looks at every byte however soon they differ - compare a MAC or a token with

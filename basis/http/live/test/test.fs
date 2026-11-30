@@ -13,6 +13,9 @@
 IN: http.live.test
 USING: actors net system json http.live ;
 
+10000 value live-test-ms   \ how long a test waits for the page's answer (a mount that asks a database: its answer
+                           \ comes over the network, polled while it waits)
+
 <PRIVATE
 message lt-open ( params view -- )
 message lt-do ( name value -- )
@@ -20,8 +23,7 @@ message lt-look ( -- )
 shared-variable seen   \ the last answer (a string: its JSON), kept (one page tested at a time: the test's own)
 variable the-page  \ the page actor
 variable done
-10000 value live-test-ms   \ how long a test waits for the page's answer (a mount that asks a database: its answer
-                           \ comes over the network, polled while it waits)
+10 constant idle-poll-ms   \ (the network's wait when no actor can run: an answer that comes ends it)
 : keep-seen ( s -- )  seen @ ?dup if  dispose  then  string >string drop rescue-all seen ! ;
 behaviour lt-driver
     on lt-open ( params view -- )
@@ -41,7 +43,8 @@ lt-driver -1 s" live-test-driver" spawn constant driver
     ms-now live-test-ms + {: deadline :}
     begin  done @ 0=  while
         ms-now deadline > abort" live.test: no answer from the page (its handler failed? the error is above)"
-        deliver  1 net-poll drop
+        deliver  actors-runnable? if  0  else  idle-poll-ms  then  net-poll drop   \ (a wait only when nothing can run:
+                                                                          \ Windows's shortest sleep is ~15 ms)
     repeat ;
 : answer ( -- m )   \ the last answer, read (a map, in the caller's region)
     seen @ 0= abort" live.test: no page open (live-open)"  seen @ string json> ;

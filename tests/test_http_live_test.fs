@@ -31,6 +31,10 @@ live-view tested
     info: t-info
 end-live-view
 
+testing live-test-ms, the setting, set from a test (R25-3: it was private)
+T{ live-test-ms  30000 to live-test-ms  live-test-ms -> 10000 30000 }T
+10000 to live-test-ms
+
 : params ( -- m )  s\" {\"name\":\"ann\"}" json> ;
 testing a page mounted with its params: its regions as its mount left them, its body round them
 params tested live-open

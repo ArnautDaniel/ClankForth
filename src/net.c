@@ -611,6 +611,7 @@ static void no_delay(Sock s) {   /* (a reply goes now, not held back to join the
 typedef struct Shared {
     int used, bound;            /* bound: the one with the socket, accepting for all */
     long port;
+    char host[FORTH_LISTEN_HOST_MAX];   /* the address it listens at ("": every address) */
     struct ForthNet *net;       /* its node's (its wake pair, its connections) */
     Cell listener;              /* its listener there */
     Sock *handed;               /* connections handed to it, waiting for its node to take them ... */
@@ -622,7 +623,7 @@ static pthread_mutex_t sSharedLock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned sTurn;          /* whose turn the next connection is */
 
 /* this node's listener on the port, registered: its entry (-1: no room) */
-static int share_register(Forth *f, long port, int slot, int bound) {
+static int share_register(Forth *f, long port, const char *host, int slot, int bound) {
     int i;
 
     pthread_mutex_lock(&sSharedLock);
@@ -639,18 +640,22 @@ static int share_register(Forth *f, long port, int slot, int bound) {
     sShared[i].used = 1;
     sShared[i].bound = bound;
     sShared[i].port = port;
+    snprintf(sShared[i].host, sizeof(sShared[i].host), "%s", host != NULL ? host : "");
     sShared[i].net = N;
     sShared[i].listener = conn_handle(N, slot);
     sShared[i].nhanded = 0;
     pthread_mutex_unlock(&sSharedLock);
     return i;
 }
-static int share_bound(long port) {   /* is the port bound by a node of this process? */
+static int share_same(int i, long port, const char *host) {   /* (sSharedLock held) entry i listens there */
+    return sShared[i].used && sShared[i].port == port && strcmp(sShared[i].host, host != NULL ? host : "") == 0;
+}
+static int share_bound(long port, const char *host) {   /* is the port bound there by a node of this process? */
     int i, found = 0;
 
     pthread_mutex_lock(&sSharedLock);
     for (i = 0; i < SHARED_MAX; i++) {
-        found = found || (sShared[i].used && sShared[i].bound && sShared[i].port == port);
+        found = found || (share_same(i, port, host) && sShared[i].bound);
     }
     pthread_mutex_unlock(&sSharedLock);
     return found;
@@ -677,11 +682,11 @@ static int share_hand(Forth *f, int entry, Sock s, const struct sockaddr_storage
 
     pthread_mutex_lock(&sSharedLock);
     for (i = 0; i < SHARED_MAX; i++) {
-        n += sShared[i].used && sShared[i].port == sShared[entry].port;
+        n += share_same(i, sShared[entry].port, sShared[entry].host);
     }
     pick = n > 0 ? (int)(sTurn++ % (unsigned)n) : 0;
     for (i = 0; i < SHARED_MAX; i++) {
-        if (!sShared[i].used || sShared[i].port != sShared[entry].port || pick-- != 0) {
+        if (!share_same(i, sShared[entry].port, sShared[entry].host) || pick-- != 0) {
             continue;
         }
         if (sShared[i].net != N && sShared[i].nhanded < HANDED_MAX) {
@@ -767,18 +772,18 @@ void forth_net_handed(long port, uintptr_t handed) { (void)port, (void)handed; }
 /* listen ( port -- listener ) TCP on every address of this machine (port 0: any free one - listener-port says);
  * net-accepted ( listener conn -- ) comes to this actor for each connection, the connection its */
 /* a listener on the port, this actor's: its slot, or minus the error's number (no socket, the port taken) */
-/* a listener on the port, its connections told to the actor `me` (NOBODY: a repl's); local: on this machine only
- * (127.0.0.1), else every address */
-static int listen_bind(Forth *f, Cell port, int me, int local);
+/* a listener on the port, its connections told to the actor `me` (NOBODY: a repl's); at host - an address as text,
+ * IPv4 or IPv6 (FORTH_LISTEN_LOCAL: this machine only) - or (NULL) every address */
+static int listen_bind(Forth *f, Cell port, int me, const char *host);
 #ifdef SHARE_PORTS
 static pthread_mutex_t sListenLock = PTHREAD_MUTEX_INITIALIZER;   /* (two nodes listening at once: one binds) */
 #endif
-static int listen_try(Forth *f, Cell port, int me, int local) {
+static int listen_try(Forth *f, Cell port, int me, const char *host) {
 #ifdef SHARE_PORTS
     int slot, entry;
 
     if (me == NOBODY_HERE || port == 0) {   /* (a repl's, or any free port: this node's alone) */
-        return listen_bind(f, port, me, local);
+        return listen_bind(f, port, me, host);
     }
     if (N->free_conn < 0 && N->nconns == N->conns_cap && !conns_grow(N)) {   /* (room first: conn_new failing with the
                                                                             *  lock held left every listen after stuck) */
@@ -790,25 +795,25 @@ static int listen_try(Forth *f, Cell port, int me, int local) {
         int refused;
 
         slot = conn_new(f, BAD_SOCK, CONN_LISTENER, me);
-        entry = share_register(f, (long)port, slot, 0);   /* (before the supervisor is asked: a connection it hands
+        entry = share_register(f, (long)port, host, slot, 0);   /* (before the supervisor is asked: a connection it hands
                                                            *  as it answers finds its listener here) */
         if (entry >= 0) {
             N->conns[slot].shared = entry;
         }
-        refused = entry < 0 ? ENOMEM : forth_pool_listen((long)port, local);
+        refused = entry < 0 ? ENOMEM : forth_pool_listen((long)port, host);
         pthread_mutex_unlock(&sListenLock);
         if (refused != 0) {
             conn_free(f, &N->conns[slot]);   /* (its entry forgotten with it) */
             return -refused;
         }
         return slot;
-    } else if (share_bound((long)port)) {   /* (another node of this process has it: connections handed from there) */
+    } else if (share_bound((long)port, host)) {   /* (another node of this process has it: connections handed from there) */
         slot = conn_new(f, BAD_SOCK, CONN_LISTENER, me);
-    } else if ((slot = listen_bind(f, port, me, local)) < 0) {
+    } else if ((slot = listen_bind(f, port, me, host)) < 0) {
         pthread_mutex_unlock(&sListenLock);
         return slot;
     }
-    entry = share_register(f, (long)port, slot, N->conns[slot].sock != BAD_SOCK);
+    entry = share_register(f, (long)port, host, slot, N->conns[slot].sock != BAD_SOCK);
     pthread_mutex_unlock(&sListenLock);
     if (entry < 0) {
         conn_free(f, &N->conns[slot]);
@@ -817,18 +822,45 @@ static int listen_try(Forth *f, Cell port, int me, int local) {
     N->conns[slot].shared = entry;
     return slot;
 #else
-    return listen_bind(f, port, me, local);
+    return listen_bind(f, port, me, host);
 #endif
 }
-static int listen_bind(Forth *f, Cell port, int me, int local) {
+/* the address to bind: host's (an IPv4 or IPv6 address as text) - 0, or EINVAL if it is none */
+static int host_address(const char *host, Cell port, struct sockaddr_storage *sa, socklen_t *sa_len) {
+    struct sockaddr_in *a4 = (struct sockaddr_in *)sa;
+    struct sockaddr_in6 *a6 = (struct sockaddr_in6 *)sa;
+
+    memset(sa, 0, sizeof(*sa));
+    if (inet_pton(AF_INET, host, &a4->sin_addr) == 1) {
+        a4->sin_family = AF_INET;
+        a4->sin_port = htons((unsigned short)port);
+        *sa_len = sizeof(*a4);
+        return 0;
+    }
+    if (inet_pton(AF_INET6, host, &a6->sin6_addr) == 1) {
+        a6->sin6_family = AF_INET6;
+        a6->sin6_port = htons((unsigned short)port);
+        *sa_len = sizeof(*a6);
+        return 0;
+    }
+    return EINVAL;
+}
+static int listen_bind(Forth *f, Cell port, int me, const char *host) {
     int on = 1, off = 0;
     struct sockaddr_storage sa;
     socklen_t sa_len;
     Sock s;
 
     memset(&sa, 0, sizeof(sa));
-    s = local ? BAD_SOCK : socket(AF_INET6, SOCK_STREAM, 0);   /* IPv6 and IPv4 both, on one socket where ... */
-    if (s != BAD_SOCK && setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&off, sizeof(off)) == 0) {
+    if (host != NULL) {   /* (one address: its family's socket) */
+        if (host_address(host, port, &sa, &sa_len) != 0) {
+            return -EINVAL;
+        }
+        if ((s = socket(sa.ss_family, SOCK_STREAM, 0)) == BAD_SOCK) {
+            return -sock_error();
+        }
+    } else if ((s = socket(AF_INET6, SOCK_STREAM, 0)) != BAD_SOCK &&   /* IPv6 and IPv4 both, on one socket where ... */
+               setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&off, sizeof(off)) == 0) {
         struct sockaddr_in6 *a6 = (struct sockaddr_in6 *)&sa;
 
         a6->sin6_family = AF_INET6;
@@ -845,7 +877,7 @@ static int listen_bind(Forth *f, Cell port, int me, int local) {
             return -sock_error();
         }
         a4->sin_family = AF_INET;
-        a4->sin_addr.s_addr = htonl(local ? INADDR_LOOPBACK : INADDR_ANY);
+        a4->sin_addr.s_addr = htonl(INADDR_ANY);
         a4->sin_port = htons((unsigned short)port);
         sa_len = sizeof(*a4);
     }
@@ -867,14 +899,14 @@ static int listen_bind(Forth *f, Cell port, int me, int local) {
     }
     return conn_new(f, s, CONN_LISTENER, me);
 }
-static int listen_on(Forth *f, Cell port, const char *word, int local) {   /* as listen_try, its failure an error */
+static int listen_on(Forth *f, Cell port, const char *word, const char *host) {   /* as listen_try, its failure an error */
     int slot, me;
 
     if (port < 0 || port > 65535) {
         forth_error(f, "%s: no port %ld", word, (long)port);
     }
     me = self_actor(f, word);
-    if ((slot = listen_try(f, port, me, local)) < 0) {
+    if ((slot = listen_try(f, port, me, host)) < 0) {
         forth_error(f, "%s: port %ld: %s", word, (long)port, strerror(-slot));
     }
     return slot;
@@ -883,13 +915,33 @@ static void p_listen(Forth *f, Word *w) {   /* listen ( port -- listener ) */
     Cell port = forth_pop(f);
 
     (void)w;
-    forth_push(f, conn_handle(N, listen_on(f, port, "listen", 0)));
+    forth_push(f, conn_handle(N, listen_on(f, port, "listen", NULL)));
 }
 static void p_listen_local(Forth *f, Word *w) {   /* listen-local ( port -- listener ) on this machine only */
     Cell port = forth_pop(f);
 
     (void)w;
-    forth_push(f, conn_handle(N, listen_on(f, port, "listen-local", 1)));
+    forth_push(f, conn_handle(N, listen_on(f, port, "listen-local", FORTH_LISTEN_LOCAL)));
+}
+/* listen-on ( host n port -- listener ) at one address of this machine's, IPv4 or IPv6 ("10.8.0.2", "::1") */
+static void p_listen_on(Forth *f, Word *w) {
+    Cell port = forth_pop(f), n = forth_pop(f), a = forth_pop(f);
+    size_t len;
+    const char *text = forth_string_arg(f, a, n, "listen-on", &len);
+    char host[FORTH_LISTEN_HOST_MAX];
+    struct sockaddr_storage sa;
+    socklen_t sa_len;
+
+    (void)w;
+    if (len == 0 || len >= sizeof(host)) {
+        forth_error(f, "listen-on: not an IPv4 or IPv6 address: %.*s", (int)(len < sizeof(host) ? len : 0), text);
+    }
+    memcpy(host, text, len);
+    host[len] = 0;
+    if (host_address(host, 0, &sa, &sa_len) != 0) {   /* (a name - a host's - isn't one: an address is) */
+        forth_error(f, "listen-on: not an IPv4 or IPv6 address: %s", host);
+    }
+    forth_push(f, conn_handle(N, listen_on(f, port, "listen-on", host)));
 }
 
 static void p_listener_port(Forth *f, Word *w) {   /* listener-port ( listener -- port ) */
@@ -1813,7 +1865,7 @@ static void p_repl_listen(Forth *f, Word *w) {
     if (port < 0 || port > 65535) {
         forth_error(f, "repl-listen: no port %ld", (long)port);
     }
-    if ((slot = listen_try(f, port, NOBODY_HERE, 1)) < 0) {
+    if ((slot = listen_try(f, port, NOBODY_HERE, FORTH_LISTEN_LOCAL)) < 0) {
         forth_error(f, "repl-listen: port %ld: %s", (long)port, strerror(-slot));
     }
     N->conns[slot].repl = REPL_LISTENER;
@@ -2352,7 +2404,7 @@ static void p_tls_listen(Forth *f, Word *w) {
         SSL_CTX_free(ctx);
         forth_error(f, "tls-listen: no port %ld", (long)port);
     }
-    slot = listen_try(f, port, self_actor(f, "tls-listen"), 0);
+    slot = listen_try(f, port, self_actor(f, "tls-listen"), NULL);
     if (slot < 0) {
         char why[TLS_ERROR_BYTES];
 
@@ -2546,6 +2598,7 @@ void forth_net_free(Forth *f) {
 void forth_net(Forth *f) {
     static const ForthPrim prims[] = {
         {"listen", p_listen, "( port -- listener )"}, {"listen-local", p_listen_local, "( port -- listener )"},
+        {"listen-on", p_listen_on, "( host n port -- listener )"},
         {"repl-listen", p_repl_listen, "( port -- listener )"}, {"listener-port", p_listener_port, "( listener -- port )"},
         {"connect", p_connect, "( host n port -- conn )"}, {"net-write", p_net_write, "( a n conn -- )"},
         {"net-input", p_net_input, "( conn -- a n )"}, {"net-view", p_net_view, "( conn -- slice )"}, {"net-consume", p_net_consume, "( n conn -- )"},

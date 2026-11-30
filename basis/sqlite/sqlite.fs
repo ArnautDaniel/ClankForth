@@ -29,17 +29,33 @@ TUPLE: sqlite-session  handle db ;
     json-null json-true json-false json-float ['] <json-float> (sqlite-run) ;
 : locked ( -- )  true sqlite-busy-ms s" sqlite: the database is locked (busy for {} ms)" format (abort") ;
 \ a request, asked again while it is busy: its rows (a list of maps) and the rows it changed
-: request ( sql n params db op -- rows changes )
+: (request) ( sql n params db op -- rows changes )
     {: a n p db op | waited :}  1 {: pause :}
     db handles {: h s :}
     begin  a n p h s op try  while
         2drop  waited sqlite-busy-ms >= if  locked  then
         pause sleep-ms  waited pause + to waited  pause 2* pause-max-ms min to pause
     repeat ;
-: op ( db op -- n )   \ a session's begin (its handle), commit, rollback
-    {: db op :}  s" " 0 db op request  swap dispose ;
 : as-thrown ( code -- x )   \ what a catch gave, to throw on: an error (-1) as its text
     dup -1 = if  drop  error-message >string drop  then ;
+: rethrow ( code -- )   \ what a catch gave thrown on (an error, -1: its message again - `-1 throw` would say "thrown: -1")
+    dup -1 = if  drop  true error-message (abort")  else  throw  then ;
+: lists? ( params -- flag )   \ a list among its values
+    {: p | any :}  p map? 0= if  false exit  then  p [: nip list? if  true to any  then ;] map-each  any ;
+\ the parameters with each list's value as its JSON text - `IN (SELECT value FROM json_each(:ids))` reads it back
+\ (a new map when one is a list: the caller's as it was)
+: lists-as-json ( params -- params' )
+    {: p | q :}  p lists? 0= if  p exit  then
+    <map> to q  p [: {: k v :}  v list? if  v >json drop  else  v  then  k q at! ;] map-each  q ;
+: lists-let-go ( params' params -- )   \ what lists-as-json made, freed (the caller's values left as they are)
+    {: q p :}  q p = if  exit  then
+    p [: {: k v :}  v list? if  k q at drop dispose  then ;] map-each  q dispose ;
+: request ( sql n params db op -- rows changes )
+    {: a n p db op :}  p lists-as-json {: q :}
+    a n q db op ['] (request) 5 catch-n ?dup if  q p lists-let-go  rethrow  then
+    q p lists-let-go ;
+: op ( db op -- n )   \ a session's begin (its handle), commit, rollback
+    {: db op :}  s" " 0 db op request  swap dispose ;
 PRIVATE>
 
 \ a database: a file's name (made if it isn't there; its journal WAL - readers beside a writer), a URI

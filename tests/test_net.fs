@@ -36,6 +36,18 @@ testing a listener on IPv6 and IPv4 both: a client by ::1 echoed too
 0 got !  0 reply-n !  client enter  s" ::1" port @ connect  leave-actor  constant conn6
 T{ got pump  reply reply-n @ s" hello" compare -> 0 }T
 0 closed-seen !  conn6 net-close  closed-seen pump   \ (its close seen, before the next test counts)
+testing listen-on: one address alone (R26-8) - 127.0.0.1's, ::1's - reached there; not an address refused
+server enter  s" 127.0.0.1" 0 listen-on  s" ::1" 0 listen-on  leave-actor  constant at6  constant at4
+0 got !  0 reply-n !  client enter  s" 127.0.0.1" at4 listener-port connect  leave-actor  constant c4
+T{ got pump  reply reply-n @ s" hello" compare -> 0 }T
+0 got !  0 reply-n !  client enter  s" ::1" at6 listener-port connect  leave-actor  constant c6
+T{ got pump  reply reply-n @ s" hello" compare -> 0 }T
+0 closed-seen !  c4 net-close  closed-seen pump  0 closed-seen !  c6 net-close  closed-seen pump
+at4 net-close  at6 net-close
+server enter
+T{ s" localhost" 0 ' listen-on catch  nip nip nip  error-message s" not an IPv4 or IPv6 address" s-find 0>= -> -1 true }T
+T{ s" 10.0.0.300" 0 ' listen-on catch  nip nip nip -> -1 }T
+leave-actor
 testing the client closing: the server told net-closed
 T{ 0 closed-seen !  conn net-close  closed-seen pump  closed-seen @ -> 1 }T
 T{ conn ' net-input catch nip -> -1 }T   \ (a closed connection's handle names nothing)

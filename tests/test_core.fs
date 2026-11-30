@@ -170,12 +170,12 @@ T{ held resume steps @ -> -1 1 }T
 T{ held resume held resume held resume steps @ -> -1 -1 0 3 }T
 T{ held resume -> 0 }T
 variable path
-: second  2 path !  yield  3 path ! ;
-: first-step  1 path !  ['] second restart  99 path ! ;
+: second-step  2 path !  yield  3 path ! ;
+: first-step  1 path !  ['] second-step restart  99 path ! ;
 ' first-step start-held-task constant hop
 T{ hop resume path @ -> -1 2 }T
 T{ hop resume path @ -> 0 3 }T
-: deep  1 2 3  ['] second restart ;
+: deep  1 2 3  ['] second-step restart ;
 : deeper  deep 4 5 ;
 ' deeper start-held-task constant hop2
 T{ hop2 resume hop2 resume path @ -> -1 0 3 }T

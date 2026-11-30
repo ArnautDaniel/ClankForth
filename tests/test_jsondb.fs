@@ -50,7 +50,9 @@ testing add: a whole number field counted up (made if it isn't there), not a num
 T{ 1 s" visits" s" users" s" 1" db db-add -> 1 true }T
 T{ 41 s" visits" s" users" s" 1" db db-add -> 42 true }T
 T{ 1 s" name" s" users" s" 1" db db-add -> false }T
-T{ 1 s" visits" s" users" s" 77" db db-add -> false }T
+testing add on a record not there: made, the field its only one - in a collection not there too (R26-6)
+T{ 1 s" views" s" counters" s" home" db db-add  2 s" views" s" counters" s" home" db db-add -> 1 true 3 true }T
+T{ s" counters" s" home" db db-get  drop s\" {\"views\":3}" s= -> true }T
 testing a unique index: a second record with the value refused, by insert, put and batch
 T{ s" email" s" users" db db-unique -> true }T
 T{ s\" {\"name\":\"eve\",\"email\":\"a@x.org\"}" s" users" db db-insert -> false }T
