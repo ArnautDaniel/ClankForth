@@ -52,6 +52,7 @@ typedef struct Conn {
     int state;
     uint32_t gen;        /* a session's handle names this: one more each time it is given back unpinned */
     long long since_ms;  /* (pinned) when its last request ended */
+    int abandoned;       /* (pinned) its session's task let go mid-way: rolled back as soon as it can be */
 } Conn;
 
 typedef struct Db {
@@ -209,7 +210,16 @@ static void give_back(Db *d, int slot, int pin) {
     int free_it = 0, nextra = 0, i;
     Conn *c = &d->conns[slot];
 
+    if (pin) {   /* (its session's task let go while this request ran: no one to end it - rolled back now) */
+        pthread_mutex_lock(&sLock);
+        pin = !c->abandoned;
+        pthread_mutex_unlock(&sLock);
+        if (!pin) {
+            sqlite3_exec(c->db, "ROLLBACK", NULL, NULL, NULL);
+        }
+    }
     pthread_mutex_lock(&sLock);
+    c->abandoned = c->abandoned && pin;   /* (pinned again, it may have been let go since: reap's, then) */
     if (!d->closing && !pin && conns_open(d) > d->max) {
         close_it = c->db;
         c->db = NULL;
@@ -264,7 +274,7 @@ static void reap(Cell h) {
             for (i = 0; i < CONNS_MAX; i++) {
                 Conn *c = &d->conns[i];
 
-                if (c->state == CONN_PINNED && now - c->since_ms >= d->idle_ms) {
+                if (c->state == CONN_PINNED && (c->abandoned || now - c->since_ms >= d->idle_ms)) {
                     c->state = CONN_LENT;
                     c->gen++;   /* (the session's handle names it no more: its next request is told) */
                     slot = i;
@@ -346,6 +356,45 @@ static int take(Cell h, Cell session, Db **dp, int *slotp, char *why, size_t why
     }
     *slotp = i;
     return RAN;
+}
+
+/* a session's rollback, no task waiting for it: ctx its database, arg its connection's place (taken already) */
+static void run_rollback(ForthJob *j) {
+    Db *d = (Db *)(uintptr_t)j->ctx;
+    int slot = (int)j->arg;
+
+    sqlite3_exec(d->conns[slot].db, "ROLLBACK", NULL, NULL, NULL);
+    give_back(d, slot, 0);
+}
+/* (forth_task_on_end's) the task whose transaction this is let go before it ended it - its actor killed: rolled back
+ * now, on a worker - its write lock let go at once, not after the idle time - or, a request of its running, as that
+ * ends. Nothing here raises an error: the task is being let go. */
+static void session_abandoned(Forth *f, Cell h, Cell session) {
+    UCell s = (UCell)session;
+    int at = (int)(s & SESSION_SLOT_MASK) - 1, taken = 0;
+    Db *d;
+
+    pthread_mutex_lock(&sLock);
+    d = db_of(h);   /* (closing: its close rolls it back) */
+    if (d != NULL && at >= 0 && at < CONNS_MAX &&
+        (d->conns[at].gen & SESSION_GEN_MASK) == (uint32_t)((s >> SESSION_GEN_BITS) & SESSION_GEN_MASK)) {
+        Conn *c = &d->conns[at];
+
+        if (c->state == CONN_PINNED) {
+            c->state = CONN_LENT;
+            c->gen++;
+            taken = 1;
+        } else if (c->state == CONN_PINNED_LENT) {
+            c->abandoned = 1;
+        }
+    }
+    pthread_mutex_unlock(&sLock);
+    if (taken && !forth_job_detached(f, run_rollback, d, at)) {   /* (no memory for the job: the next request's) */
+        pthread_mutex_lock(&sLock);
+        d->conns[at].state = CONN_PINNED;
+        d->conns[at].abandoned = 1;
+        pthread_mutex_unlock(&sLock);
+    }
 }
 
 /* ---- statements run ---- */
@@ -980,6 +1029,9 @@ static void p_sqlite_run(Forth *f, Word *w) {
             forth_error(f, "sqlite: a text of more than 2 GB");
         }
         pack_request(f, &o, &js, (int)op, db, session, params);
+        if (op == OP_COMMIT || op == OP_ROLLBACK) {   /* (ending it itself: no longer the task's end's to) */
+            forth_task_end_drop(f, session_abandoned, db, session);
+        }
         j = forth_job_new(f, run_request, word);
         j->data = (char *)o.p;
         j->data_n = o.n;
@@ -994,6 +1046,16 @@ static void p_sqlite_run(Forth *f, Word *w) {
         forth_push(f, js.float_class);
         forth_push(f, (Cell)js.make_float);
         return;
+    }
+    {
+        Req req;
+
+        memcpy(&req, j->data, sizeof(req));
+        if (req.op == OP_BEGIN && j->arg != BUSY) {   /* (begun: rolled back should the task be let go mid-way) */
+            (void)forth_task_on_end(f, session_abandoned, req.db, (Cell)j->result);
+        } else if (req.op == OP_COMMIT && j->arg == BUSY) {   /* (still open: asked again) */
+            (void)forth_task_on_end(f, session_abandoned, req.db, req.session);
+        }
     }
     if (j->arg == BUSY) {
         forth_job_free(j);

@@ -175,6 +175,37 @@ void forth_job_let_go(ForthJob *j) {
 }
 
 
+/* a job no task waits for: queued abandoned (the worker frees it as it ends) - or run here, no worker to be had */
+int forth_job_detached(Forth *f, void (*run)(ForthJob *), const void *ctx, long long arg) {
+    ForthJob *j = calloc(1, sizeof(ForthJob));
+
+    if (j == NULL) {
+        return 0;
+    }
+    j->run = run;
+    j->word = "(detached)";
+    j->ctx = ctx;
+    j->arg = arg;
+    if (workers_started(f) == 0) {
+        j->run(j);
+        forth_job_free(j);
+        return 1;
+    }
+    pthread_mutex_lock(&sPool);
+    j->state = JOB_QUEUED;
+    j->abandoned = 1;
+    j->next = NULL;
+    if (sLast != NULL) {
+        sLast->next = j;
+    } else {
+        sFirst = j;
+    }
+    sLast = j;
+    pthread_cond_signal(&sWork);
+    pthread_mutex_unlock(&sPool);
+    return 1;
+}
+
 ForthJob *forth_job_new(Forth *f, void (*run)(ForthJob *), const char *word) {
     ForthJob *j = calloc(1, sizeof(ForthJob));
 

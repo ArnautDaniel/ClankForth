@@ -139,6 +139,44 @@ T{ failed @ string s" sqlite: the database is locked (busy for 100 ms)" s= -> tr
 5000 to sqlite-busy-ms
 1000 sleep-ms  deliver   \ (the holder done)
 
+testing an actor killed in its transaction: rolled back as its task is let go - its write lock let go at once,
+testing  not after the idle time
+60000 db sqlite-session-idle-ms!
+message begin-and-wait ( -- )
+variable began
+behaviour doomed-writer  on begin-and-wait ( -- )
+    [: {: tx :}  s" INSERT INTO t (name) VALUES ('doomed')" 0 tx sqlite-exec drop  true began !  100000 sleep-ms ;]
+    db sqlite-transaction ;  end-behaviour
+doomed-writer -1 s" doomed" spawn constant doomed
+: until-began ( -- )  5000 0 do  deliver  began @ if  leave  then  1 sleep-ms  loop ;
+: kept-out-ms ( -- ms )   \ a write at the prompt: how long it was kept out
+    ms-now  s" INSERT INTO t (name) VALUES ('after')" ex drop  ms-now swap - ;
+false began !  doomed send begin-and-wait  until-began
+T{ began @ -> true }T
+doomed kill  deliver
+T{ kept-out-ms 1000 < -> true }T
+T{ s" SELECT count(*) AS n FROM t WHERE name = 'doomed'" 0 one-json s\" {\"n\":0}" s= -> true }T
+testing ... and one whose request was running as it was killed: rolled back as that request ends
+message slow-in-tx ( -- )
+behaviour slow-writer  on slow-in-tx ( -- )
+    [: {: tx :}  true began !  s" INSERT INTO t (name) SELECT 'slow' FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 300000) SELECT x FROM c) LIMIT 1" 0 tx sqlite-exec drop
+       100000 sleep-ms ;] db sqlite-transaction ;  end-behaviour
+slow-writer -1 s" slow" spawn constant slow
+false began !  slow send slow-in-tx  until-began  slow kill  deliver
+T{ kept-out-ms 2000 < -> true }T
+T{ s" SELECT count(*) AS n FROM t WHERE name = 'slow'" 0 one-json s\" {\"n\":0}" s= -> true }T
+testing ... and many transactions ended in one task first: each one's end given back, the last killed still let go
+message many-then-wait ( -- )
+behaviour many-writer  on many-then-wait ( -- )
+    20 0 do  [: {: tx :}  s" UPDATE t SET n = 8 WHERE 0" 0 tx sqlite-exec drop ;] db sqlite-transaction  loop
+    [: {: tx :}  s" INSERT INTO t (name) VALUES ('many')" 0 tx sqlite-exec drop  true began !  100000 sleep-ms ;]
+    db sqlite-transaction ;  end-behaviour
+many-writer -1 s" many" spawn constant many
+false began !  many send many-then-wait  until-began  many kill  deliver
+T{ kept-out-ms 1000 < -> true }T
+s" DELETE FROM t WHERE name = 'after'" ex drop
+10000 db sqlite-session-idle-ms!
+
 testing many askers at once, each its own connection (up to the database's 32), every answer right
 message ask ( i -- )
 variable answers   variable answered

@@ -9,6 +9,13 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.2 - 2026-11-29
+
+- **sqlite: a killed actor's transaction rolled back at once** (#111) - as its task is let go, on a worker: its write
+  lock free in milliseconds, not after the session's idle time (writers had failed "locked" meanwhile). The kernel's
+  side: `forth_task_on_end` / `forth_task_end_drop` - what C holds for a task's work given back should it be let go
+  unfinished (freed, started over, reused) - and `forth_job_detached`, a job no task waits for (forth_internal.h).
+
 ## 0.10.1 - 2026-11-29
 
 - **sqlite**: SQLite 3.54.1 built in (its amalgamation in `third_party/sqlite`: the same version on every platform)
