@@ -7,6 +7,10 @@ of a host. A release is a commit that moves the version, tagged `vX.Y.Z`.
 
 Changes not yet released are listed under **Unreleased**; a release renames that heading to its version.
 
+## Unreleased
+
+- The repository: a committed Python cache (`tools/__pycache__`) removed, and `__pycache__/` and `*.pyc` ignored.
+
 ## 0.10.0 - 2026-11-30
 
 - **http.live: the query's names under `"query"`** - a breaking change (docs/hosts.md). A page's `params` held the
