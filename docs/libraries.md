@@ -24,6 +24,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `azure.identity` | a managed identity's access tokens (SQL Database, Key Vault ...), kept till near their end (needs `net`) | docs/sql.md |
 | `sharing` | what a node's actors share: one look for many askers (`once-per`), a value replaced while others read it (needs `system`) | below |
 | `sql` and its parts | SQL Server from actors: a pool, parameters, models, watching; locked to its database (needs `net`) | docs/sql.md |
+| `sqlite` | SQLite 3.54.1, built in: a database in a file or in memory from actors, each request a job; `sql.model` on it (needs `system`) | docs/sqlite.md |
 
 A new library gets its own folder in `basis/`, its parts vocabularies of their own, and a test
 (`tests/test_<name>.fs`).

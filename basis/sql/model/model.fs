@@ -18,8 +18,12 @@
 \ Queries are jsondb's shape (docs/jsondb.md): where - a column's value, null, or {"op": value} with = != < <= > >=
 \ in contains exists - sort ("-" first: descending), offset, limit. Every column named is checked against the model:
 \ a query can't reach a column (or a table) the model doesn't name.
+\
+\ The db may be SQLite's too (`sqlite-open`'s, or a session of `sqlite-transaction`): the same words, its SQL - LIMIT
+\ and OFFSET, RETURNING for the key it numbers (an INTEGER PRIMARY KEY), changes() for the rows changed. No
+\ rowversion there: a model with `version:` is SQL Server's.
 IN: sql.model
-USING: actors json accessors sql calendar ;
+USING: actors json accessors sql sqlite calendar ;
 
 TUPLE: model-column  name type required not-null fixed ;
 \ a model: its name, its table ("dbo.Tasks"), its key column and whether the server numbers it (identity), its
@@ -66,10 +70,13 @@ PRIVATE>
 
 <PRIVATE
 \ ---- SQL built (inside `build`) ----
-: %name ( a n -- )   \ an identifier, bracketed ([Title]; a ] in it doubled)
-    {: a n :}  [char] [ %c
-    a n s" ]" s-find 0< if  a n %s  else  a n >seq " ]" " ]]" replace %  then
-    [char] ] %c ;
+task-variable lite   \ (the request is SQLite's: its SQL where the two differ)
+: %quoted ( a n q n2 open close -- )   \ the identifier between open and close, the quote q in it doubled
+    {: a n qa qn o c :}  o %c
+    a n qa qn s-find 0< if  a n %s  else  a n >seq  qa qn >seq  qa qn qa qn s+ >seq  replace %  then
+    c %c ;
+: %name ( a n -- )   \ an identifier quoted: [Title] (a ] in it doubled) - SQLite's "Title" (a " doubled)
+    lite @ if  s\" \"" [char] " [char] "  else  s" ]" [char] [ [char] ]  then  %quoted ;
 : %table ( m -- )   \ dbo.Tasks as [dbo].[Tasks]
     table>> string {: a n :}
     a n s" ." s-find {: dot :}
@@ -91,7 +98,10 @@ PRIVATE>
 
 \ parameters: named p1, p2 ... - each declared as its column is
 task-variable params   task-variable types   task-variable pcount   \ (each handler its own)
-: fresh ( -- )  <map> params !  <map> types !  0 pcount ! ;
+: sqlite? ( db -- flag )  {: db :}  db sqlite-db instance?  db sqlite-session instance? or ;
+: fresh ( m db -- )
+    {: m db :}  <map> params !  <map> types !  0 pcount !  db sqlite? lite !
+    lite @  m version>> 0<> and if  s" sql.model: version: is SQL Server's rowversion - SQLite has none" true -rot (abort")  then ;
 : %param ( v type n -- )   \ a value as a parameter: @pN into the SQL, it and its type into the maps
     {: v ta tn :}  1 pcount +!  pcount @ s" p{}" format {: pa pn :}
     v pa pn params @ s-at!  ta tn >string drop rescue pa pn types @ s-at!   \ (made in the build: kept past it)
@@ -193,25 +203,33 @@ task-variable joined   \ a condition written already: the next after AND
 : page-clause ( q -- )
     {: q :}  s" offset" q number-of {: off :}  s" limit" q number-of {: lim :}
     off 0< lim 0< and if  exit  then
+    lite @ if  s"  LIMIT " %s  lim %n  s"  OFFSET " %s  off 0 max %n exit  then   \ (LIMIT -1: no limit)
     s"  OFFSET " %s  off 0 max %n  s"  ROWS" %s
     lim 0>= if  s"  FETCH NEXT " %s  lim %n  s"  ROWS ONLY" %s  then ;
 : paged? ( q -- flag )  {: q :}  s" offset" q number-of 0>=  s" limit" q number-of 0>= or ;
 
 : rows-of ( reply -- rows )  sets>> {: sets :}  sets empty? if  list  else  sets last rows>>  then ;
-: the-value ( reply name n -- x )   \ a column of the reply's one row (an error if the server gave none)
-    {: r a n :}  r sets>> empty? if  a n s" sql.model: the server's answer has no {s}" format model-error  then
-    r sets>> last rows>> {: rows :}
-    rows empty? if  a n s" sql.model: the server's answer has no {s}" format model-error  then
-    a n rows first s-at 0= if  a n s" sql.model: the server's answer has no {s}" format model-error  then ;
-: run-typed ( sql db -- reply )  {: s db :}  s string params @ types @ db sql-reply-typed ;
-: touch ( m db -- )   \ the db's watcher told the table was written (sql.watch)
-    {: m db | w :}  db sql-db-of watcher>> to w
+\ the SQL run, its parameters as made: the rows of its last result (SQLite's too: its last statement's that has any)
+: run-rows ( sql db -- rows )
+    {: s db :}  lite @ if  s string params @ db sqlite-query exit  then
+    s string params @ types @ db sql-reply-typed rows-of ;
+: no-value ( a n -- )  s" sql.model: the server's answer has no {s}" format model-error ;
+: run-value ( sql name n db -- x )   \ ... a column of its one row (an error if it gave none)
+    {: s a n db :}  s db run-rows {: rows :}
+    rows empty? if  a n no-value  then
+    a n rows first s-at 0= if  a n no-value  then ;
+: touch ( m db -- )   \ the db's watcher told the table was written (sql.watch: SQL Server's)
+    {: m db | w :}  lite @ if  exit  then  db sql-db-of watcher>> to w
     w nobody <> if  m table>> string >string drop w send sql-touched  then ;
 : given ( a n row -- v )   \ a row's value of a column (null if it hasn't one)
     {: a n row :}  a n row s-at 0= if  json-null  then ;
 : given-any-case ( a n row -- v )   \ ... its name in any case, as the columns' are
     {: a n row | v :}  json-null to v
     row [: {: k x :}  k string a n same-name? if  x to v  then ;] map-each  v ;
+: %rowcount ( -- )   \ (after an UPDATE or a DELETE: the rows it changed, as n - SQLite's request says it itself)
+    lite @ 0= if  s" ; SELECT @@ROWCOUNT AS n" %s  then ;
+: run-count ( sql db -- n )   \ ... run: that n
+    {: s db :}  lite @ if  s string params @ db sqlite-exec exit  then  s s" n" db run-value ;
 : version? ( a n m -- flag )  {: a n m :}  m version>> if  a n m version>> string same-name?  else  false  then ;
 : writable? ( col m -- flag )   \ a column an insert or update may set: not the key the server numbers, not the version
     {: col m :}  col name>> string m key>> string same-name?  m identity>> and if  false exit  then
@@ -243,27 +261,28 @@ PRIVATE>
 \ ---- the words a model has (and each its own, named after it: task-get ...) ----
 \ the row of that key, or 0
 : model-get ( key m db -- row | 0 )
-    {: k m db :}  fresh
+    {: k m db :}  m db fresh
     [: s" SELECT " %s  m select-list  s"  FROM " %s  m %table
         s"  WHERE " %s  m key-column {: kc :}  kc name>> string %name  s"  = " %s  k kc col-param ;] build
-    db run-typed rows-of {: rows :}  rows empty? if  0  else  rows first  then ;
+    db run-rows {: rows :}  rows empty? if  0  else  rows first  then ;
 \ the rows a query (jsondb's shape, its text) finds
 : model-select ( q m db -- rows )   \ the query a map (json.query's)
-    {: q m db :}  fresh
+    {: q m db :}  m db fresh
     s" limit" q number-of 0= if  list exit  then   \ (none wanted: FETCH NEXT 0 is no SQL)
     [: s" SELECT " %s  m select-list  s"  FROM " %s  m %table
         q m where-clause  q m q paged? order-clause  q page-clause ;] build
-    db run-typed rows-of ;
+    db run-rows ;
 : model-find ( query n m db -- rows )  {: qa qn m db :}  qa qn json> m db model-select ;   \ ... its JSON text
 \ how many rows its where finds
 : model-count-of ( q m db -- n )
-    {: q m db :}  fresh
-    [: s" SELECT COUNT_BIG(*) AS n FROM " %s  m %table  q m where-clause ;] build
-    db run-typed s" n" the-value ;
+    {: q m db :}  m db fresh
+    [: lite @ if  s" SELECT count(*) AS n FROM "  else  s" SELECT COUNT_BIG(*) AS n FROM "  then %s
+        m %table  q m where-clause ;] build
+    s" n" db run-value ;
 : model-count ( query n m db -- n )  {: qa qn m db :}  qa qn json> m db model-count-of ;
 \ a row put in: its columns the model has (an identity key and the version left to the server); its key
 : model-insert ( row m db -- key )
-    {: row m db | first? :}  fresh  true to first?
+    {: row m db | first? :}  m db fresh  true to first?
     [: s" INSERT INTO " %s  m %table
         list {: cols :}
         row [: drop string {: a n :}  a n m version? if  exit  then   \ (the version: the server's)
@@ -276,33 +295,34 @@ PRIVATE>
                 col name>> string row given {: v :}  v col fits!  v col col-param ;] each
             [char] ) %c
         then
-        m identity>> if  s" ; SELECT CAST(SCOPE_IDENTITY() AS bigint) AS id" %s  then ;] build
-    db run-typed {: r :}
+        m identity>> if
+            lite @ if  s"  RETURNING " %s  m key>> string %name  s"  AS id" %s
+            else  s" ; SELECT CAST(SCOPE_IDENTITY() AS bigint) AS id" %s  then
+        then ;] build {: sql :}
+    m identity>> if  sql s" id" db run-value  else  sql db run-rows drop  m key>> string row given-any-case  then {: key :}
     m db touch
-    m identity>> if  r s" id" the-value  else  m key>> string row given-any-case  then {: key :}
     m on-insert>> ?dup if  {: xt :}  row key db xt execute  then
     key ;
 \ a row read before (its key and version, or the old values) changed as `changes` says (a map of columns to
 \ values): true if it was saved - false if it had changed since it was read (or is gone)
 : model-update ( changes row m db -- saved? )
-    {: changes row m db | first? :}  fresh  true to first?
+    {: changes row m db | first? :}  m db fresh  true to first?
     changes [: drop string m column-named m settable? 0= if  s" sql.model: an update sets a column that isn't the key or the version" model-error  then ;] map-each
     changes keys empty? if  true exit  then
     [: s" UPDATE " %s  m %table  s"  SET " %s
         changes [: {: k v :}  k string m column-named {: col :}
             first? 0= if  s" , " %s  then  false to first?
             col name>> string %name  s"  = " %s  v col fits!  v col col-param ;] map-each
-        changes row m as-read
-        s" ; SELECT @@ROWCOUNT AS n" %s ;] build
-    db run-typed s" n" the-value {: n :}
+        changes row m as-read  %rowcount ;] build
+    db run-count {: n :}
     m db touch
     n 0>  m on-update>> and if  changes row db m on-update>> execute  then
     n 0> ;
 \ a row read before deleted: true if it was - false if it had changed since it was read (or is gone)
 : model-delete ( row m db -- deleted? )
-    {: row m db :}  fresh
-    [: s" DELETE FROM " %s  m %table  row m old-values row m as-read  s" ; SELECT @@ROWCOUNT AS n" %s ;] build
-    db run-typed s" n" the-value {: n :}
+    {: row m db :}  m db fresh
+    [: s" DELETE FROM " %s  m %table  row m old-values row m as-read  %rowcount ;] build
+    db run-count {: n :}
     m db touch
     n 0>  m on-delete>> and if  row db m on-delete>> execute  then
     n 0> ;
@@ -317,10 +337,10 @@ PRIVATE>
 4 constant money-scale
 : class-of ( col -- class )
     base-type {: t tn :}
-    t tn s" int bigint smallint tinyint" type-in? if  as-int exit  then
-    t tn s" bit" s= if  as-bit exit  then
+    t tn s" int bigint smallint tinyint integer" type-in? if  as-int exit  then   \ (integer: SQLite's)
+    t tn s" bit boolean" type-in? if  as-bit exit  then
     t tn s" decimal numeric money smallmoney" type-in? if  as-decimal exit  then
-    t tn s" float real" type-in? if  as-float exit  then
+    t tn s" float real double" type-in? if  as-float exit  then
     t tn s" date datetime datetime2 smalldatetime datetimeoffset" type-in? if  as-date exit  then
     as-text ;
 \ a date's text as seconds since 1970 (2026-11-23, 2026-11-23T10:00, the server's 2026-11-23T10:00:00.000): how two
@@ -413,17 +433,17 @@ PRIVATE>
         v string? if  v string  else  s" "  then
         o string? if  o string  else  s" "  then  s= exit
     then
-    cls as-bit = if   \ (NULL as no: "off" over a NULL changes nothing)
-        v json-true =  o json-true = = exit
+    cls as-bit = if   \ (NULL as no: "off" over a NULL changes nothing; SQLite's 1 a yes)
+        v json-true =  o json-true =  o 1 = or = exit
     then
     v json-null =  o json-null = or if  v o = exit  then
     cls as-date = if
         o string? 0= if  false exit  then
         v string date-seconds 0= if  false exit  then  o string date-seconds 0= if  drop false exit  then  = exit
     then
-    cls as-decimal = if
-        o string? 0= if  false exit  then
-        v string decimal-form  o string decimal-form s= exit
+    cls as-decimal = if   \ (SQLite's: a number, its digits compared)
+        o string? if  o string  else  o json-float instance?  o object? 0= or 0= if  false exit  then  o >json  then
+        decimal-form  v string decimal-form s= exit
     then
     cls as-float = if
         o json-float instance? 0= if  false exit  then

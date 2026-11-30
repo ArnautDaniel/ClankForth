@@ -702,6 +702,17 @@ Cell forth_new_bytes(Forth *f, const void *data, size_t n);
 Cell forth_new_view(Forth *f, const void *p, size_t n);
 void forth_view_gone(Forth *f, Cell view);
 const uint8_t *forth_bytes_of(Forth *f, Cell b, size_t *n, const char *word);
+/* (for sqlite.c, and any file that reads or makes maps) a new map, in the running task's region; a text key's value
+ * put; its next entry from *i on (its key's text - NULL for a number's key - and value, *i past it): 0 past the last;
+ * a tuple of the class (or one under it): its first slot; an object let go (not a map's key nor a permanent one) */
+Cell forth_new_map(Forth *f);
+int forth_is_map(Forth *f, Cell x);     /* x is a map's reference */
+int forth_is_bytes(Forth *f, Cell x);   /* ... a byte buffer's (an empty one too) */
+void forth_map_put_text(Forth *f, Cell m, const char *key, size_t len, Cell value);
+int forth_map_next(Forth *f, Cell m, Cell *i, const char **text, size_t *len, Cell *key, Cell *value);
+int forth_tuple_slot1(Forth *f, Cell x, Cell class_, Cell *slot);
+void forth_object_dispose(Forth *f, Cell x);
+void forth_sqlite_words(Forth *f);   /* (sqlite.c's: the sqlite vocabulary's words of C, in system's) */
 
 /* (and for the actor kernel) */
 

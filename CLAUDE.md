@@ -57,8 +57,8 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   starts one again when it ends; every node the same program, sharing nothing (`node-index`; a jsondb folder each).
 - Web: `http` (routes, handlers per connection actor), `http.live` (a live page per actor: state fields, events,
   regions - what is outside them changing sends the whole body), `jsondb` (records as maps: `db-record`, `db-save`;
-  queries by `json.query`, never JSON's text put together by hand), `sql` - docs/http.md, docs/live.md,
-  docs/jsondb.md, docs/sql.md.
+  queries by `json.query`, never JSON's text put together by hand), `sql`, `sqlite` - docs/http.md, docs/live.md,
+  docs/jsondb.md, docs/sql.md, docs/sqlite.md.
 
 ## Practice
 
@@ -82,12 +82,13 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   lists, maps, tuples), `src/effects.c` (the stack checker), `src/actors.c` (the actor kernel), `src/native.c` (machine
   code, tasks as coroutines), `src/jobs.c` (the worker pool), `src/nodes.c` (Forths on threads), `src/system.c`
   (files, arguments, the clock), `src/foreign.c` (C libraries loaded and called: the `c` vocabulary - the one place
-  a script's mistake is a crash), `src/crypto.c` (OpenSSL's work), `src/compress.c` (zlib's), `src/net.c` (sockets
-  and timers on actors - epoll on Linux, a completion port on Windows; TLS with OpenSSL). What one file has of
-  another is declared in `forth_internal.h` and named `forth_...`; the rest is `static`.
+  a script's mistake is a crash), `src/crypto.c` (OpenSSL's work), `src/compress.c` (zlib's), `src/sqlite.c`
+  (SQLite's: a pool of connections, each request a job), `src/net.c` (sockets and timers on actors - epoll on Linux,
+  a completion port on Windows; TLS with OpenSSL). What one file has of another is declared in `forth_internal.h` and
+  named `forth_...`; the rest is `static`.
 - **One build**: Linux (x86-64, ARM64) and Windows (MinGW); OpenSSL, zlib and - the `clankforth` program's, on Linux -
-  mimalloc are required. No build options that leave a part out, and no fallback copies of what a library does: a
-  new dependency is required, or not taken.
+  mimalloc are required; SQLite is built in (`third_party/sqlite`, its amalgamation as released). No build options
+  that leave a part out, and no fallback copies of what a library does: a new dependency is required, or not taken.
 - **Defined behaviour in C**: arithmetic wraps through unsigned casts (no signed overflow); every address the
   scripts reach goes through `addr_n`.
 - **The library's Forth is built in** (cmake/embed.cmake): `core/prelude.fs`, and `basis/<a>/<a>.fs` the vocabulary

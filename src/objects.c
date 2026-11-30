@@ -5966,6 +5966,57 @@ Cell forth_new_bytes(Forth *f, const void *data, size_t n) {
     b->n = (Cell)n;
     return REF(b);
 }
+int forth_is_map(Forth *f, Cell x) {
+    const ObjectSlot *sl = object_of(f, x);
+
+    return sl != NULL && sl->kind == OBJ_MAP;
+}
+int forth_is_bytes(Forth *f, Cell x) {
+    const ObjectSlot *sl = object_of(f, x);
+
+    return sl != NULL && sl->kind == OBJ_BYTES;
+}
+Cell forth_new_map(Forth *f) { return REF(object_new(f, OBJ_MAP, sizeof(Map))); }
+void forth_map_put_text(Forth *f, Cell m, const char *key, size_t len, Cell value) {
+    map_put_unpacked(f, map_arg(f, m, "map"), 1, key, len, 0, value);
+}
+int forth_map_next(Forth *f, Cell m, Cell *i, const char **text, size_t *len, Cell *key, Cell *value) {
+    const Map *map = map_arg(f, m, "map");
+
+    for (; *i < map->n; (*i)++) {
+        const MapEntry *e = &map->e[*i];
+
+        if (e->live) {
+            *text = e->text ? entry_text(f, e, len) : NULL;
+            *key = e->key;
+            *value = e->value;
+            (*i)++;
+            return 1;
+        }
+    }
+    return 0;
+}
+int forth_tuple_slot1(Forth *f, Cell x, Cell class_, Cell *slot) {
+    const ObjectSlot *sl = object_of(f, x);
+    const Cell *t;
+
+    if (sl == NULL || sl->kind != OBJ_TUPLE) {
+        return 0;
+    }
+    t = sl->at;
+    if (!is_a((const TupleClass *)t[0], class_arg(f, class_, "tuple"))) {
+        return 0;
+    }
+    *slot = t[1];
+    return 1;
+}
+void forth_object_dispose(Forth *f, Cell x) {
+    ObjectSlot *sl = object_of(f, x);
+
+    if (sl != NULL && !sl->owned && !sl->permanent) {
+        object_free(f, sl);
+    }
+}
 const uint8_t *forth_bytes_of(Forth *f, Cell x, size_t *n, const char *word) {
     Bytes *b = bytes_arg(f, x, word);
 

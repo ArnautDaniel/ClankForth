@@ -1073,5 +1073,6 @@ void forth_system(Forth *f) {
     v->state = VOCAB_LOADED;
     forth_define_prims(f, prims, sizeof(prims) / sizeof(prims[0]));
     forth_pool_words(f);   /* (supervisor.c's: as-nodes, node-index ...) */
+    forth_sqlite_words(f);   /* (sqlite.c's: a database's files are files - given with them) */
     forth_set_current(f, was);
 }

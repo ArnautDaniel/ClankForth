@@ -31,11 +31,11 @@ clankforth_embed("${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c" "${CMAKE_CURRENT_
 
 # the Forth system: forth.h, the actor kernel (actors.h), and the tool's main for hosts' own tools (forth_tool_main).
 # One build, on Linux (epoll) and Windows (a completion port), x86-64 and ARM64: OpenSSL (TLS, and crypto's work),
-# zlib (compression), POSIX threads and - the clankforth program's - mimalloc, each required.
+# zlib (compression), POSIX threads and - the clankforth program's - mimalloc, each required; SQLite built in.
 if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
     message(FATAL_ERROR "ClankForth builds on Linux and Windows")
 endif()
-add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/foreign.c src/crypto.c src/compress.c src/tool.c
+add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/foreign.c src/crypto.c src/compress.c src/sqlite.c src/tool.c
             "${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c")
 target_include_directories(clankforth PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 find_package(OpenSSL REQUIRED)
@@ -49,6 +49,24 @@ target_link_libraries(clankforth PUBLIC Threads::Threads)
 if(WIN32)   # (net.c: Winsock)
     target_link_libraries(clankforth PUBLIC ws2_32)
 endif()
+# the sqlite words (src/sqlite.c): SQLite itself, its amalgamation built in (third_party/sqlite: the version pinned,
+# the same on every platform - no system's older one). Its own C, not ours: our warnings are not asked of it, and it
+# is optimized in a debug build too (unoptimized, a query takes several times as long).
+add_library(clankforth-sqlite OBJECT third_party/sqlite/sqlite3.c)
+target_include_directories(clankforth-sqlite PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite")
+# (threads: each connection used by one thread at a time - the pool's - so multi-thread mode; no extensions loaded
+# from files - a script loads C by the c vocabulary, said so; no shared cache; double-quoted text is an identifier,
+# never a string; foreign keys enforced; WAL's commits not synced each - durable at its checkpoints)
+target_compile_definitions(clankforth-sqlite PRIVATE SQLITE_THREADSAFE=2 SQLITE_OMIT_LOAD_EXTENSION=1
+    SQLITE_OMIT_SHARED_CACHE=1 SQLITE_OMIT_DEPRECATED=1 SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0
+    SQLITE_DEFAULT_FOREIGN_KEYS=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_LIKE_DOESNT_MATCH_BLOBS=1
+    SQLITE_ENABLE_FTS5=1 SQLITE_ENABLE_MATH_FUNCTIONS=1)
+set_target_properties(clankforth-sqlite PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(clankforth-sqlite PRIVATE -w $<$<OR:$<CONFIG:Debug>,$<CONFIG:>>:-O2>)
+endif()
+target_sources(clankforth PRIVATE $<TARGET_OBJECTS:clankforth-sqlite>)
+target_include_directories(clankforth PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite")
 # the c vocabulary (src/foreign.c): C libraries loaded as a program runs (dlopen; LoadLibrary on Windows)
 target_link_libraries(clankforth PUBLIC ${CMAKE_DL_LIBS})
 set_target_properties(clankforth PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
