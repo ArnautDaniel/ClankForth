@@ -66,12 +66,14 @@ s" INSERT INTO tasks (title) VALUES (:t) RETURNING id" params db sqlite-one  ( -
   words take it). `BEGIN IMMEDIATE`: the write lock from its start, so no two transactions deadlock on upgrading.
   Given a session, xt runs in that transaction.
 - `sqlite-transaction> ( xt db -- x )`: the same, xt `( session -- x )` - its x given back once committed.
-- **A transaction whose actor dies**: one killed between its requests leaves no one to end it - and its write lock
-  held. A session no request has used for `sqlite-session-idle-ms! ( ms db -- )` (10 s) is rolled back as the next
-  request comes; its session, used after, says "the transaction is over". (An error in the xt is no such case: it is
-  rolled back at once.) Till then writers wait - and, past `sqlite-busy-ms`, fail. A transaction that means to wait
-  longer between its requests (awaiting another actor's answer) needs a longer idle time; one rolled back when its
-  actor ends, not after the wait, is to come (a hook of the actor kernel's).
+- **A transaction whose actor dies**: an actor killed in the middle of its transaction (or its task let go any other
+  way: started over, its node ending) has it rolled back as its task is let go - on a worker, its write lock free at
+  once; a request of its running then, as that request ends. As the kernel closes a dead actor's sockets: the
+  runtime gives back what the task held (`forth_task_on_end`, forth_internal.h). An error in the xt is rolled back
+  by `sqlite-transaction` itself. Behind both, a session no request has used for `sqlite-session-idle-ms! ( ms db
+  -- )` (10 s) is rolled back as the next request comes - one whose rollback couldn't be queued (no memory) - and a
+  transaction that means to wait longer between its requests (awaiting another actor's answer) wants a longer one.
+  Its session, used after, says "the transaction is over".
 
 ## Locks, and why no worker waits on one
 

@@ -540,6 +540,16 @@ int forth_job_pending(const ForthJob *j);
 void forth_job_let_go(ForthJob *j);   /* its task gone: freed now, or by the worker as it ends */
 void forth_job_free(ForthJob *j);
 ForthJob **forth_task_job(Forth *f, Task *t);   /* forth.c: the task's job slot (made with its own state) */
+/* forth.c: what C holds for the running task's work (a transaction's connection) given back should that work be let
+ * go unfinished - its actor killed, its task started over, freed: fn(f, a, b) then, once, from the node's own thread
+ * (in the middle of letting the task go: no error raised, nothing of the task's used). 0 if it has no room (its
+ * work then holds it till it ends as it would have). Dropped as the work ends itself - by fn, a and b. */
+#define FORTH_TASK_ENDS 8
+typedef void (*ForthTaskEndFn)(Forth *f, Cell a, Cell b);
+int forth_task_on_end(Forth *f, ForthTaskEndFn fn, Cell a, Cell b);
+void forth_task_end_drop(Forth *f, ForthTaskEndFn fn, Cell a, Cell b);
+/* jobs.c: a job no task waits for - run on a worker and freed there (0: no memory for it - nothing run) */
+int forth_job_detached(Forth *f, void (*run)(ForthJob *), const void *ctx, long long arg);
 ForthJob **forth_task_job_if(Task *t);           /* ... NULL if it has none */
 void forth_node_poke(int number);                /* nodes.c: wake the node's loop (from any thread) */
 void forth_nodes_end(Forth *f, long ms);          /* nodes.c: start-node's nodes stopped, waited for (f's end) */

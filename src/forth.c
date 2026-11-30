@@ -134,6 +134,11 @@ struct ForthTaskSys {       /* a task's own, the system's (Task's `sys`) */
     ForthJob *job;            /* the job it waits for (jobs.c), or done and not yet taken; NULL none */
     long long wake_ms;        /* sleep-ms in a handler: when it goes on (monotonic ms); 0 none */
     int gave_way;             /* its slice was over: it goes on between frames, not only at the next */
+    struct ForthTaskEnd {     /* what C asked be done should the task's work be let go unfinished (forth_task_on_end) */
+        ForthTaskEndFn fn;
+        Cell a, b;
+    } ends[FORTH_TASK_ENDS];
+    int nends;
 };
 /* the task's own (made the first time it is wanted: a task that never needs one has none); NULL out of memory */
 static struct ForthTaskSys *task_sys_or_null(Task *t) {
@@ -144,6 +149,50 @@ static struct ForthTaskSys *task_sys_or_null(Task *t) {
 }
 static struct ForthTaskSys *task_sys(Forth *f, Task *t);
 ForthJob **forth_task_job(Forth *f, Task *t) { return &task_sys(f, t)->job; }
+
+/* ---- what C holds for a task's work - a transaction's connection - given back should the work be let go
+ * unfinished (its actor killed, its task started over or freed) ---- */
+int forth_task_on_end(Forth *f, ForthTaskEndFn fn, Cell a, Cell b) {
+    struct ForthTaskSys *sys = task_sys_or_null(f->t);
+
+    if (sys == NULL || sys->nends == FORTH_TASK_ENDS) {
+        return 0;
+    }
+    sys->ends[sys->nends].fn = fn;
+    sys->ends[sys->nends].a = a;
+    sys->ends[sys->nends].b = b;
+    sys->nends++;
+    return 1;
+}
+void forth_task_end_drop(Forth *f, ForthTaskEndFn fn, Cell a, Cell b) {
+    struct ForthTaskSys *sys = f->t != NULL ? f->t->sys : NULL;
+    int i;
+
+    for (i = sys != NULL ? sys->nends - 1 : -1; i >= 0; i--) {   /* (the latest first: one inside another) */
+        if (sys->ends[i].fn == fn && sys->ends[i].a == a && sys->ends[i].b == b) {
+            memmove(&sys->ends[i], &sys->ends[i + 1], (size_t)(sys->nends - i - 1) * sizeof(sys->ends[0]));
+            sys->nends--;
+            return;
+        }
+    }
+}
+/* the task's work let go: what C asked done, done - the latest first (each told once) */
+static void task_ends_run(Forth *f, Task *t) {
+    while (t->sys != NULL && t->sys->nends > 0) {
+        const struct ForthTaskEnd e = t->sys->ends[--t->sys->nends];
+
+        e.fn(f, e.a, e.b);
+    }
+}
+/* the task's own let go: its ends run, its job let go (the worker frees it as it ends), its state freed */
+static void task_sys_free(Forth *f, Task *t) {
+    task_ends_run(f, t);
+    if (t->sys != NULL) {
+        forth_job_let_go(t->sys->job);
+    }
+    free(t->sys);
+    t->sys = NULL;
+}
 ForthJob **forth_task_job_if(Task *t) { return t->sys != NULL ? &t->sys->job : NULL; }
 static struct ForthTaskSys *task_sys(Forth *f, Task *t) {
     struct ForthTaskSys *sys = task_sys_or_null(t);
@@ -5316,6 +5365,7 @@ Task *forth_task_for(Forth *f, Task *spare, const char *name) {
         t->state = TASK_DONE;
         t->id = ++f->next_task_id;
     } else if ((sys = t->sys) != NULL) {
+        task_ends_run(f, t);   /* (a spare task: what its last handler held, given back) */
         forth_job_let_go(sys->job);
         sys->job = NULL;
         sys->ncatch = 0;
@@ -5335,6 +5385,7 @@ Task *forth_task_for(Forth *f, Task *spare, const char *name) {
 
 void forth_task_start(Forth *f, Task *t, Word *w) {
     forth_regions_unwind(f, t, 0);   /* (a task started over: what it was in the middle of let go) */
+    task_ends_run(f, t);
     task_reset(t);
     forth_native_task_reset(f, t);
     t->boot[0] = (Cell)w;
@@ -5377,10 +5428,7 @@ void forth_task_wait_over(Task *t) {
 void forth_task_free(Forth *f, Task *t) {
     forth_regions_unwind(f, t, 0);
     forth_native_task_free(f, t);
-    if (t->sys != NULL) {
-        forth_job_let_go(t->sys->job);   /* (a job it waited for: let go - the worker frees it as it ends) */
-    }
-    free(t->sys);
+    task_sys_free(f, t);
     free(t);
 }
 
@@ -5404,10 +5452,7 @@ static void tasks_turns(Forth *f) {
         if (t->state == TASK_DONE) {
             *pp = t->next;
             forth_native_task_free(f, t);
-            if (t->sys != NULL) {
-        forth_job_let_go(t->sys->job);   /* (a job it waited for: let go - the worker frees it as it ends) */
-    }
-    free(t->sys);
+            task_sys_free(f, t);
             free(t);
         } else {
             pp = &t->next;
@@ -5904,10 +5949,7 @@ void forth_free(Forth *f) {
 
         f->tasks = t->next;
         forth_native_task_free(f, t);
-        if (t->sys != NULL) {
-        forth_job_let_go(t->sys->job);   /* (a job it waited for: let go - the worker frees it as it ends) */
-    }
-    free(t->sys);
+        task_sys_free(f, t);
         free(t);
     }
     forth_native_free(f);
@@ -5921,10 +5963,7 @@ void forth_free(Forth *f) {
         free(v->table);
         free(v);
     }
-    if (f->main->sys != NULL) {
-        forth_job_let_go(f->main->sys->job);
-    }
-    free(f->main->sys);   /* (the interpreter's own: its base, its last error ...) */
+    task_sys_free(f, f->main);   /* (the interpreter's own: its base, its last error ...) */
     free(f->main);
     free(f->word_map);
     free(f->names_beyond_core);

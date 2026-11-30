@@ -48,8 +48,8 @@ PRIVATE>
 : sqlite-open ( path n -- db )  {: a n :}  a n (sqlite-open)  a n >string drop  <sqlite-db> ;
 \ closed: its handle names nothing from now (a request in flight finishes first); a transaction left open rolled back
 : sqlite-close ( db -- )  handle>> (sqlite-close) ;
-\ how long a transaction may wait between its requests before it is rolled back (10 s): one whose actor was killed
-\ mid-way would hold the database's write lock for good
+\ how long a transaction may wait between its requests before it is rolled back (10 s) - behind the rollback of one
+\ whose actor was killed, done as its task is let go: for one whose rollback couldn't be queued
 : sqlite-session-idle-ms! ( ms db -- )  handle>> (sqlite-idle!) ;
 \ the connections it opens, at most (32; 1 to 128) - one each for so many requests at once; past that a request
 \ waits as for a lock. Lowered, those over it are closed as they come back.
