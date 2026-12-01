@@ -3,9 +3,8 @@
 #
 #   tools/package-release.sh build linux-x86_64 dist     # -> dist/clankforth-X.Y.Z-linux-x86_64.zip
 #
-# In it: the clankforth program and the shared libraries it needs that a system may not have (Linux: mimalloc, found
-# by the program in lib/ beside it; OpenSSL and zlib are the system's. Windows: every DLL of MSYS2's it loads, beside
-# it), forth.h and actors.h with libclankforth.a for a host built against it, the docs and examples, the updater
+# In it: the clankforth program and the shared libraries it brings (Linux: OpenSSL and mimalloc, found by the program
+# in lib/ beside it - zlib and glibc are the system's. Windows: every DLL of MSYS2's it loads, beside it), forth.h and actors.h with libclankforth.a for a host built against it, the docs and examples, the updater
 # (update.sh; update.ps1 and update.cmd), VERSION, and MANIFEST, the list of the zip's files. The library's
 # Forth (core/, basis/) is inside the program. A project's own scripts go in a folder of their own beside it:
 # `clankforth myproject/main.fs` finds myproject's vocabularies (a script's folder is a root of its USING:s).
@@ -33,8 +32,9 @@ windows-*)
     ;;
 linux-*)
     cp "$build/clankforth" "$stage/"
-    # mimalloc isn't on every system: its library goes in lib/, and the program looks there first
-    ldd "$build/clankforth" | awk '/libmimalloc/ { print $1, $3 }' | while read -r soname path; do
+    # OpenSSL and mimalloc - the release's own, built for it (release.yml) - go in lib/, and the program looks there
+    # first; zlib and glibc are the system's (every distribution has them)
+    ldd "$build/clankforth" | awk '/libssl|libcrypto|libmimalloc/ { print $1, $3 }' | while read -r soname path; do
         cp -L "$path" "$stage/lib/$soname"
     done
     patchelf --set-rpath '$ORIGIN/lib' "$stage/clankforth"

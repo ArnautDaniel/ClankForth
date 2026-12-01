@@ -73,10 +73,11 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
 ## Downloading
 
 Each release ([GitHub's releases](https://github.com/ArnautDaniel/ClankForth/releases)) has a zip for Linux x86-64,
-Linux ARM64 and Windows x86-64: the `clankforth` program, the libraries it needs that a system may not have
-(mimalloc in `lib/` on Linux; on Windows every DLL beside the program), `include/forth.h` and `lib/libclankforth.a`
-for a host built against it, the docs and the examples. The library's Forth is inside the program. On Linux it uses
-the system's OpenSSL 3 and zlib (`apt install libssl3 zlib1g`; built on Ubuntu 22.04, it runs there and later).
+Linux ARM64 and Windows x86-64: the `clankforth` program and the libraries it brings, `include/forth.h` and
+`lib/libclankforth.a` for a host built against it, the docs and the examples. The library's Forth is inside the program. On Linux the zip
+brings the latest OpenSSL and mimalloc in `lib/` (built for the release), and uses the system's zlib and glibc - built
+on Ubuntu 22.04, it runs there and on any distribution since; on Windows every DLL is in the zip. Either way it trusts
+the system's certificates (docs/net.md, `tls-ca!`).
 
 Unzipped, the folder can have any name - say `clankforth-bin`, with a project beside it (a script's folder is where
 its `USING:`s look):

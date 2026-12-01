@@ -9,6 +9,19 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.9 - 2026-12-01
+
+- **The Linux zips bring the latest OpenSSL and mimalloc** - OpenSSL 4.1.1 and mimalloc 3.7.2, built for the release
+  (each at its tag's commit) and in the zip's `lib/`: no longer the system's OpenSSL 3 (a line its makers support no
+  more, and not on a distribution that has moved to 4 - Gentoo's, Arch's - where the program didn't start) nor
+  mimalloc 2.1.9. zlib and glibc are still the system's. The Windows zip already brought MSYS2's (OpenSSL 4.1).
+- **TLS: the system's trusted certificates found wherever OpenSSL was built** - a client's certificates, with no
+  `tls-ca!`, were OpenSSL's own folder's: one brought in a zip has none of the system's - its folder is its build
+  machine's - and verifies no site (with that folder emptied, a public site's `https://` status was 0; now 200). Now
+  `SSL_CERT_FILE`/`SSL_CERT_DIR` and that folder, then the system's: on Windows its certificate store
+  (`org.openssl.winstore:`), elsewhere the first of the distributions' bundles there is. The release checks each
+  packaged program with an `https://` request (tools/https-check.fs).
+
 ## 0.10.8 - 2026-12-01
 
 The docs checked against the code (the code taken as right). Nothing changed in the code.

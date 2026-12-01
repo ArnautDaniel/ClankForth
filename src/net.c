@@ -2384,6 +2384,37 @@ static void tls_common(SSL_CTX *ctx) {   /* both ends': TLS 1.2 at least, writes
     signal(SIGPIPE, SIG_IGN);   /* (OpenSSL writes to the socket itself: the other end gone is an error, not a death) */
 #endif
 }
+/* The system's trusted certificates, wherever this OpenSSL was built: SSL_CERT_FILE and SSL_CERT_DIR if set, and the
+ * folder it was configured with (a distribution's own OpenSSL: its trust store) - then, as an OpenSSL brought with
+ * the program has no folder of the system's: on Windows the system's store, elsewhere the first bundle of a
+ * distribution's places for one (Go's list). 0 if none could be read. */
+#ifndef _WIN32
+static const char *const system_bundles[] = {
+    "/etc/ssl/certs/ca-certificates.crt",                 /* Debian, Ubuntu, Gentoo, Arch */
+    "/etc/pki/tls/certs/ca-bundle.crt",                   /* Fedora, RHEL */
+    "/etc/ssl/ca-bundle.pem",                             /* openSUSE */
+    "/etc/pki/tls/cacert.pem",                            /* OpenELEC */
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", /* CentOS, RHEL 7 */
+    "/etc/ssl/cert.pem",                                  /* Alpine, and OpenSSL's own default */
+};
+#endif
+static int trust_system(SSL_CTX *ctx) {
+    int ok = SSL_CTX_set_default_verify_paths(ctx) == 1;   /* (succeeds whether or not anything is there) */
+
+#ifdef _WIN32
+    ok = SSL_CTX_load_verify_store(ctx, "org.openssl.winstore:") == 1 || ok;
+#else
+    size_t i;
+
+    for (i = 0; i < sizeof(system_bundles) / sizeof(system_bundles[0]); i++) {
+        if (access(system_bundles[i], R_OK) == 0 && SSL_CTX_load_verify_locations(ctx, system_bundles[i], NULL) == 1) {
+            break;
+        }
+    }
+#endif
+    ERR_clear_error();   /* (a place tried and not there is no error of the connection's) */
+    return ok;
+}
 static const char *path_of(Forth *f, Cell a, Cell n, const char *word, char *buf, size_t size) {
     size_t len;
     const char *p = forth_string_arg(f, a, n, word, &len);
@@ -2502,7 +2533,7 @@ static void tls_connect(Forth *f, Cell a, Cell n, Cell port, Cell na, Cell nn, C
          *  certificate's owner may have meant; each connection's SSL takes the context's flags) */
         X509_VERIFY_PARAM_set_hostflags(SSL_CTX_get0_param(ctx), X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
         if (N->ca_file[0] ? SSL_CTX_load_verify_locations(ctx, N->ca_file, NULL) != 1
-                          : SSL_CTX_set_default_verify_paths(ctx) != 1) {
+                          : !trust_system(ctx)) {
             tls_fail(f, ctx, word, N->ca_file[0] ? N->ca_file : "the system's certificates");
         }
         N->client_ctx = ctx;
