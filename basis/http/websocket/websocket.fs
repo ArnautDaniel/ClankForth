@@ -303,7 +303,7 @@ end-behaviour
     deflate? if   \ (each message on its own, both ways: no window kept between them)
         s" permessage-deflate; server_no_context_takeover; client_no_context_takeover" s" Sec-WebSocket-Extensions" r header!
     then
-    101 r answer-head {: b :}  s\" \r\n" b b-append  b b-data r req-conn net-write  b dispose
+    0 0 101 -1 r answer-bytes {: b :}  b b-data r req-conn net-write  b dispose
     r take-connection
     ws-message-max frame-head-max + control-max +  hc-conn @ net-input-max!   \ (a whole frame fits what is read)
     owner 0 0 0 0 deflate? 0 true 0 0 0 <ws-link> rescue-all hc-extra !

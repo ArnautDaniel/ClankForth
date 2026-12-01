@@ -144,7 +144,7 @@ OpenMizzurna are two.
   `with-output ( xt -- s )` runs xt with what it prints gathered into a new string (an error in it: what it printed
   goes out, and the error goes on). `>body` of a word with no data - a primitive, a colon definition - is an error
   (`to` and `is` take a value's, a deferred word's). docs/debugging.md: looking into a running system.
-- **The version**: `clankforth-version ( -- addr len )` says it (`0.10.11`), as `clankforth --version` does; what
+- **The version**: `clankforth-version ( -- addr len )` says it (`0.10.12`), as `clankforth --version` does; what
   each version changed is in CHANGELOG.md.
 
 ## Stack effects (as in Factor)
@@ -525,6 +525,17 @@ ages [: swap dup string? if string type else . then ." : " . cr ;] map-each
 lines `name: value` with CR LF between them, each name lower-cased, each value a new string without the spaces round
 it, a name said again both values joined by `, `. False if there are more than `max` lines, a line has no name, or a
 name holds what a header's may not (a space before the colon above all). It is http's reading of every request, in C.
+
+http's other words in C - the Forth around them is routing, hooks and handlers:
+`request-head ( a n hmax lines m -- method path query version h length kind )` reads a request's head at the start
+of the text: kind 0 not all there yet, -status what is wrong (400; 431 past `hmax`; 501 a coding not chunked), 1 a
+body of `length` bytes after it, 2 a body in chunks; `h` the head's bytes, its blank line too; its fields put in `m`
+(`fields>map`'s), method, path, query (0: none) and version new strings. It checks what a server must: the request
+line cut at its two blanks, the target a path, the version 1.1 or 1.0 whole, the lines CR LF's alone, one plain Host
+(HTTP/1.1 must say one), Transfer-Encoding chunked alone and not to 1.0, Content-Length decimal digits alone.
+`http-answer ( body n status reason n date n headers n length -- b )` puts an answer together: its status line,
+Date, the header lines, Content-Length (length -1: none) and the blank line, then the body - new bytes.
+`b-header ( value n name n b -- )` adds a header's line to bytes - an error for a CR, LF or NUL in either, or no name.
 
 `at ( key m -- value true | false )`, `at! ( value key m -- )`, `key? ( key m -- flag )`, `delete-at ( key m -- )`
 (none there: nothing), the same with `s-` for `addr len` keys, `map-size`, `map-clear`, `s-place ( a n m -- i | -1 )` (where the key is among the map's, in the order `keys` gives:

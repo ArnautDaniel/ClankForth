@@ -153,22 +153,15 @@ PRIVATE>
 
 \ a header of the answer (before it)
 : header! ( value n name n req -- )
-    {: v vn k kn r | out :}
+    {: v vn k kn r :}
     r answered? abort" header!: the request has been answered"
-    v vn crlf-free? 0=  k kn crlf-free? 0= or  kn 0= or abort" header!: a CR, LF or NUL in a header (or no name)"
-    r out>> to out
-    k kn out b-append  s" : " out b-append  v vn out b-append  s\" \r\n" out b-append
-    k kn s" content-type" s=ci if  r v vn >string drop >>typed drop  then
-    k kn s" content-encoding" s=ci if  r true >>coded drop  then ;
+    v vn k kn r out>> b-header   \ (C's: no CR, LF nor NUL in either, a name - checked - and the line added)
+    kn 12 = if  k kn s" content-type" s=ci if  r v vn >string drop >>typed drop  then  then
+    kn 16 = if  k kn s" content-encoding" s=ci if  r true >>coded drop  then  then ;
 : content-type! ( a n req -- )  s" Content-Type" rot header! ;   \ (header! sees its name, any case: typed)
 
 \ a formatted piece of the answer's head, added to b
 : b-format ( .. a n b -- )  {: b :}  format {: s n :}  s n b b-append  s dispose ;
-\ a number, in decimal, added to b (the head's status and length: no format parsed for each answer)
-: b-decimal ( n b -- )  {: n b :}  base @ {: was :}  decimal  n n>s  was base !  {: s sn :}  s sn b b-append  s dispose ;
-\ the end of the head: its length and the blank line
-: b-length-end ( n b -- )  {: n b :}  s" Content-Length: " b b-append  n b b-decimal  s\" \r\n\r\n" b b-append ;
-
 <PRIVATE
 variable date-at   create date-text 32 allot   variable date-n
 : date-now ( -- a n )   \ this second's Date (made once a second: the node's connections share it, so made with the
@@ -184,20 +177,19 @@ PRIVATE>
     {: a n r :}  r conn>> 0= if  a n r sent>> b-append exit  then
     r req-gone? if  exit  then  a n r conn>> net-write ;
 
-\ the status line and the headers so far (Date, and Connection: close if the connection goes after), the request
-\ answered: a new bytes, the caller's to send and dispose. The ground every answer stands on.
-: answer-head ( status req -- b )
-    {: status r | b :}
+: head-said ( status req -- )   \ (what its head says of the connection; the request answered)
+    {: status r :}
     r answered? abort" respond: the request has been answered already"
     http-draining if  r false >>keep drop  then
     r keep>> 0= if  s" close" s" Connection" r header!
     else r req-version s" HTTP/1.0" s= if  s" keep-alive" s" Connection" r header!  then then   \ (1.0 kept: said so)
-    <bytes> to b
-    s" HTTP/1.1 " b b-append  status b b-decimal  s"  " b b-append  status reason b b-append  s\" \r\n" b b-append
-    s" Date: " b b-append  date-now b b-append  s\" \r\n" b b-append
-    r out>> b-data b b-append
-    r status >>status drop
-    b ;
+    r status >>status drop ;
+\ The answer: its status line, its headers (Date, and Connection: close if the connection goes after), its length
+\ (-1: none said) and the blank line, and then the body - a new bytes, the caller's to send and dispose, the request
+\ answered. The ground every answer stands on (C's http-answer puts it together: every answer).
+: answer-bytes ( a n status length req -- b )
+    {: a n status len r :}  status r head-said
+    a n  status  status reason  date-now  r out>> b-data  len  http-answer ;
 
 : default-type ( req -- )  {: r :}  r typed>> 0= if  s" text/plain; charset=utf-8" r content-type!  then ;
 
@@ -233,6 +225,7 @@ PRIVATE>
     a n gzip ;
 PRIVATE>
 
+16384 constant body-inline-max   \ a body this long or shorter goes in the head's bytes: one write
 \ the answer: its status line, headers and body, sent (a HEAD request's without its body); once only. A body of
 \ http-gzip-min bytes or more, text or the like, goes gzipped to a client that takes it.
 : respond ( a n status req -- )
@@ -242,10 +235,11 @@ PRIVATE>
                                                                   \  RFC 9110: a 304's would say the 200's length)
     bodiless 0= if  r default-type  then
     a0 n0 status r gzipped to n to a
-    status r answer-head to b
-    bodiless if  s\" \r\n" b b-append  0 to n  else  n b b-length-end  then
+    bodiless if  0 to n  then
+    r head?  n body-inline-max >  or {: apart :}   \ (a HEAD's, none; a long one sent as it is, not copied after the head)
+    apart if  0 0  else  a n  then  status  bodiless if  -1  else  n  then  r answer-bytes to b
     b b-data r send-out  b dispose
-    r head? 0= if  a n r send-out  then
+    apart  r head? 0=  and if  a n r send-out  then
     status r log ;
 
 : respond-html ( a n status req -- )  {: r :}  s" text/html; charset=utf-8" r content-type!  r respond ;
@@ -262,8 +256,8 @@ PRIVATE>
     r req-version s" HTTP/1.1" s= if
         s" chunked" s" Transfer-Encoding" r header!  r stream-chunked >>streaming drop
     else  r false >>keep drop  r stream-to-close >>streaming drop  then
-    status r answer-head to b
-    s\" \r\n" b b-append  b b-data r send-out  b dispose
+    0 0 status -1 r answer-bytes to b
+    b b-data r send-out  b dispose
     status r log ;
 \ ... its length known: the head says it, and the pieces go as they are - to 1.0 and 1.1 alike, the connection
 \ kept after. The pieces must come to that many bytes: fewer, and the client waits for the rest.
@@ -272,8 +266,8 @@ PRIVATE>
     r answered? abort" respond-start-sized: the request has been answered already"
     r default-type
     r stream-sized >>streaming drop
-    status r answer-head to b
-    n b b-length-end  b b-data r send-out  b dispose
+    0 0 status n r answer-bytes to b
+    b b-data r send-out  b dispose
     status r log ;
 \ the handler waits here while more than http-stream-ahead bytes of its answer are still to go (a client slower
 \ than what is read for it: what waits is bounded, not the file's size) - not for one that has gone, nor for one
@@ -547,31 +541,6 @@ PRIVATE>
 
 <PRIVATE
 \ ---- reading a request ----
-\ the request line and headers (a n: up to the blank line) kept in r; false if they are no request's
-\ the CR, LF or NUL at i of a n is where one may be: a CR before an LF, an LF after a CR, no NUL
-: clean-head? ( a n -- flag )  crlf-lines? ;   \ no NUL, no CR but before LF, no LF but after CR: lines a proxy
-                                              \ reads the same
-: parse-head ( in h req -- flag )   \ (the head: in's first h bytes - text, as `in h`)
-    {: in h r | e m ta tn q :}   \ (its first line cut at its two blanks - pieces, nothing made till they are kept)
-    in h clean-head? 0= if  false exit  then
-    in h line-end-in to e
-    in e s"  " s-find to m
-    m 0< if  false exit  then
-    in e m 1+ e s-slice {: ra rn :}   \ (after the method: the target, a blank, the version)
-    ra rn s"  " s-find {: b :}
-    b 0< if  false exit  then
-    ra rn b 1+ rn s-slice {: va vn :}   \ (1.1 or 1.0, whole: not HTTP/1.1junk, nor a third blank and more)
-    va vn s" HTTP/1.1" s=  va vn s" HTTP/1.0" s=  or 0= if  false exit  then
-    ra b to tn to ta
-    tn 0= if  false exit  then
-    ta tn s" /" s-starts? 0= if  false exit  then
-    r in m >string drop >>method drop
-    r va vn >string drop >>version drop
-    ta tn s" ?" s-find to q
-    q 0< if  r ta tn >string drop >>path drop
-    else  r ta q >string drop >>path drop  r ta tn q 1+ tn s-slice >string drop >>query drop  then
-    in e h lines-after r headers>> parse-headers ;
-
 \ what a body in chunks has given so far - kept at keep (two cells: the bytes, 0 none; how far into the body they
 \ go) between the reads of its request as more of it comes (the connection actor's)
 : chunks-done ( keep -- )  {: k :}  k @ ?dup if  dispose  then  0 k !  0 k cell+ !  0 k 3 cells + ! ;
@@ -587,40 +556,26 @@ PRIVATE>
     r k @ b>string drop >>body drop  k chunks-done
     h used + ;
 
-\ the Host a request says is one, if it says one: not two (said twice, they are joined by ", "), no blank inside -
-\ and HTTP/1.1 must say one (RFC 9112, 3.2: a 400 otherwise)
-: host-ok? ( req -- flag )
-    {: r :}  s" host" r req-header 0= if  r req-version s" HTTP/1.0" s=  exit  then  {: a n :}
-    a n s" ," s-find 0<  a n 33 s-under 0< and ;
-
 \ the request at the start of in (what has come: a slice): its length if it is all there, 0 if not yet, or minus the
 \ status of what is wrong (keep: where a body in chunks read so far is kept - chunked-at's - and, its third cell, the
 \ whole length once its head is read and its body's length known: not looked at again till that much has come; its
 \ fourth, where a body in chunks begins once its head is read - what came since read on, the head not parsed again
 \ till the body is all there: a long head and a body a byte a packet parsed the head at each)
 : request-at ( in req keep -- used | 0 | -status )
-    {: in r k | h cl n :}  in length to n
+    {: in r k | n :}  in length to n
     k 3 cells + @ ?dup if   \ (the chunks read on: not all there, nothing more to do; else the request read whole)
         in swap tail-slice http-body-max k @ k cell+ dechunk 0= if  0 exit  then
     then
-    in blank-line subseq-index to h
-    h 0< if  n http-headers-max > if  -431  else  0  then  exit  then
-    h http-headers-max > if  -431 exit  then
-    in h r parse-head 0= if  -400 exit  then
-    r host-ok? 0= if  -400 exit  then
-    s" transfer-encoding" r req-header if   \ (chunked alone: another coding isn't read)
-        r req-version s" HTTP/1.0" s= if  2drop -400 exit  then   \ (1.0 has none: RFC 9112 - faulty, read no further)
-        s-lower s" chunked" s= 0= if  -501 exit  then   \ (the value as it is: no blank of any kind before it)
-        in h blank-line-bytes + r k chunked-at exit
-    then
-    s" content-length" r req-header if
-        digits>length 0= if  -400 exit  then  to cl
-        cl 0< if  -400 exit  then
-        cl http-body-max > if  -413 exit  then
-    then
-    h blank-line-bytes + cl + {: total :}
+    in n http-headers-max http-header-lines-max r headers>> request-head   \ (C's: the head read and checked)
+    {: me pa qu ve h cl kind :}
+    kind 0 <= if  kind exit  then
+    r me >>method  pa >>path  ve >>version drop
+    qu if  r qu >>query drop  then
+    kind 2 = if  in h r k chunked-at exit  then
+    cl http-body-max > if  -413 exit  then
+    h cl + {: total :}
     n total < if  total k 2 cells + !  0 exit  then
-    r  in  h blank-line-bytes +  total  subseq  >>body drop   \ (its own: what came is taken as the handler begins)
+    r  in  h  total  subseq  >>body drop   \ (its own: what came is taken as the handler begins)
     total ;
 
 \ HTTP/1.1 keeps the connection unless it says close; 1.0 closes it unless it says keep-alive
