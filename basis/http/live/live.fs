@@ -137,6 +137,7 @@ state: live-state
     cell field lp-path       \ the path it was opened at (a string): a patch elsewhere is a new page
     cell field lp-patch      \ (a render's) the URL the browser is to show - live-patch's - 0 none
     cell field lp-stream     \ the streams' changes not yet sent (a list of stream-op), 0 none
+    cell field lp-pushed     \ live-push-event's not yet sent: JSON, `["name",value]` each, comma between (bytes), 0 none
 end-state
 
 \ the running actor is a live page (a word a view's code and the code under it share - a log line's, a helper's - may
@@ -324,6 +325,13 @@ PRIVATE>
         endcase ;] each-index
     s" ]" %s ;
 PRIVATE>
+\ a value to the browser's hooks (live-hook=: a script of the program's) that said `this.handleEvent(name, fn)` -
+\ fn given it: a chart's new points, a map's marker - with the page's next answer
+: live-push-event ( v name n -- )
+    {: v na nn :}  ?page
+    lp-pushed @ 0= if  <bytes> rescue-actor lp-pushed !  then  lp-pushed @ {: b :}
+    b b-length if  s" ," b b-append  then
+    s" [" b b-append  na nn >string drop >json b b-append  s" ," b b-append  v >json b b-append  s" ]" b b-append ;
 : region ( id n xt -- )
     {: ia in xt | inner digest :}  ?page
     1 lp-regions +!
@@ -371,6 +379,10 @@ PRIVATE>
 \ query, or the query alone ("?tab=2" - give href= the same, for a click with no script and a new tab); to another
 \ path, followed as any link. A ctrl- or middle-click opens it as a link too.
 : live-patch= ( url n -- )  s" live-patch" attr= ;
+\ an element (with an id) a script of the program's looks after: `window.LiveHooks = {Chart: {mounted() {...},
+\ updated() {...}, destroyed() {...}}}` - this.el the element, this.pushEvent(name, value) an event to the page,
+\ this.handleEvent(name, fn) live-push-event's values (docs/live.md)
+: live-hook= ( name n -- )  s" live-hook" attr= ;
 variable script-url   \ /live.js?v= and its hash: a new script (a new build's) a new URL - no browser runs an old one
 : live-script ( -- )  <script  script-url @ string src=  true s" defer" flag-attr=  script> ;
 
@@ -447,17 +459,20 @@ task-variable answer-n   \ (an event's answer) the number the browser gave the e
         s" [" b b-append  s" live-root" >string drop >json b b-append  s" ," b b-append  body >json b b-append
         s" ]" b b-append
     then
-    b b-length 0=  lp-redirect @ 0= and  lp-patch @ 0= and  lp-stream @ 0= and  answering @ 0= and if  exit  then
+    b b-length 0=  lp-redirect @ 0= and  lp-patch @ 0= and  lp-stream @ 0= and  lp-pushed @ 0= and  answering @ 0= and
+    if  exit  then
     false answering !
     [:  s\" {\"r\":[" %s  b b-data %s  s" ]" %s
         answer-n @ ?dup if  s\" ,\"n\":" %s  1- %n  then
         lp-redirect @ ?dup if  s\" ,\"redirect\":" %s  >json %s  then
         lp-patch @ ?dup if  s\" ,\"patch\":" %s  >json %s  then
         lp-stream @ if  %stream-ops  then
+        lp-pushed @ ?dup if  s\" ,\"j\":[" %s  b-data %s  s" ]" %s  then
         s" }" %s ;] build {: m :}
     lp-redirect @ ?dup if  dispose  0 lp-redirect !  then
     lp-patch @ ?dup if  dispose  0 lp-patch !  then
     lp-stream @ ?dup if  list-free  0 lp-stream !  then   \ (sent: the page keeps none of it)
+    lp-pushed @ ?dup if  dispose  0 lp-pushed !  then
     m string lp-ws @ ws-send ;
 
 : start ( params view -- )   \ mounted, rendered: the whole page to whoever asked
@@ -893,9 +908,37 @@ PRIVATE>
     if (old && old.parentNode === c) old.replaceWith(item);
     else if (o[3]) c.prepend(item); else c.append(item);
   }
+" %
+" var hooks = {};   /* live-hook elements' objects (window.LiveHooks's, the program's script's), by the element's id */
+  function hookCall(h, f, x) { try { if (h[f]) h[f](x); } catch (e) { if (window.console) console.error(e); } }
+  function hookFor(el) {
+    var def = window.LiveHooks && window.LiveHooks[el.getAttribute('live-hook')];
+    if (!def) return null;
+    var h = Object.create(def);
+    h.el = el;
+    h.handlers = {};
+    h.pushEvent = function (e, v) { sendEv(e, v, null, null); };
+    h.handleEvent = function (name, fn) { h.handlers[name] = fn; };
+    return h;
+  }
+  function hooksNow() {   /* after a drawing: those new mounted, those drawn again updated, those gone destroyed */
+    var seen = {};
+    root.querySelectorAll('[live-hook][id]').forEach(function (el) {
+      seen[el.id] = true;
+      var h = hooks[el.id];
+      if (h && h.el === el) return;
+      if (h) { h.el = el; hookCall(h, 'updated'); return; }
+      if ((h = hookFor(el))) { hooks[el.id] = h; hookCall(h, 'mounted'); }
+    });
+    Object.keys(hooks).forEach(function (id) { if (!seen[id]) { hookCall(hooks[id], 'destroyed'); delete hooks[id]; } });
+  }
   function apply(m) {
     (m.r || []).forEach(function (r) { var el = document.getElementById(r[0]); if (el) swap(el, r[1]); });
     (m.s || []).forEach(streamOp);
+    hooksNow();
+    (m.j || []).forEach(function (p) {   /* live-push-event's: to each hook that handles its name */
+      Object.keys(hooks).forEach(function (id) { var fn = hooks[id].handlers[p[0]]; if (fn) hookCall({f: fn}, 'f', p[1]); });
+    });
     if (m.n !== undefined) done(m.n);
     if (m.patch) {   /* (live-patch in a handler: the URL shown follows) */
       var u = new URL(m.patch, location.href);
@@ -917,6 +960,7 @@ PRIVATE>
     if (opened) { sessionStorage.setItem('live-tries', '0'); reload(); return; }
     if (tries < 3) { sessionStorage.setItem('live-tries', String(tries + 1)); reload(); }
   }
+  hooksNow();
   window.addEventListener('popstate', function () {   /* back, forward: the page told the URL it is at now */
     if (location.pathname !== path) { leave(); location.reload(); return; }
     sendPatch(location.pathname + location.search, null);
