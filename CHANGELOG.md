@@ -18,6 +18,8 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   says: its address by default; a program whose pages need signing in says the user's (docs/live.md). The limits
   were settable all along - they are values: `4 to live-waiting-per-client`, `20000 to live-join-ms` (`@` isn't how
   a value is read). Test: tests/test_http_live.fs (one client's six pages, two left; six clients', six).
+- **Release: the huge-pages check allows the kernel's own** - 0.10.12's ARM64 build idled with one 2 MiB huge page
+  (khugepaged's), and the check wanted none; it fails now past 8 MiB (mimalloc's were 122 MiB on 12 nodes).
 
 ## 0.10.12 - 2026-12-01
 
