@@ -61,7 +61,7 @@ message soak-go ( seconds -- )
     l length if  l length 1- l nth want <> if  1 failures +!  then  then ;
 : open-page ( -- )
     live-page live-state s" soak-page" spawn {: pg :}
-    <map> soak-view pg send live-start  await live-html 2drop
+    <map> soak-view s" /" >string drop pg send live-start  await live-html 2drop
     pg opened push ;
 : open-pages ( -- )  pages 0 do  open-page  loop ;
 : write-item ( i -- )  {: i :}  s\" {\"n\":1}" s" items" i 10 mod n>str db db-put 2drop ;

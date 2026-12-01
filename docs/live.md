@@ -44,6 +44,8 @@ tasks change, the pages spread over the nodes, each reading its node's replica.
   name can't pose as what `request:` puts beside them (`?as-user=7` read where the session's user was meant) - and
   what `request:` put there. Load what the page shows into its state; `db-watch` what it shows, so its changes come.
 - `render: word` - `( -- )` (required): its HTML, from its state - `html`'s words, templates (docs/html.md).
+- `params: word` - `( params -- )`: the URL the browser shows changed and the page stayed (below, Changing the URL):
+  `params` as its mount's - the route's `:names`, what `request:` put - with the new `"query"`. Then it renders.
 - `load: word` - `( -- )`: run before every render the page makes - its first, and each after an event, `changed:`,
   `info:`, a timer, a part's event, `live-redraw` - and it may wait (a query, another actor). What it puts in the
   state (`state!`, a field's `name!`) is let go once the render is done, failing or not. Without it, all a page shows
@@ -152,6 +154,12 @@ Attributes on the page's elements say what the browser sends (in a template, wri
   buttons are disabled - a second click sends nothing twice - `live-disable-with="Saving..."` the text a button shows
   meanwhile. The answer takes them off (the browser numbers its events; the page says the number back in that
   event's answer); a socket lost, too.
+- **Changing the URL, the page kept** (LiveView's patch): `live-patch="?tab=2"` on a link - `live-patch=` in Forth,
+  with `href=` the same for a new tab or no script - changes the URL the browser shows (its history: the back button)
+  and tells the page, whose view's `params:` word is given the new query, then it renders: a tab, a page of a list, a
+  filter a link can say and the back button undo. `live-patch ( url n -- )` in a handler does the same from the
+  page's side. A URL of another path - or a view with no `params:` - is a new page (`live-redirect`'s); back and
+  forward to another path load it.
 - **The browser's own, no round trip**: `live-show="selector"`, `live-hide="selector"`, `live-toggle="selector"` - a
   click shows, hides or toggles the elements a CSS selector finds (their `hidden`); `live-toggle-class="open #menu"`
   toggles a class on them. A menu, a dialog, a tab the server needn't know of - with `live-click` too, both. Kept
