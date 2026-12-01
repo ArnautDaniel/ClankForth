@@ -10,7 +10,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "tools/package-release.sh"]
+    paths: [".github/workflows/release.yml", "tools/package-release.sh", "tools/update.*"]
 
 permissions:
   contents: read   # (the build jobs run a pull request's code: they get a token that can't write; the release job can)
@@ -60,6 +60,15 @@ jobs:
           ./clankforth --version
           mkdir work && printf ': hello ( -- ) ." hello from work" cr ;\nhello bye\n' > work/main.fs
           ./clankforth work/main.fs
+      # (the zip's updater: to a release before it, then the folder that release's - the project's files left there)
+      - name: The updater
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd dist/clankforth-*/
+          ./update.sh --check
+          ./update.sh v0.10.6
+          grep -q '"0.10.6"' include/forth.h && test -f update.sh && test -f work/main.fs
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
@@ -105,6 +114,22 @@ jobs:
           $dir = (Get-ChildItem -Directory -Filter clankforth-*-windows-x86_64).FullName
           & "$dir\clankforth.exe" --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      # (update.cmd: Windows PowerShell 5.1's, as a user without pwsh runs it - to a release before it, the project's
+      #  files left there)
+      - name: The updater
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $dir = (Get-ChildItem -Directory -Filter clankforth-*-windows-x86_64).FullName
+          New-Item -ItemType Directory "$dir\work" | Out-Null
+          Set-Content "$dir\work\main.fs" "mine"
+          & "$dir\update.cmd" -Check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$dir\update.cmd" v0.10.6
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Quiet -SimpleMatch '"0.10.6"' "$dir\include\forth.h")) { exit 1 }
+          if (-not (Test-Path "$dir\update.ps1") -or -not (Test-Path "$dir\work\main.fs")) { exit 1 }
 
   release:
     needs: [linux, windows-check]

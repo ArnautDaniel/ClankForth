@@ -9,6 +9,16 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.7 - 2026-12-01
+
+- **An updater in each release's zip** - `update.sh` (Linux), `update.cmd` and `update.ps1` (Windows) bring the
+  folder they are in to the latest release, or one named (`--check` only says if there is one). The zip is checked
+  against the release's SHA256SUMS; only the release's files - a new `MANIFEST` in the zip lists them - are replaced,
+  or deleted when a later release hasn't one, so a project's files in the folder stay. `UPDATE-NOTES.md` gets
+  CHANGELOG's sections since the version that was there, saying first whether the minor version moved (a program
+  built on it may need changes) or it was a patch. The zip has a `VERSION` file too (what the updater reads: the
+  program needn't run). README's Downloading says how a project sits beside the folder.
+
 ## 0.10.6 - 2026-12-01
 
 A security sweep of what the last one didn't reach: sign-in (sessions, JWT, OIDC), files and uploads, HTML and
