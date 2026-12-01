@@ -123,7 +123,10 @@ come.
 - `tls-record-max! ( n conn -- )`: what is written on the connection goes in TLS records of n bytes at most (0:
   OpenSSL's own, 16 KB) - for a protocol whose packets must each be a record of their own (SQL Server's TDS 8.0).
 - `tls-ca! ( path n -- )`: the certificates `tls-connect` trusts from then, from this file (PEM); "" the system's (the
-  default).
+  default). The system's are found wherever the OpenSSL linked was built - the release's zips bring their own: the
+  files `SSL_CERT_FILE` and `SSL_CERT_DIR` name, if set, and OpenSSL's own folder; then on Windows the system's
+  certificate store, elsewhere the first of the distributions' bundles there is (`/etc/ssl/certs/ca-certificates.crt`
+  - Debian, Ubuntu, Gentoo, Arch - `/etc/pki/tls/certs/ca-bundle.crt` - Fedora, RHEL - and the others Go reads).
 
 TLS 1.2 at least. `SIGPIPE` is ignored once a TLS context is made (OpenSSL writes to the socket itself).
 

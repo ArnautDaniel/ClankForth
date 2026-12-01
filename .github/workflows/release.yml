@@ -2,15 +2,15 @@
 # program on Linux x86-64, Linux ARM64 and Windows, runs the tests on each, and puts a zip of each
 # (tools/package-release.sh) on the tag's GitHub release, with that version's CHANGELOG section as its notes. A tag
 # with a hyphen (v0.10.5-rc1) makes a pre-release. Linux's are built on Ubuntu 22.04: a glibc of 2022, so they run on
-# that and later (OpenSSL 3 and zlib the system's). A pull request that changes this file or the packaging builds and
-# checks the zips, and makes no release.
+# that and later, with the latest OpenSSL and mimalloc built for them and brought in the zip (zlib the system's).
+# A pull request that changes this file, the packaging or the updater builds and checks the zips, and makes no release.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "tools/package-release.sh", "tools/update.*"]
+    paths: [".github/workflows/release.yml", "tools/package-release.sh", "tools/update.*", "tools/https-check.fs", "src/net.c"]
 
 permissions:
   contents: read   # (the build jobs run a pull request's code: they get a token that can't write; the release job can)
@@ -29,12 +29,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Libraries
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev ninja-build patchelf zip
-      # (22.04's libmimalloc-dev, 2.0.5, has no CMake config for find_package: a release of it built here, its commit checked)
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev ninja-build patchelf zip
+      # OpenSSL and mimalloc: their latest releases built here, each at its tag's commit (a tag can move), and brought in
+      # the zip (lib/) - not the system's, so the program has the same on every distribution, and the latest. OpenSSL's
+      # own folder (OPENSSLDIR) is one no system has: it reads no distribution's openssl.cnf, made for another
+      # OpenSSL; the trusted certificates are found by the program (net.c's trust_system).
+      - name: OpenSSL
+        run: |
+          git clone -q --branch openssl-4.1.1 --depth 1 https://github.com/openssl/openssl.git /tmp/openssl
+          test "$(git -C /tmp/openssl rev-parse HEAD)" = e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39
+          cd /tmp/openssl && ./Configure --prefix=$HOME/openssl --libdir=lib --openssldir=/nonexistent/clankforth-ssl \
+            shared no-tests no-docs >/dev/null
+          make -j"$(nproc)" >/dev/null && make install_sw >/dev/null
       - name: mimalloc
         run: |
-          git clone -q --branch v2.1.9 https://github.com/microsoft/mimalloc.git /tmp/mimalloc
-          test "$(git -C /tmp/mimalloc rev-parse HEAD)" = a3070dc57fa03a43cae9079a2a879a66cec8f715   # (v2.1.9's commit: a tag can move)
+          git clone -q --branch v3.7.2 https://github.com/microsoft/mimalloc.git /tmp/mimalloc
+          test "$(git -C /tmp/mimalloc rev-parse HEAD)" = d152301e379fd5040408a9a1f60b4b0db9811ab4
           cmake -S /tmp/mimalloc -B /tmp/mimalloc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMI_BUILD_TESTS=OFF \
             -DMI_BUILD_OBJECT=OFF -DCMAKE_INSTALL_PREFIX=$HOME/mimalloc
           cmake --build /tmp/mimalloc/build && cmake --install /tmp/mimalloc/build
@@ -49,7 +59,9 @@ jobs:
       - name: Build
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLANKFORTH_WERROR=ON
-          -DCMAKE_PREFIX_PATH=$HOME/mimalloc -DCMAKE_BUILD_RPATH=$HOME/mimalloc/lib && cmake --build build
+          -DOPENSSL_ROOT_DIR=$HOME/openssl -DCMAKE_PREFIX_PATH=$HOME/mimalloc
+          "-DCMAKE_BUILD_RPATH=$HOME/openssl/lib;$HOME/mimalloc/lib" && cmake --build build
+          && ldd build/clankforth | grep -E "libssl.so.4 => $HOME/openssl/lib/"
       - name: Test
         run: cd build && ctest --output-on-failure
       - name: Package
@@ -60,6 +72,9 @@ jobs:
           ./clankforth --version
           mkdir work && printf ': hello ( -- ) ." hello from work" cr ;\nhello bye\n' > work/main.fs
           ./clankforth work/main.fs
+          ldd clankforth | grep -E "libssl|libcrypto|libmimalloc"
+          ldd clankforth | grep -E "libssl|libcrypto|libmimalloc" | grep -qv "$PWD/lib/" && exit 1
+          ./clankforth "$GITHUB_WORKSPACE/tools/https-check.fs"   # (a public site's certificate verified: the system's found)
       # (the zip's updater: to a release before it, then the folder that release's - the project's files left there)
       - name: The updater
         env:
@@ -104,6 +119,9 @@ jobs:
     needs: windows
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
       - uses: actions/download-artifact@v4
         with:
           name: windows-x86_64
@@ -113,6 +131,8 @@ jobs:
           Expand-Archive (Get-Item clankforth-*.zip) -DestinationPath .
           $dir = (Get-ChildItem -Directory -Filter clankforth-*-windows-x86_64).FullName
           & "$dir\clankforth.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$dir\clankforth.exe" src\tools\https-check.fs   # (a public site's certificate verified: Windows's store read)
           if ($LASTEXITCODE -ne 0) { exit 1 }
       # (update.cmd: Windows PowerShell 5.1's, as a user without pwsh runs it - to a release before it, the project's
       #  files left there)
