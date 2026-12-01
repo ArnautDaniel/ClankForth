@@ -241,6 +241,19 @@ testing pages opened and never joined: no more of them waiting than live-waiting
     actors-alive {: before :}  n 0 do  get-page  loop  settles
     actors-alive before -  most to live-waiting-max ;
 T{ 10 opened-unjoined 3 <= -> true }T
+testing ... and no more of one client's than live-waiting-per-client (its key live-client's: the address, by default)
+: client-unjoined ( n -- waiting )   \ so many asked for by one client, none joined, the node's own limit high
+    live-waiting-per-client {: n each :}  2 to live-waiting-per-client
+    actors-alive {: before :}  n 0 do  get-page  loop  settles
+    actors-alive before -  each to live-waiting-per-client ;
+T{ 6 client-unjoined 2 <= -> true }T
+variable clients-made
+: each-another ( req -- s len )   \ (every request a client of its own: none of them past its limit)
+    drop  1 clients-made +!  clients-made @ s" client {}" format ;
+' each-another is live-client
+T{ 6 client-unjoined -> 6 }T
+' client-address is live-client
+50 to live-join-ms  T{ waits  -> }T  60000 to live-join-ms   \ (those six gone: the tests after count from none)
 
 testing in-live-page? from an actor that isn't a page: false, not an error (its state another type, or none); actor-type
 message ask-page ( -- )

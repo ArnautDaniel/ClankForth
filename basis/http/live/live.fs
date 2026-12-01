@@ -16,6 +16,10 @@ USING: actors net http http.websocket html json jsondb crypto crypto.tokens acce
 
 60000 value live-join-ms   \ a page whose script hasn't joined it in this long goes (a bot's, a page with no script)
 10000 value live-waiting-max   \ pages opened since a page was, more than this: it goes if nothing has joined it yet
+16 value live-waiting-per-client   \ pages one client opened since a page of its was, more than this: it goes, unjoined
+\ what a client is known by, for live-waiting-per-client: its address - a program whose pages need signing in says
+\ the user's (docs/live.md: `session-user`, the address for none): an address is a whole office behind its proxy
+defer live-client ( req -- s len )   ' client-address is live-client
 4000 value live-check-ms   \ a socket's upgrade asking its page (on any node) whether it is one: so long for an answer
 10000 value live-mount-ms  \ a page that hasn't rendered in this long: its request answered 500
 
@@ -428,13 +432,34 @@ list rescue-all constant opened-pages   shared-variable opened-at
         at opened-pages length < if  at opened-pages nth to old  page at opened-pages nth!  else  page opened-pages push  then
         at 1+ opened-at ! ;] atomically
     old nobody <> if  old alive? if  old send live-unjoined  then  then ;
+\ ... and each client's last live-waiting-per-client pages: one asking for page after page and joining none (the
+\ node's ring is ten thousand pages - each holding what its mount read: one client's 248 pages were 2 GB) has its
+\ oldest told to go as it opens more. By the client's s-hash (its text kept nowhere): the pages it opened last.
+<map> rescue-all constant client-pages
+: forget-gone-clients ( -- )   \ (those whose pages are all gone: not kept for ever - when there are many)
+    client-pages keys [: {: k :}
+        k client-pages at drop {: l :}
+        l [: alive? ;] any? 0= if  k client-pages delete-at  l dispose  then ;] each ;
+: client-opened ( page key -- olds )   \ (its pages past the client's limit, the oldest: to be told to go)
+    {: page key | l :}
+    key client-pages at 0= if  list rescue-all  dup key client-pages at!  then  to l
+    l [: alive? ;] filter {: kept :}   \ (those gone since: not counted)
+    page kept push
+    kept length live-waiting-per-client 1 max - 0 max {: past :}
+    kept past head
+    kept past tail rescue-all key client-pages at!  l dispose ;
+: client-page-opened ( page req -- )
+    {: page r | olds :}  r live-client s-hash {: key :}
+    [:  client-pages map-size live-waiting-max >  if  forget-gone-clients  then
+        page key client-opened to olds ;] atomically
+    olds [: {: old :}  old alive? if  old send live-unjoined  then ;] each ;
 \ a view's GET: its page actor spawned, mounted and rendered - the whole page the answer
 : open-page ( req view -- )
     {: r v | page t0 p :}
     r params-of to p
     v request>> ?dup if  r p rot execute 0= if  exit  then  then
     live-page live-state s" live" spawn to page
-    page page-opened
+    page page-opened  page r client-page-opened
     p v page send live-start
     ms-now to t0
     begin
