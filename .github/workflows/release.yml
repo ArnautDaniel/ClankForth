@@ -76,13 +76,14 @@ jobs:
           ldd clankforth | grep -E "libssl|libcrypto|libmimalloc"
           ldd clankforth | grep -E "libssl|libcrypto|libmimalloc" | grep -qvE "$PWD/(\./)?lib/" && exit 1   # (each the zip's)
           ./clankforth "$GITHUB_WORKSPACE/tools/https-check.fs"   # (a public site's certificate verified: the system's found)
-          # (no transparent huge pages under the bundled mimalloc: on them, each node's few hundred KB held megabytes)
+          # (no transparent huge pages under the bundled mimalloc: on them, each node's few hundred KB held megabytes -
+          #  122 MiB on 12 nodes. A page or two the kernel merges on its own (khugepaged) is no such thing: 8 MiB at most)
           BENCH_PORT=8199 ./clankforth "$GITHUB_WORKSPACE/bench/http/server.fs" -- 4 & pid=$!
           sleep 3
           huge=$(awk '/AnonHugePages/ { s += $2 } END { print s + 0 }' /proc/$pid/smaps)
           echo "4 nodes idle: $(awk '/VmRSS/ { print $2 }' /proc/$pid/status) KiB resident, huge pages $huge KiB"
           kill $pid
-          test "$huge" = 0
+          test "$huge" -le 8192
       # (the zip's updater: to a release before it, then the folder that release's - the project's files left there)
       - name: The updater
         env:

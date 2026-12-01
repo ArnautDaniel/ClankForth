@@ -171,8 +171,15 @@ live-close
    any actor by its address. The script sends the secret first too: the socket is that page's from then. The page's
    GET answer is `Cache-Control: no-store`. A page whose script
    doesn't join in `live-join-ms` (60 s: a bot's) goes - sooner if `live-waiting-max` (10000) pages have been opened
-   on its node since (a GET costs a client nothing: the pages waiting for a join are no more than that, about 3 KB
-   each); one whose mount hasn't rendered in `live-mount-ms` (10 s) is
+   on its node since (a GET costs a client nothing: the pages waiting for a join are no more than that), or if its
+   client has opened `live-waiting-per-client` (16) more since. A page holds what its mount read - megabytes, for a
+   big one - so one signed-in client asking for page after page and joining none held a node's memory; now it holds
+   its last 16. A client is what `live-client ( req -- s len )` says: its address by default (an office behind one
+   proxy is one address - keep the limit generous), and a program whose pages need signing in says the user's -
+   `: page-client ( req -- s len )  {: r :}  r sessions session session-user 0= if  r client-address  then ;` and
+   `' page-client is live-client`. The limits are values: `20000 to live-join-ms`,
+   `4 to live-waiting-per-client` (a value is read by its name, not `@`). One whose mount hasn't rendered in
+   `live-mount-ms` (10 s) is
    killed, its GET answered 500. The socket may land on another node than the page: its
    owner is the page, wherever it is.
 3. Events go in, the regions that changed come back: `{"r": [["id", "<html>"], ...], "redirect": "..."}`.
