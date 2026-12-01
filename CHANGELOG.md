@@ -9,6 +9,21 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.10 - 2026-12-01
+
+- **mimalloc without transparent huge pages: a server a quarter the size** - mimalloc 3 asks for huge pages for its
+  arena, and each node's thread has pages of its own: on 2 MiB pages a node's few hundred KB of them held megabytes,
+  and an idle server grew for a minute as they filled. The `clankforth` program turns them off (`allow_thp`, where
+  its mimalloc is 3.x). Measured, the HTTP benchmark's server (bench/http/server.fs) on 12 nodes: idle 121 MiB, now
+  30 (and no longer 141 a minute later); holding 3000 connections 97, now 34; after 200,000 requests 101, now 33.
+  One node: idle 21 MiB, now 10. The server's CPU a request the same (31 us on 12 nodes, either way). The release
+  checks its packaged program has no huge pages. A host that links mimalloc 3 and calls `forth_memory_steady()` has
+  this too (docs/hosts.md); nothing to change.
+- **bench/http/memory.py** - a server's memory idle, holding connections, and after a load, for clankforth, Node and
+  Bun alike (only Python needed). On this machine, 12 workers each: clankforth 30 / 34 / 33 MiB, Node 648 / 755 /
+  913; one process: clankforth 10 / 16 / 15, Bun 33 / 40 / 42, Node 49 / 106 / 155. A connection: clankforth 1.4
+  KiB, Bun 2.3, Node 19 to 36.
+
 ## 0.10.9 - 2026-12-01
 
 - **The Linux zips bring the latest OpenSSL and mimalloc** - OpenSSL 4.1.1 and mimalloc 3.7.2, built for the release

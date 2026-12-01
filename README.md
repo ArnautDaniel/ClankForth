@@ -56,7 +56,9 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
   WebSockets (each socket an actor), static files, gzip, cookies and sessions, CSRF, rate limits, uploads, HTTPS
   (OpenSSL), a client. Signing in by OpenID Connect - Entra ID - with roles per route (`http.oidc`); health,
   readiness, metrics and JSON request logs (`http.ops`). Bounded against what the internet sends: limits on heads,
-  bodies, connections and what waits to go, and a fuzzer over its parsers.
+  bodies, connections and what waits to go, and a fuzzer over its parsers. Small: an open connection about 1.4 KiB,
+  a node (a core's) about 1.2 MiB - a server on 12 cores idle in 30 MiB, holding 3000 connections in 34, where
+  Node's 12 workers take 650 and 755 (`bench/http/memory.py`).
 - **Pages** ([docs/html.md](docs/html.md), [docs/live.md](docs/live.md)): HTML as Forth words or templates, and live
   views - each open page an actor, its events over a WebSocket, only the regions that changed sent back.
   `examples/work-queue.fs` is a whole app.
