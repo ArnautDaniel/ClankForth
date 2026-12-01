@@ -73,7 +73,7 @@ jobs:
           mkdir work && printf ': hello ( -- ) ." hello from work" cr ;\nhello bye\n' > work/main.fs
           ./clankforth work/main.fs
           ldd clankforth | grep -E "libssl|libcrypto|libmimalloc"
-          ldd clankforth | grep -E "libssl|libcrypto|libmimalloc" | grep -qv "$PWD/lib/" && exit 1
+          ldd clankforth | grep -E "libssl|libcrypto|libmimalloc" | grep -qvE "$PWD/(\./)?lib/" && exit 1   # (each the zip's)
           ./clankforth "$GITHUB_WORKSPACE/tools/https-check.fs"   # (a public site's certificate verified: the system's found)
       # (the zip's updater: to a release before it, then the folder that release's - the project's files left there)
       - name: The updater
