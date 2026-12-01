@@ -6,7 +6,7 @@ Collections of JSON values by id, held in memory; every change written to a log 
 (fsync) before it is answered; the log folded into a snapshot as it grows.
 
 ```forth
-USING: actors json json.query jsondb ;
+USING: actors http json json.query jsondb ;
 s" data" db-open constant db                        \ the folder: made if it isn't there, read if it is
 s" email" s" users" db db-unique drop               \ an index: by a field, one record a value
 

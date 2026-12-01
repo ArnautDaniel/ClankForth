@@ -18,7 +18,7 @@ database, SQL Server. An improvement here (error reports, safety checks, speed) 
   `format`, UTF-8, `throw`.
 - Objects known by a reference (no address, no number read from text), freed by a scratch region (`with-scratch`), with their actor, or by `dispose`.
 - Tasks: each running piece of Forth has its own stacks, and its own `base`, last error and `task-variable`s;
-  `yield`, `wait`; `[: ... ;] atomically` for a short look at what they share.
+  `yield`, `sleep-ms`; `[: ... ;] atomically` for a short look at what they share.
 - Defined behaviour: sums wrap round, as Forth's do; every address a script reaches is checked.
 
 [docs/forth.md](docs/forth.md) is the language.

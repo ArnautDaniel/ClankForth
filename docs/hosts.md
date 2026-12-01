@@ -158,8 +158,8 @@ and may read its `body`; a host that leaves the stacks as it found them reads `f
   memory a host lent (`forth_guard`) is checked by the primitive, as before.
 - `CLANKFORTH_CODE_MAP=file` in the environment lists each definition's machine code for a profiler
   (docs/debugging.md): off unless set.
-- **Apps**: http's `parse-headers ( a n m -- flag )` takes a head's text after its first line (`a n rest-lines`),
-  not a list of its lines; `fields>map` is the primitive under it. Nothing else of http's, json's or sql's changed
+- **Apps**: http's `parse-headers ( seq m -- flag )` takes a head's lines after its first as a string (a slice:
+  `lines-after`), not a list of its lines; `fields>map` is the primitive under it. Nothing else of http's, json's or sql's changed
   its stack effect.
 
 ## 0.6.1: actor-slow (rebuild)
@@ -322,8 +322,7 @@ it off at run time, to tell whether a fault is the backend's.
 A host may run many `Forth`s, each on one thread (docs/actors.md, "Nodes"): their actors message each other's, and
 each runs alone, as one always has. A host that lets scripts `start-node` gives them its words with
 `forth_set_node_setup(f, setup)` - the function it binds its own with - and a server's loop with nothing to do waits
-in `forth_node_wait(f, ms)` for what other nodes send. The system links the platform's threads (POSIX; without them
-there is one node). The state that was the process's - the crash report's Forth, `backtrace`'s buffer - is each
+in `forth_node_wait(f, ms)` for what other nodes send. The system links the platform's threads (POSIX). The state that was the process's - the crash report's Forth, `backtrace`'s buffer - is each
 thread's now.
 
 ## Many actors, supervision across nodes: what changed for a host

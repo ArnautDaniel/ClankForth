@@ -2,7 +2,7 @@
 
 TCP sockets and clock timers for scripts whose host gives them (`forth_net`: the `clankforth` tool does). Each
 socket is an **actor's**, and what happens on it comes to that actor as a message, like everything else an actor
-hears. Nothing blocks: an event loop waits for the sockets, the timers and other nodes' messages, and the frames run
+hears. Nothing blocks: an event loop waits for the sockets, the timers and other nodes' messages, and the rounds run
 in between. `USING: actors net ;`
 
 ```forth
@@ -25,7 +25,7 @@ and goes. The `http` vocabulary (docs/http.md) is the whole of one: requests rea
 |---|---|
 | `net-accepted ( listener conn -- )` | a connection came to a listener: the new connection, its listener's actor's |
 | `net-received ( conn -- )` | bytes came: `net-input` has them (all not yet taken) |
-| `net-closed ( conn -- )` | the other end closed, or an error ended it (after a last `net-received`); its handle names nothing after this handler's frame - but for a clean end of input (the other end shut its sending): what is written to it before then, or a `net-close` then, still goes out first |
+| `net-closed ( conn -- )` | the other end closed, or an error ended it (after a last `net-received`); its handle names nothing after this handler - but for a clean end of input (the other end shut its sending): what is written to it before then, or a `net-close` then, still goes out first |
 | `net-connected ( conn -- )` | `connect`'s connection is made (one that can't be: `net-closed`) |
 | `timer-fired ( timer -- )` | `after`'s time has come |
 
@@ -42,7 +42,7 @@ An actor that doesn't handle one of them doesn't hear it (they are the kernel's 
   error, as is one this machine hasn't (`Cannot assign requested address`).
 - `repl-listen ( port -- listener )`: a repl on this machine's port (127.0.0.1 only: whoever connects runs any code) -
   each connection a session whose lines run as the prompt's, answered line by line (docs/debugging.md). No actor's: the
-  loop (`serve`, a host's forth_net_poll) runs its lines between frames.
+  loop (`serve`, a host's forth_net_poll) runs its lines between rounds.
 - `connect ( host n port -- conn )`: to a name or an address. The name is looked up now (that waits); the connection
   is made as the loop runs - to its addresses in turn, one refused (an IPv6 one with no one there) the next tried.
 - `net-write ( a n conn -- )`: the bytes are kept and sent as the socket takes them. To a connection ended or closing:
@@ -85,7 +85,7 @@ An actor that doesn't handle one of them doesn't hear it (they are the kernel's 
 - `after-together ( ms step -- timer )`: as `after`, at the clock's next multiple of `step` ms once ms have gone by.
   Timers so set fire together: a thousand actors that each do a little every so often (a websocket's ping) wake the
   node once for all of them, not a thousand times.
-- `net-waits ( -- s len )`: how this build waits for its sockets - "epoll", "iocp" or "poll" (Many connections,
+- `net-waits ( -- s len )`: how this build waits for its sockets - "epoll" (Linux) or "iocp" (Windows) (Many connections,
   below). A new string.
 - `serve ( -- )`: the loop - a round (what can run, runs: the tasks' turns, the actors' messages and handlers), then
   a wait for what comes - until `bye`. From the interpreter: a program's last line. The wait ends with a socket, a

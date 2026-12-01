@@ -137,12 +137,14 @@ OpenMizzurna are two.
 - **Lent memory** (`forth_guard`: memory the host gives the scripts with a known end - OpenMizzurna's library
   files): in a debug build (`memory-checked?` true) a fetch or store that reaches past its end is an error
   naming it (`past the end of cdbin/027_4/0.bin (its 4 bytes): 1 at byte 8`), not a quiet read of whatever lies
-  beyond; padded by the host (its `span`), an overrun lands where it is seen. A release (`NDEBUG`) doesn't check.
+  beyond; padded by the host (its `span`), an overrun lands where it is seen. A release (`NDEBUG`) doesn't check
+  lent memory's ends - only that: what every build checks (a number, an object, a reach past the dictionary's end:
+  The model, above) it checks as ever.
 - **Looking**: `see name` decompiles a word, `see-xt ( xt -- )` any token (a quotation, a handler).
   `with-output ( xt -- s )` runs xt with what it prints gathered into a new string (an error in it: what it printed
   goes out, and the error goes on). `>body` of a word with no data - a primitive, a colon definition - is an error
   (`to` and `is` take a value's, a deferred word's). docs/debugging.md: looking into a running system.
-- **The version**: `clankforth-version ( -- addr len )` says it (`0.10.7`), as `clankforth --version` does; what
+- **The version**: `clankforth-version ( -- addr len )` says it (`0.10.8`), as `clankforth --version` does; what
   each version changed is in CHANGELOG.md.
 
 ## Stack effects (as in Factor)
@@ -442,7 +444,7 @@ words, and what one makes is **of the kind it was given** - `map` over a string 
   relies on that; one is built (`build`, below), or made of another (`map`, `append`, `like` ...), and its bytes are
   changed as bytes (`<bytes> like`, then `nth!`). Lists and bytes change and grow.
 - walking (prelude.fs): `each ( seq xt -- )`, `map ( seq xt -- seq' )`, `filter`, `reduce ( seq acc xt -- acc' )`,
-  `find ( seq xt -- x true | false )`, `find-index ( -- i | -1 )`, `any? all? count` (`all?` and `any?` look no
+  `find ( seq xt -- x true | false )`, `find-index ( seq xt -- i | -1 )`, `any? all? count` (`all?` and `any?` look no
   further than the item that settles it), `each-index ( seq xt -- )` and `map-index` (xt `( x i -- ... )`). The code
   runs on the stack as its caller left it, the item on top: `0 l [: + ;] each` adds the items to the 0. Right after
   a quotation in a definition (`[: dup * ;] map`) every one of them is compiled as the walk itself, round the
@@ -645,7 +647,7 @@ Each of these has cost someone time:
 - **No word can be defined while another is being compiled** (`: a [ 5 constant b ] ;`): its header would land
   in the middle of the definition's code. It is an error; define it before.
 - **Control words compile only inside a definition**: `if`, `do`, `?do`, `case`, `begin` at the top
-  of a file or at `--eval` are an error ("only inside a definition"). Wrap them: `: go ... ; go`. One ended by
+  of a file or at the prompt are an error ("only inside a definition"). Wrap them: `: go ... ; go`. One ended by
   another's word - `do ... then`, `begin ... loop`, `if ... again`, `endof` with no `of` - is an error as it compiles
   (it patched a branch into whatever was on the stack, and the word crashed as it ran).
 - **A quotation using its word's locals lasts only while the word runs**: a closure, in the word's frame. Keep or

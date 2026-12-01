@@ -9,6 +9,26 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.8 - 2026-12-01
+
+The docs checked against the code (the code taken as right). Nothing changed in the code.
+
+- **What was wrong, fixed**: `parse-headers` takes a string, `( seq m -- flag )` (hosts.md said `a n`);
+  `find-index ( seq xt -- i | -1 )`; a handler may wait inside `catch` (actors.md said not - tests/test_core.fs and
+  test_actors.fs wait there); `memory-checked?` governs only the ends of memory a host lends - every build checks the
+  rest; `net-waits` says "epoll" or "iocp", never "poll"; the tool has no `--eval`; README's tasks `yield` and
+  `sleep-ms` (`wait` is the `frames` vocabulary's, a game host's); net.md's loop runs rounds, not frames.
+- **Builds that are no more**: no "a build with OpenSSL", "without POSIX threads", "without the checker", or
+  `-DCLANKFORTH_FOREIGN=OFF` - one build has them all (http.md, libraries.md, actors.md, hosts.md, c.md).
+- **Examples that run as written**: four whose own `USING:` missed a vocabulary (http.md's client, jsondb.md's,
+  live.md's, sql.md's); live.md's queue opens its database and router, and its query is `json.query`'s (it was JSON
+  text put together by hand).
+- **libraries.md's table**: `money` and `crypto.totp` listed.
+- **tests/test_sqlite.fs: the lock tests wait for the lock** - the writer was sent two turns after the holder and
+  hoped it held the lock by then; the holder's write is a worker's job, and on Windows's runners the writer's
+  sometimes got to SQLite first (twice in four runs): the test failed with "not a string: 0". The holder now says
+  when its first write is done, and the writer is sent after that.
+
 ## 0.10.7 - 2026-12-01
 
 - **An updater in each release's zip** - `update.sh` (Linux), `update.cmd` and `update.ps1` (Windows) bring the
