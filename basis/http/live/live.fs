@@ -136,6 +136,7 @@ state: live-state
     cell field lp-params     \ its mount's params (a copy): a patch's are these with the new query
     cell field lp-path       \ the path it was opened at (a string): a patch elsewhere is a new page
     cell field lp-patch      \ (a render's) the URL the browser is to show - live-patch's - 0 none
+    cell field lp-stream     \ the streams' changes not yet sent (a list of stream-op), 0 none
 end-state
 
 \ the running actor is a live page (a word a view's code and the code under it share - a log line's, a helper's - may
@@ -273,6 +274,56 @@ task-variable capture   \ (a test's render: each region's HTML as JSON, "id": "h
 : keep-region ( inner id n b -- )   \ (the bytes copied in: a region's HTML is its render's, gone after it)
     {: s ia in b :}  b b-length if  s" ,"  else  s" {"  then  b b-append
     ia in >string drop >json b b-append  s" :" b b-append  s >json b b-append ;
+\ ---- streams: a list whose items the page doesn't keep (a feed, a log, a long table) ----
+\ An item is one element, its id its own (`<li id="msg-7">`): inserted it is put at the end (or the top), or where
+\ one of that id is (its new drawing); deleted by its id. Each change goes to the browser with the page's next
+\ answer - before its socket joins (a mount's), drawn in the page's HTML instead - and the page keeps none of them:
+\ the browser keeps the list, across every drawing of the region round it.
+TUPLE: stream-op  kind container text top ;   \ (kind: 0 insert - text the item's HTML; 1 delete - text its id; 2 reset)
+<PRIVATE
+: stream-op! ( kind container n text top -- )
+    {: k ca cn t top :}  lp-stream @ 0= if  list rescue-actor lp-stream !  then
+    k  ca cn >string drop  t  top  <stream-op> rescue-actor  lp-stream @ push ;
+: inserts-for ( a n -- l )   \ (the queue's inserts into that container, taken off it: drawn in the page's HTML)
+    {: ca cn | taken kept :}  list to taken  list to kept
+    lp-stream @ ?dup if
+        [: {: op :}  op kind>> 0=  op container>> string ca cn s= and if  op taken push  else  op kept push  then ;] each
+        kept rescue-actor  lp-stream @ list-free  lp-stream !
+    then  taken ;
+PRIVATE>
+\ in a render: the container - its id - of a stream (a <ul>, a <tbody>: tag n, the element it is)
+: stream-region ( id n tag n -- )
+    {: ia in ta tn :}  ?page
+    s" <" raw  ta tn raw  s\"  id=\"" raw  ia in %escaped  s\" \" live-stream>" raw
+    build-at {: built from :}
+    lp-ws @ 0= if   \ (not joined yet: what was inserted drawn here - at the top, before the rest)
+        ia in inserts-for {: l :}
+        l [: {: op :}  op top>> if  op text>> string raw  then ;] each
+        l [: {: op :}  op top>> 0= if  op text>> string raw  then ;] each
+    then
+    built body-build @ = if   \ (its items no part of the frame, as a region's contents aren't - drawn or not, the
+        build-at nip {: till :}  from holes @ push  till from - holes @ push   \  frame is the same before the join and after)
+    then
+    s" </" raw  ta tn raw  s" >" raw ;
+\ in a handler: an item drawn by xt ( -- ) - one element, with its id - put at the stream's end (top: its start), or in
+\ place of the one of that id
+: stream-insert ( xt container n -- )  {: xt ca cn :}  ?page  0 ca cn xt html false stream-op! ;
+: stream-insert-top ( xt container n -- )  {: xt ca cn :}  ?page  0 ca cn xt html true stream-op! ;
+: stream-delete ( item-id n -- )  {: ia in :}  ?page  1 s" " ia in >string drop false stream-op! ;
+: stream-reset ( container n -- )
+    {: ca cn :}  ?page  ca cn inserts-for list-free   \ (what waited to go into it: gone with it)
+    2 ca cn s" " >string drop false stream-op! ;
+<PRIVATE
+: %stream-ops ( -- )   \ (the changes, as the answer's "s": [["i", container, html, top?], ["d", id], ["c", container]])
+    s\" ,\"s\":[" %s
+    lp-stream @ [: {: op i :}  i if  s" ," %s  then
+        op kind>> case
+            0 of  s\" [\"i\"," %s  op container>> >json %s  s" ," %s  op text>> >json %s  op top>> if  s" ,1]"  else  s" ,0]"  then %s  endof
+            1 of  s\" [\"d\"," %s  op text>> >json %s  s" ]" %s  endof
+            s\" [\"c\"," %s  op container>> >json %s  s" ]" %s
+        endcase ;] each-index
+    s" ]" %s ;
+PRIVATE>
 : region ( id n xt -- )
     {: ia in xt | inner digest :}  ?page
     1 lp-regions +!
@@ -396,15 +447,17 @@ task-variable answer-n   \ (an event's answer) the number the browser gave the e
         s" [" b b-append  s" live-root" >string drop >json b b-append  s" ," b b-append  body >json b b-append
         s" ]" b b-append
     then
-    b b-length 0=  lp-redirect @ 0= and  lp-patch @ 0= and  answering @ 0= and if  exit  then
+    b b-length 0=  lp-redirect @ 0= and  lp-patch @ 0= and  lp-stream @ 0= and  answering @ 0= and if  exit  then
     false answering !
     [:  s\" {\"r\":[" %s  b b-data %s  s" ]" %s
         answer-n @ ?dup if  s\" ,\"n\":" %s  1- %n  then
         lp-redirect @ ?dup if  s\" ,\"redirect\":" %s  >json %s  then
         lp-patch @ ?dup if  s\" ,\"patch\":" %s  >json %s  then
+        lp-stream @ if  %stream-ops  then
         s" }" %s ;] build {: m :}
     lp-redirect @ ?dup if  dispose  0 lp-redirect !  then
     lp-patch @ ?dup if  dispose  0 lp-patch !  then
+    lp-stream @ ?dup if  list-free  0 lp-stream !  then   \ (sent: the page keeps none of it)
     m string lp-ws @ ws-send ;
 
 : start ( params view -- )   \ mounted, rendered: the whole page to whoever asked
@@ -801,7 +854,17 @@ PRIVATE>
     var drawn = inside && 'defaultValue' in focus ? focus.defaultValue : null;
     var start = null, end = null;
     if (inside) { try { start = focus.selectionStart; end = focus.selectionEnd; } catch (e) {} }
+    var streams = {};   /* a stream's items: the browser's, kept through every drawing of what is round them */
+    el.querySelectorAll('[live-stream][id]').forEach(function (s) {
+      var f = document.createDocumentFragment();
+      while (s.firstChild) f.appendChild(s.firstChild);
+      streams[s.id] = f;
+    });
     el.innerHTML = html;
+    Object.keys(streams).forEach(function (id) {
+      var s = document.getElementById(id);
+      if (s && el.contains(s)) s.replaceChildren(streams[id]);
+    });
     keepTyped(el, typed);
     keepOpen(el, opened);
     if (key) {
@@ -817,8 +880,22 @@ PRIVATE>
       }
     }
   }
+" %
+" function streamOp(o) {   /* [i, container, html, top] - an item put in (in place of its id's); [d, id]; [c, container] */
+    if (o[0] === 'd') { var gone = document.getElementById(o[1]); if (gone) gone.remove(); return; }
+    var c = document.getElementById(o[1]);
+    if (!c) return;
+    if (o[0] === 'c') { c.replaceChildren(); return; }
+    var t = document.createElement('template');
+    t.innerHTML = o[2];
+    var item = t.content.firstElementChild, old = item && item.id ? document.getElementById(item.id) : null;
+    if (!item) return;
+    if (old && old.parentNode === c) old.replaceWith(item);
+    else if (o[3]) c.prepend(item); else c.append(item);
+  }
   function apply(m) {
     (m.r || []).forEach(function (r) { var el = document.getElementById(r[0]); if (el) swap(el, r[1]); });
+    (m.s || []).forEach(streamOp);
     if (m.n !== undefined) done(m.n);
     if (m.patch) {   /* (live-patch in a handler: the URL shown follows) */
       var u = new URL(m.patch, location.href);

@@ -87,4 +87,16 @@ T{ s" shown" live-region s" <p>read 7</p>" s=  s" tab" live-region s" <p>second<
 T{ s" tab" tested-state json-string@ drop s" second" s= -> true }T   \ (set by its event, not its load: kept)
 live-close
 
+testing a stream tested: what is inserted drawn in the next look (a tested page has no socket), and not kept
+: s-render ( -- )  s" feed" s" ul" stream-region ;
+: s-post ( v -- )  drop  [: <li  s" n1" id=  s" news" text  li> ;] s" feed" stream-insert ;
+live-view streamed  render: s-render  event: post s-post  end-live-view
+json-null streamed live-open
+T{ live-body s\" <ul id=\"feed\" live-stream></ul>" s-find 0>= -> true }T
+json-null s" post" live-do
+T{ live-body s\" <li id=\"n1\">news</li>" s-find 0>= -> true }T
+live-look
+T{ live-body s\" <ul id=\"feed\" live-stream></ul>" s-find 0>= -> true }T   \ (drawn once: the page keeps none)
+live-close
+
 test-summary
