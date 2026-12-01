@@ -4268,11 +4268,10 @@ static int field_name_char(unsigned char c) {   /* (RFC 9110's tchar; not isalnu
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
            (c != '\0' && strchr("!#$%&'*+-.^_`|~", c) != NULL);
 }
-PRIM(p_fields_to_map) {
-    Map *m = map_arg(f, POP(), "fields>map");
-    Cell max = POP(), n = POP(), a = POP(), lines = 0;
-    size_t len, at = 0, end, i;
-    const char *s = text_at(f, a, n, "fields>map", &len);
+/* the lines put in m: 1, or 0 for lines that are no header fields (fields>map's, request-head's) */
+static int fields_into(Forth *f, Map *m, const char *s, size_t len, Cell max) {
+    Cell lines = 0;
+    size_t at = 0, end, i;
 
     for (; len > 0; at = end + 2) {
         const char *line = s + at, *colon, *v, *v_end;
@@ -4284,8 +4283,7 @@ PRIM(p_fields_to_map) {
         end = find_in(s, len, "\r\n", 2, at);
         colon = memchr(line, ':', end - at);
         if (++lines > max || colon == NULL || colon == line) {
-            PUSH(0);
-            return;
+            return 0;
         }
         name_len = (size_t)(colon - line);
         if (name_len > sizeof(small)) {
@@ -4295,8 +4293,7 @@ PRIM(p_fields_to_map) {
             unsigned char c = (unsigned char)line[i];
 
             if (!field_name_char(c)) {
-                PUSH(0);
-                return;
+                return 0;
             }
             name[i] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
         }
@@ -4325,7 +4322,150 @@ PRIM(p_fields_to_map) {
             break;
         }
     }
-    PUSH(-1);
+    return 1;
+}
+PRIM(p_fields_to_map) {
+    Map *m = map_arg(f, POP(), "fields>map");
+    Cell max = POP(), n = POP(), a = POP();
+    size_t len;
+    const char *s = text_at(f, a, n, "fields>map", &len);
+
+    PUSH(fields_into(f, m, s, len, max) ? -1 : 0);
+}
+
+/* request-head ( a n hmax lines m -- method path query version h length kind ) an HTTP request's head at the start
+ * of the text: kind 0 not all there yet, -status what is wrong with it (400, 431 - longer than hmax - or 501), 1 a
+ * body of length bytes to come after it (Content-Length's; 0 for none), 2 a body in chunks; h the head's bytes, its
+ * blank line too. Its header fields are put in m (at most `lines` of them: fields>map's); method, path, query (0:
+ * none) and version are new strings - 0 all four but for kinds 1 and 2. What http's request-at did in Forth - the
+ * line cut at its two blanks, its target a path, its version 1.1 or 1.0 whole, its lines CR LF's alone (crlf-lines?),
+ * a Host said once and plain (HTTP/1.1 must say one), Transfer-Encoding chunked alone and not to 1.0, Content-Length
+ * decimal digits alone - as one pass of C: a fifth of a request's instructions, in Forth. */
+#define REQUEST_BLANK_LINE "\r\n\r\n"
+#define REQUEST_BLANK_BYTES 4
+#define LENGTH_DIGITS_MAX 15   /* a Content-Length of more digits is no length a body here can have (http's too) */
+#define HTTP_VERSION_BYTES 8   /* "HTTP/1.1" */
+static int lines_clean(const char *s, size_t len) {   /* (crlf-lines?'s: no NUL, no CR but before LF, no LF but after CR) */
+    const char *end = s + len, *p;
+
+    if (memchr(s, 0, len) != NULL) {
+        return 0;
+    }
+    for (p = s; (p = memchr(p, '\n', (size_t)(end - p))) != NULL; p++) {
+        if (p == s || p[-1] != '\r') {
+            return 0;
+        }
+    }
+    for (p = s; (p = memchr(p, '\r', (size_t)(end - p))) != NULL; p++) {
+        if (p + 1 >= end || p[1] != '\n') {
+            return 0;
+        }
+    }
+    return 1;
+}
+static const char *header_value(Forth *f, Map *m, const char *name, size_t *len) {   /* (NULL: not said) */
+    Key k = text_key(f, name, strlen(name));
+    Cell slot = map_slot(f, m, &k), v;
+
+    if (slot < 0) {
+        return NULL;
+    }
+    v = m->e[m->index[slot]].value;
+    *len = object_of(f, v)->size;
+    return object_arg(f, v, OBJ_STRING, "request-head");
+}
+static Cell request_head(Forth *f, const char *s, size_t len, Cell hmax, Cell lines, Map *m, Cell *out) {
+    size_t h = find_in(s, len, REQUEST_BLANK_LINE, REQUEST_BLANK_BYTES, 0), e, vl, i;
+    const char *sp1, *sp2, *target, *version, *v, *q;
+    size_t target_len;
+    int one_oh;
+
+    if (h >= len) {   /* (no blank line yet) */
+        return len > (size_t)hmax ? -431 : 0;
+    }
+    if (h > (size_t)hmax) {
+        return -431;
+    }
+    forth_worked(f, h, WORK_FAST);
+    if (!lines_clean(s, h)) {
+        return -400;
+    }
+    e = find_in(s, h, "\r\n", 2, 0);   /* (the request line: to its CR LF - the whole head, if it is all there is) */
+    if ((sp1 = memchr(s, ' ', e)) == NULL || (sp2 = memchr(sp1 + 1, ' ', (size_t)(s + e - sp1 - 1))) == NULL) {
+        return -400;
+    }
+    version = sp2 + 1;
+    vl = (size_t)(s + e - version);
+    if (vl != HTTP_VERSION_BYTES || (memcmp(version, "HTTP/1.1", vl) != 0 && memcmp(version, "HTTP/1.0", vl) != 0)) {
+        return -400;   /* (1.1 or 1.0, whole: not HTTP/1.1junk, nor a third blank and more) */
+    }
+    one_oh = version[7] == '0';
+    target = sp1 + 1;
+    target_len = (size_t)(sp2 - target);
+    if (target_len == 0 || target[0] != '/') {
+        return -400;
+    }
+    if (!fields_into(f, m, s + (e + 2 < h ? e + 2 : h), h - (e + 2 < h ? e + 2 : h), lines)) {
+        return -400;
+    }
+    if ((v = header_value(f, m, "host", &vl)) == NULL) {   /* (HTTP/1.1 must say its Host: RFC 9112, 3.2) */
+        if (!one_oh) {
+            return -400;
+        }
+    } else {
+        for (i = 0; i < vl; i++) {   /* (said twice - joined by ", " - or with a blank in it: no one host) */
+            if (v[i] == ',' || (unsigned char)v[i] < '!') {
+                return -400;
+            }
+        }
+    }
+    out[5] = 1;   /* kind */
+    out[4] = 0;   /* length */
+    if ((v = header_value(f, m, "transfer-encoding", &vl)) != NULL) {   /* (chunked alone: another isn't read) */
+        if (one_oh) {
+            return -400;   /* (1.0 has none: faulty, read no further) */
+        }
+        if (vl != 7 || strncasecmp(v, "chunked", vl) != 0) {   /* (the value as it is: no blank of any kind before it) */
+            return -501;
+        }
+        out[5] = 2;
+    } else if ((v = header_value(f, m, "content-length", &vl)) != NULL) {
+        Cell n = 0;
+
+        if (vl == 0 || vl > LENGTH_DIGITS_MAX) {
+            return -400;
+        }
+        for (i = 0; i < vl; i++) {   /* (decimal digits only: not $5, -0, 'A') */
+            if (v[i] < '0' || v[i] > '9') {
+                return -400;
+            }
+            n = n * 10 + (v[i] - '0');
+        }
+        out[4] = n;
+    }
+    q = memchr(target, '?', target_len);
+    out[0] = REF(string_new(f, s, (size_t)(sp1 - s)));
+    out[1] = REF(string_new(f, target, q != NULL ? (size_t)(q - target) : target_len));
+    out[2] = q != NULL ? REF(string_new(f, q + 1, (size_t)(target + target_len - q - 1))) : 0;
+    out[3] = REF(string_new(f, version, HTTP_VERSION_BYTES));
+    out[6] = (Cell)(h + REQUEST_BLANK_BYTES);   /* h */
+    return out[5];
+}
+PRIM(p_request_head) {
+    Map *m = map_arg(f, POP(), "request-head");
+    Cell lines = POP(), hmax = POP(), n = POP(), a = POP(), out[7] = {0, 0, 0, 0, 0, 0, 0}, kind;
+    size_t len;
+    const char *s = text_at(f, a, n, "request-head", &len);
+    int i;
+
+    kind = request_head(f, s, len, hmax, lines, m, out);
+    if (kind <= 0) {
+        for (i = 0; i < 7; i++) {
+            out[i] = 0;
+        }
+    }
+    PUSH(out[0]); PUSH(out[1]); PUSH(out[2]); PUSH(out[3]); PUSH(out[6]); PUSH(out[4]);
+    PUSH(kind);
 }
 PRIM(p_s_key_q) {   /* s-key? ( addr len m -- flag ) */
     Map *m = map_arg(f, POP(), "s-key?");
@@ -4473,6 +4613,73 @@ static Cell byte_index(Forth *f, const Bytes *b, Cell i, const char *word) {
     return i;
 }
 PRIM(p_bytes_new) { PUSH(REF(object_new(f, OBJ_BYTES, sizeof(Bytes)))); }   /* <bytes> ( -- b ) */
+static int line_byte(const char *s, size_t len) {   /* (a CR, LF or NUL among s's len) */
+    return memchr(s, '\r', len) != NULL || memchr(s, '\n', len) != NULL || memchr(s, 0, len) != NULL;
+}
+/* b-header ( value n name n b -- ) a header's line - `name: value` and CR LF - after b's bytes; an error if either has
+ * a CR, LF or NUL in it (a value from a request put in a header can't add one of its own) or the name is none:
+ * http's header!, every header an answer has */
+PRIM(p_b_header) {
+    Bytes *b = bytes_arg(f, POP(), "b-header");
+    Cell kn = POP(), ka = POP(), vn = POP(), va = POP();
+    size_t name_len, value_len;
+    const char *name = text_at(f, ka, kn, "b-header", &name_len), *value = text_at(f, va, vn, "b-header", &value_len);
+
+    if (name_len == 0 || line_byte(name, name_len) || line_byte(value, value_len)) {
+        forth_error(f, "header!: a CR, LF or NUL in a header (or no name)");
+    }
+    forth_worked(f, (long)(name_len + value_len), WORK_FAST);
+    bytes_room(f, b, (Cell)(name_len + value_len + 4));
+    memcpy(b->p + b->n, name, name_len);
+    memcpy(b->p + b->n + name_len, ": ", 2);
+    memcpy(b->p + b->n + name_len + 2, value, value_len);
+    memcpy(b->p + b->n + name_len + 2 + value_len, "\r\n", 2);
+    b->n += (Cell)(name_len + value_len + 4);
+}
+/* http-answer ( body n status reason n date n headers n length -- b ) an HTTP answer's head - its status line, Date,
+ * the headers so far (each line with its CR LF), Content-Length (length -1: none) and the blank line - and then the
+ * body, as new bytes: what http's answer-head did with a format and nine appends, in one copy (every answer). */
+#define ANSWER_NUMBER_BYTES 24   /* a status's or a length's digits, at most */
+static void bytes_put(Forth *f, Bytes *b, const void *s, size_t len) {
+    if (len > 0) {
+        bytes_room(f, b, (Cell)len);
+        memcpy(b->p + b->n, s, len);
+        b->n += (Cell)len;
+    }
+}
+PRIM(p_http_answer) {
+    Cell length = POP(), hn = POP(), ha = POP(), dn = POP(), da = POP(), rn = POP(), ra = POP(), status = POP();
+    Cell n = POP(), a = POP();
+    size_t body_len, headers_len, date_len, reason_len;
+    const char *body = text_at(f, a, n, "http-answer", &body_len);
+    const char *headers = text_at(f, ha, hn, "http-answer", &headers_len);
+    const char *date = text_at(f, da, dn, "http-answer", &date_len);
+    const char *reason = text_at(f, ra, rn, "http-answer", &reason_len);
+    char number[ANSWER_NUMBER_BYTES];
+    Bytes *b = object_new(f, OBJ_BYTES, sizeof(Bytes));
+    int k;
+
+    forth_worked(f, (long)(body_len + headers_len), WORK_FAST);
+    bytes_room(f, b, (Cell)(body_len + headers_len + date_len + reason_len + 2 * ANSWER_NUMBER_BYTES + 48));
+    k = snprintf(number, sizeof(number), "%ld", (long)status);
+    bytes_put(f, b, "HTTP/1.1 ", 9);
+    bytes_put(f, b, number, (size_t)k);
+    bytes_put(f, b, " ", 1);
+    bytes_put(f, b, reason, reason_len);
+    bytes_put(f, b, "\r\nDate: ", 8);
+    bytes_put(f, b, date, date_len);
+    bytes_put(f, b, "\r\n", 2);
+    bytes_put(f, b, headers, headers_len);
+    if (length >= 0) {
+        k = snprintf(number, sizeof(number), "%ld", (long)length);
+        bytes_put(f, b, "Content-Length: ", 16);
+        bytes_put(f, b, number, (size_t)k);
+        bytes_put(f, b, "\r\n", 2);
+    }
+    bytes_put(f, b, "\r\n", 2);
+    bytes_put(f, b, body, body_len);
+    PUSH(REF(b));
+}
 PRIM(p_b_length) { PUSH(bytes_arg(f, POP(), "b-length")->n); }   /* ( b -- n ) */
 PRIM(p_b_fetch) {   /* b@ ( i b -- c ) */
     Bytes *b = bytes_arg(f, POP(), "b@");
@@ -6075,7 +6282,10 @@ void forth_objects_words(Forth *f) {
         {"<map>", p_map_new, "( -- m )"}, {"at", p_at, "( key m -- value true | false )"},
         {"at!", p_at_store, "( value key m -- )"}, {"key?", p_key_q, "( key m -- flag )"},
         {"delete-at", p_delete_at, "( key m -- )"}, {"s-at", p_s_at, "( a n m -- value true | false )"}, {"s-place", p_s_place, "( a n m -- i )"},
-        {"s-at!", p_s_at_store, "( value a n m -- )"}, {"fields>map", p_fields_to_map, "( a n max m -- flag )"}, {"s-key?", p_s_key_q, "( a n m -- flag )"},
+        {"s-at!", p_s_at_store, "( value a n m -- )"}, {"fields>map", p_fields_to_map, "( a n max m -- flag )"},
+        {"http-answer", p_http_answer, "( body n status reason n date n headers n length -- b )"},
+        {"b-header", p_b_header, "( value n name n b -- )"},
+        {"request-head", p_request_head, "( a n hmax lines m -- method path query version h length kind )"}, {"s-key?", p_s_key_q, "( a n m -- flag )"},
         {"s-delete-at", p_s_delete_at, "( a n m -- )"}, {"s-hash", p_s_hash, "( a n -- n )"},
         {"(json>)", p_json_read, "( a n null true false xt max -- v )"}, {"(>json)", p_json_write, "( v null true false class -- s len )"}, {"s-key-after", p_s_key_after, "( a n m -- s true | false )"},
         {"s-move-before", p_s_move_before, "( a n a2 n2 m -- )"}, {"map-size", p_map_size, "( m -- n )"},

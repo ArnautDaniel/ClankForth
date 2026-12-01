@@ -330,6 +330,37 @@ false to http-draining
 : settle-down ( -- )  10 0 do  10 net-poll drop  deliver  loop ;   \ (its connection's actor gone, what it held freed)
 settle-down
 
+testing request-head (C's): a request's head read and checked - its pieces, or what is wrong with it
+: head-parts ( a n -- method? path? query? version? h length kind )
+    {: a n :}  [: a n 65536 100 <map> request-head {: me pa qu ve h len kind :}
+        me string s" GET" s=  pa string s" /a" s=  qu string s" b=1" s=  ve string s" HTTP/1.1" s=  h len kind ;]
+    with-scratch ;
+: head-kind ( a n hmax -- kind )   \ (the pieces, if any, dropped: the kind alone)
+    {: a n hmax :}  [: a n hmax 100 <map> request-head {: me pa qu ve h len kind :}  kind ;] with-scratch ;
+T{ s\" GET /a?b=1 HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc" head-parts -> true true true true 51 3 1 }T
+T{ s\" GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n" 65536 head-kind -> 2 }T
+T{ s\" GET / HTTP/1.1\r\nHost" 65536 head-kind -> 0 }T                                     \ (not all there yet)
+T{ s\" GET / HTTP/1.1\r\nHost: xxxxxxxxxxxxxxxxxxxx" 16 head-kind -> -431 }T             \ (longer than its limit)
+T{ s\" GET / HTTP/1.1\r\n\r\n" 65536 head-kind -> -400 }T                                 \ (HTTP/1.1 with no Host)
+T{ s\" GET / HTTP/1.0\r\n\r\n" 65536 head-kind -> 1 }T                                    \ (1.0 needn't say one)
+T{ s\" GET / HTTP/1.1\r\nHost: a b\r\n\r\n" 65536 head-kind -> -400 }T                    \ (a blank in the Host)
+T{ s\" GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n" 65536 head-kind -> -400 }T           \ (two)
+T{ s\" GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\n\r\n" 65536 head-kind -> -501 }T
+T{ s\" GET / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n" 65536 head-kind -> -400 }T
+T{ s\" GET / HTTP/1.1\r\nHost: x\r\nContent-Length: +3\r\n\r\n" 65536 head-kind -> -400 }T
+T{ s\" GET / HTTP/1.1\nHost: x\r\n\r\n" 65536 head-kind -> -400 }T                       \ (a bare LF)
+T{ s\" GET  / HTTP/1.1\r\nHost: x\r\n\r\n" 65536 head-kind -> -400 }T                     \ (no target between blanks)
+T{ s\" GET x HTTP/1.1\r\nHost: x\r\n\r\n" 65536 head-kind -> -400 }T                      \ (a target that is no path)
+T{ s\" GET / HTTP/1.1x\r\nHost: x\r\n\r\n" 65536 head-kind -> -400 }T                     \ (a version not whole)
+testing http-answer and b-header (C's): an answer's bytes; a header with a line's end in it refused
+: answer-text ( -- s )
+    [: s" body" 200 s" OK" s" D" s\" X: y\r\n" 4 http-answer {: b :}  b b>string drop rescue ;] with-scratch ;
+: answer-ok? ( -- flag )
+    answer-text {: s :}  s string s\" HTTP/1.1 200 OK\r\nDate: D\r\nX: y\r\nContent-Length: 4\r\n\r\nbody" s=  s dispose ;
+T{ answer-ok? -> true }T
+T{ [: [: s\" a\rb" s" X" <bytes> b-header ;] catch ;] with-scratch 0<> -> true }T
+T{ [: <bytes> {: b :}  s" v" s" Name" b b-header  b b-data s\" Name: v\r\n" s= ;] with-scratch -> true }T
+
 testing nothing kept: each request's objects freed, each connection's actor gone
 T{ objects objects-before - -> 0 }T
 T{ 10 polls  actors-alive actors-before - -> 0 }T

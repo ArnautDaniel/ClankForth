@@ -9,6 +9,21 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.12 - 2026-12-01
+
+- **http: a request's head read, and its answer put together, in C** - `request-head` does what `request-at` did in
+  Forth (the request line, the fields, Host, Transfer-Encoding, Content-Length - the same checks, in the same order),
+  `http-answer` the answer's head and body in one bytes (one write, a body up to 16 KiB in it), `b-header` the check
+  and the line of every `header!`; the Forth around them is routing, hooks and handlers (docs/forth.md). Counted
+  (callgrind, the benchmark's server, one node): `/plain` 42,400 -> 34,200 instructions a request, `/json` 50,200 ->
+  42,100 (0.10.10's: 52,500 and 60,300). Under load on 12 nodes the server's CPU a request 29.1 -> 26.4 us, its rate
+  from the same clients 86,500 -> 97,600 a second. Checked the same as before: every input of the HTTP fuzzer's
+  corpus (797) and 13 requests of every kind answered alike, byte for byte but the Date, by this and 0.10.11; two
+  minutes' fuzzing of the C, under AddressSanitizer, nothing found. Tests: tests/test_http.fs (request-head's every
+  refusal, http-answer's bytes, b-header's).
+- **For a program that used `answer-head ( status req -- b )`**: it is `answer-bytes ( a n status length req -- b )`
+  - the whole answer, its body (if any) after the head, the blank line said (length -1: no Content-Length) (docs/hosts.md).
+
 ## 0.10.11 - 2026-12-01
 
 - **http: a request a fifth cheaper** - the instructions a request takes, counted (callgrind, the benchmark's server,

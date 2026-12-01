@@ -11,6 +11,12 @@ must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
+## 0.10.12: http's answer-head is answer-bytes (a host's scripts: check)
+
+- `answer-head ( status req -- b )` - the status line and headers, the blank line the caller's to add - is
+  `answer-bytes ( a n status length req -- b )`: the whole answer, `a n` its body after the blank line, `length` its
+  Content-Length (-1: none said). `101 r answer-head ... s\" \r\n" b b-append` is `0 0 101 -1 r answer-bytes`.
+
 ## 0.10.11: a request's params and attrs are 0 till first said (a host's scripts: check)
 
 - http's request tuple makes its `params` and `attrs` maps when something is first kept in them: a script that reads
