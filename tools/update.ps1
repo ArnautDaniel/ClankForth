@@ -65,6 +65,9 @@ if ($want -notmatch '^v\d') { Fail "what is `"$want`"? (-Check, or a release's t
 $new = $want.Substring(1)
 $was = if ($have) { $have } else { "(none here)" }
 if ($new -eq $have) { Write-Host "clankforth ${have}: up to date"; exit 0 }
+if (-not $Version -and $have -and [version]$new -lt [version]$have) {   # (a build newer than any release)
+    Write-Host "clankforth ${have}: newer than the latest release ($new)"; exit 0
+}
 if ($Check) { Write-Host "clankforth $was -> ${new}: run update.cmd to update"; exit 0 }
 
 if (Test-Path $exe) {   # (in use: nothing changed rather than half of it)
@@ -85,8 +88,13 @@ try {
     $line = Get-Content $sums | Where-Object { $_ -match "^([0-9a-f]{64})  $([regex]::Escape("$name.zip"))$" } | Select-Object -First 1
     if (-not $line) { Fail "SHA256SUMS doesn't name $name.zip" }
     $sum = $line.Substring(0, 64)
-    if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $sum.ToUpper()) { Fail "$name.zip isn't the release's (its SHA-256 differs)" }
-    Expand-Archive $zip -DestinationPath (Join-Path $tmp "x")
+    # (.NET's own SHA-256 and unzip: no module of PowerShell's needed for either)
+    $stream = [IO.File]::OpenRead($zip)
+    try { $hash = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString("x2") }) }
+    finally { $stream.Close() }
+    if ($hash -ne $sum) { Fail "$name.zip isn't the release's (its SHA-256 differs)" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tmp "x"))
     $src = Join-Path $tmp "x\$name"
     if (-not (Test-Path (Join-Path $src "clankforth.exe"))) { Fail "$name.zip has no $name\clankforth.exe" }
 

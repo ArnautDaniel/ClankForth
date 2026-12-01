@@ -94,11 +94,16 @@ main() {
     done
 
     have=$(version_here)
+    named=$want
     [ -n "$want" ] || want=$(latest_tag)
     [ -n "$want" ] || die "no latest release found at github.com/$repo"
     new=${want#v}
     if [ "$new" = "$have" ]; then
         echo "clankforth $have: up to date"
+        exit 0
+    fi
+    if [ -z "$named" ] && [ -n "$have" ] && older "$new" "$have"; then   # (a build newer than any release)
+        echo "clankforth $have: newer than the latest release ($new)"
         exit 0
     fi
     if [ "$check" = 1 ]; then
