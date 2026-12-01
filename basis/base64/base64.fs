@@ -16,12 +16,20 @@ IN: base64
     64 0 do  i  i digits nth  b nth!   i  i url-digits nth  b nth!  loop
     b " " like  b dispose ;
 digit-values permanent constant values
-\ the text before its padding - if what follows the first = is = and no more
+\ the text before its padding - if what follows the first = is = and no more: one or two, the whole a number of 4
 : unpadded ( in -- s true | false )
     {: in | p :}  [char] = in index to p
     p 0< if  in true exit  then
+    in length 4 mod 0<>  in length p - 2 > or if  false exit  then
     in p tail [: [char] = <> ;] find if  drop false exit  then
     in p head true ;
+\ the digits' values (padding gone) are bytes' whole: not one digit over (six bits, no byte), and the bits past the
+\ last byte 0 - each byte string has one base64, so a token or a signature can't be written two ways
+: whole-bytes? ( v -- flag )
+    {: v :}  v length 4 mod {: r :}
+    r 1 = if  false exit  then
+    r 0= if  true exit  then
+    v last  r 2 = if  15  else  3  then  and 0= ;
 \ the bytes as digits of that alphabet: their bits by sixes, each six its digit
 : digits-by ( a n alphabet -- s )  {: alphabet :}  >string drop  8 6 regroup  alphabet translate ;
 PRIVATE>
@@ -37,7 +45,7 @@ PRIVATE>
     {: a n | out :}
     [: a n >string drop unpadded if
          values translate {: v :}
-         none v index 0< if  v 6 8 regroup rescue to out  then
+         none v index 0<  v whole-bytes? and if  v 6 8 regroup rescue to out  then
        then ;] with-scratch
     out if  out string true  else  false  then ;
 

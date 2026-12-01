@@ -85,7 +85,7 @@ listener listener-port web-port !
 
 <bytes> constant long-request   \ a request whose head is longer than 256 bytes
 : make-long ( -- )
-    s\" GET / HTTP/1.1\r\nX-Long: " long-request b-append
+    s\" GET / HTTP/1.1\r\nHost: t\r\nX-Long: " long-request b-append
     300 0 do  [char] x long-request b-push  loop  s\" \r\n\r\n" long-request b-append ;
 make-long
 
@@ -110,14 +110,14 @@ testing no route: 404, or what on-missing says; the path's, not the method's: 40
 T{ s" /nowhere" get status-of -> 404 }T
 ' missing site on-missing
 T{ s" /nowhere" get body-of s" not here" s= -> true }T
-T{ s\" POST / HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" fetch  2dup status-of -rot
+T{ s\" POST / HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" fetch  2dup status-of -rot
    s" Allow: GET" has? -> 405 true }T
-T{ s\" DELETE /moved HTTP/1.1\r\nConnection: close\r\n\r\n" fetch status-of -> 302 }T
-T{ s\" PATCH /items/7 HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" fetch  2dup status-of -rot body-of
+T{ s\" DELETE /moved HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch status-of -> 302 }T
+T{ s\" PATCH /items/7 HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" fetch  2dup status-of -rot body-of
    s" patched" s= -> 200 true }T   \ (on-patch: PATCH's route)
 T{ s" /items/7" get  2dup status-of -rot s" Allow: PATCH" has? -> 405 true }T
 testing a body: kept to its length
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 3\r\n\r\nabc" fetch
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Length: 3\r\n\r\nabc" fetch
    2dup status-of -rot body-of s" abc" s= -> 201 true }T
 testing the query string: a name's value, decoded (+ a space)
 T{ s" /greet?x=1&name=ann%21" get body-of s" ann!" s= -> true }T
@@ -125,18 +125,18 @@ T{ s" /greet?name=a+b" get body-of s" a b" s= -> true }T
 T{ s" /greet?x=1" get body-of s" nobody" s= -> true }T
 T{ s" /greet?name" get  2dup status-of -rot body-of nip -> 200 0 }T
 testing a header by its name in any case
-T{ s\" GET /agent HTTP/1.1\r\nUSER-AGENT:   tester  \r\nConnection: close\r\n\r\n" fetch body-of s" tester" s= -> true }T
+T{ s\" GET /agent HTTP/1.1\r\nHost: t\r\nUSER-AGENT:   tester  \r\nConnection: close\r\n\r\n" fetch body-of s" tester" s= -> true }T
 T{ s" /agent" get body-of s" none" s= -> true }T
 testing HEAD: a GET's head, no body
-T{ s\" HEAD / HTTP/1.1\r\nConnection: close\r\n\r\n" fetch  2dup s" Content-Length: 4" has? -rot body-of nip -> true 0 }T
+T{ s\" HEAD / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch  2dup s" Content-Length: 4" has? -rot body-of nip -> true 0 }T
 testing every answer dated (RFC 9110's form)
 T{ s" /" get  s" Date: " has? -> true }T
 T{ s" /" get  s" GMT" has? -> true }T
 testing an answer streamed: chunks to HTTP/1.1 (the handler waiting between), the body to the close to 1.0
 T{ s" /stream" get  2dup s" Transfer-Encoding: chunked" has?  -rot body-of s\" 2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n" s= -> true true }T
 T{ s\" GET /stream HTTP/1.0\r\n\r\n" fetch  2dup s" Transfer-Encoding" has?  -rot body-of s" abcd" s= -> false true }T
-T{ s\" HEAD /stream HTTP/1.1\r\nConnection: close\r\n\r\n" fetch body-of nip -> 0 }T
-T{ s\" GET /stream HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\nConnection: close\r\n\r\n" fetch s" HTTP/1.1 200" hits -> 2 }T
+T{ s\" HEAD /stream HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch body-of nip -> 0 }T
+T{ s\" GET /stream HTTP/1.1\r\nHost: t\r\n\r\nGET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch s" HTTP/1.1 200" hits -> 2 }T
 testing a route's data, given its handler
 T{ s" /data" get body-of s" data 77" s= -> true }T
 testing a handler that awaits another actor's answer
@@ -150,40 +150,59 @@ T{ s" /silent" get status-of -> 500 }T
 testing requests said wrong: 400, and the connection closed
 T{ s\" nonsense\r\n\r\n" fetch status-of -> 400 }T
 T{ s\" GET / HTTP/2\r\n\r\n" fetch status-of -> 400 }T
-T{ s\" GET nowhere HTTP/1.1\r\n\r\n" fetch status-of -> 400 }T
-T{ s\" GET / HTTP/1.1\r\nno colon\r\n\r\n" fetch status-of -> 400 }T
-T{ s\" POST /echo HTTP/1.1\r\nContent-Length: many\r\n\r\n" fetch status-of -> 400 }T
-T{ s\" POST /echo HTTP/1.1\r\nTransfer-Encoding: gzip, chunked\r\n\r\n" fetch status-of -> 501 }T
+T{ s\" GET nowhere HTTP/1.1\r\nHost: t\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" GET / HTTP/1.1\r\nHost: t\r\nno colon\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: many\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: gzip, chunked\r\n\r\n" fetch status-of -> 501 }T
 testing a form's body: a name's value, decoded; none without the form's content type
-T{ s\" POST /form HTTP/1.1\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 15\r\n\r\nname=a+b%21&x=1" fetch
+T{ s\" POST /form HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 15\r\n\r\nname=a+b%21&x=1" fetch
    body-of s" a b!" s= -> true }T
-T{ s\" POST /form HTTP/1.1\r\nConnection: close\r\nContent-Type: Application/X-WWW-Form-Urlencoded; charset=UTF-8\r\nContent-Length: 6\r\n\r\nname=z" fetch
+T{ s\" POST /form HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Type: Application/X-WWW-Form-Urlencoded; charset=UTF-8\r\nContent-Length: 6\r\n\r\nname=z" fetch
    body-of s" z" s= -> true }T
-T{ s\" POST /form HTTP/1.1\r\nConnection: close\r\nContent-Length: 6\r\n\r\nname=z" fetch body-of s" none" s= -> true }T
+T{ s\" POST /form HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Length: 6\r\n\r\nname=z" fetch body-of s" none" s= -> true }T
 testing a body in chunks: put together (extensions and trailer fields read past), the connection kept after
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\nX-T: 1\r\n\r\n" fetch
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\nX-T: 1\r\n\r\n" fetch
    2dup status-of -rot body-of s" abcde" s= -> 201 true }T
-T{ s\" POST /echo HTTP/1.1\r\nTransfer-Encoding: Chunked\r\n\r\nA\r\n0123456789\r\n0\r\n\r\nGET /users/8 HTTP/1.1\r\nConnection: close\r\n\r\n" fetch
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: Chunked\r\n\r\nA\r\n0123456789\r\n0\r\n\r\nGET /users/8 HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch
    2dup s" 0123456789" has? -rot s" user 8" has? -> true true }T
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" fetch
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" fetch
    2dup status-of -rot body-of nip -> 201 0 }T
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nab" open-with  20 polls
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nab" open-with  20 polls
    reply b-length  s\" c\r\n0\r\n\r\n" client-conn @ net-write  500 polls  reply b-data body-of s" abc" s= -> 0 true }T
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nd" open-with  20 polls
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nd" open-with  20 polls
    s\" e\r\n1\r\n" client-conn @ net-write  20 polls  s\" f\r\n0\r\n\r\n" client-conn @ net-write  500 polls
    reply b-data body-of s" abcdef" s= -> true }T   \ (read on from the chunks already read, not again)
+testing a body in chunks in pieces said wrong after its head was read: 400; one in pieces, then a request after it on
+testing  the connection: both answered (where its body began not kept past it)
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n" open-with  20 polls
+   reply b-length  s\" zz\r\nab\r\n" client-conn @ net-write  500 polls  reply b-data status-of -> 0 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nab" open-with  20 polls
+   s\" c\r\n0\r\n\r\nGET /users/8 HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" client-conn @ net-write  500 polls
+   reply b-data 2dup s" abc" has? -rot s" user 8" has? -> true true }T
 testing a body by its length in pieces: its head read once, the request answered when the last piece comes (the
 testing  head not parsed again for each piece meanwhile); a 1.0 request with a Transfer-Encoding: 400 (1.0 has none)
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 6\r\n\r\nab" open-with  20 polls
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Length: 6\r\n\r\nab" open-with  20 polls
    reply b-length  s" cd" client-conn @ net-write  20 polls  reply b-length
    s" ef" client-conn @ net-write  500 polls  reply b-data body-of s" abcdef" s= -> 0 0 true }T
 T{ s\" POST /echo HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n" fetch status-of -> 400 }T
 testing a body in chunks said wrong: 400 (a size not hex, data not ended by CR LF, a Content-Length too)
-T{ s\" POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n" fetch status-of -> 400 }T
-T{ s\" POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nabc\r\n0\r\n\r\n" fetch status-of -> 400 }T
-T{ s\" POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n2\r\nab\r\n0\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nabc\r\n0\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n2\r\nab\r\n0\r\n\r\n" fetch status-of -> 400 }T
+testing HTTP/1.1 with no Host, two Hosts, or a Host with a blank inside: 400 (RFC 9112, 3.2); 1.0 needs none
+T{ s\" GET /users/8 HTTP/1.1\r\nConnection: close\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" GET /users/8 HTTP/1.1\r\nHost: a\r\nHost: b\r\nConnection: close\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" GET /users/8 HTTP/1.1\r\nHost: a b\r\nConnection: close\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" GET /users/8 HTTP/1.0\r\n\r\n" fetch s" user 8" has? -> true }T
+testing a bare CR or LF in a chunk's extension or a trailer's field, a trailer's line with no name: 400 (a proxy
+testing that ends lines there would read another body)
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n5;\nxx\r\nhello\r\n0\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n5;a\rb\r\nhello\r\n0\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\nX: a\nGET /x HTTP/1.1\r\nHost: t\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\nnot a field\r\n\r\n" fetch status-of -> 400 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n: no name\r\n\r\n" fetch status-of -> 400 }T
 testing Expect: 100-continue: told to go on once its head is in, then answered
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n" open-with
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n" open-with
    25 30 polls-for  reply b-data s\" HTTP/1.1 100 Continue\r\n\r\n" s= -> true }T
 T{ s" abc" client-conn @ net-write  500 polls  reply b-data  2dup s" 100 Continue" hits -rot s" HTTP/1.1 201" has? -> 1 true }T
 T{ s\" POST /echo HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n" open-with  20 polls  reply b-length -> 0 }T
@@ -193,24 +212,24 @@ testing too much: 431 for the head, 413 for the body
 T{ long-request b-data fetch status-of -> 431 }T
 65536 to http-headers-max
 10 to http-body-max
-T{ s\" POST /echo HTTP/1.1\r\nContent-Length: 20\r\n\r\n01234567890123456789" fetch status-of -> 413 }T
-T{ s\" POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n01234567\r\n8\r\n01234567\r\n0\r\n\r\n" fetch status-of -> 413 }T
-T{ s\" POST /echo HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nfffffffffffffffffffffff\r\n" fetch status-of -> 413 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 20\r\n\r\n01234567890123456789" fetch status-of -> 413 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n01234567\r\n8\r\n01234567\r\n0\r\n\r\n" fetch status-of -> 413 }T
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\nfffffffffffffffffffffff\r\n" fetch status-of -> 413 }T
 1048576 to http-body-max
 testing keep-alive: requests one after another on a connection, each answered
-T{ s\" GET / HTTP/1.1\r\n\r\nGET /users/7 HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\nConnection: close\r\n\r\n" fetch
+T{ s\" GET / HTTP/1.1\r\nHost: t\r\n\r\nGET /users/7 HTTP/1.1\r\nHost: t\r\n\r\nGET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch
    2dup s" HTTP/1.1 200" hits -rot s" user 7" has? -> 3 true }T
 T{ s\" GET / HTTP/1.0\r\n\r\n" fetch  2dup status-of -rot s" Connection: close" has? -> 200 true }T
 testing a connection kept: a request's objects freed as it is answered, not as the connection ends
-T{ 0 counted-first !  s\" GET /count HTTP/1.1\r\nConnection: keep-alive\r\n\r\nGET /count HTTP/1.1\r\nConnection: keep-alive\r\n\r\nGET /count HTTP/1.1\r\nConnection: close\r\n\r\n" fetch
+T{ 0 counted-first !  s\" GET /count HTTP/1.1\r\nHost: t\r\nConnection: keep-alive\r\n\r\nGET /count HTTP/1.1\r\nHost: t\r\nConnection: keep-alive\r\n\r\nGET /count HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch
    s" HTTP/1.1 200" hits  counted-last @ counted-first @ - -> 3 0 }T
 testing a request that comes in pieces: answered once it is whole
-T{ s\" POST /echo HTTP/1.1\r\nConnection: close\r\nContent-Length: 5\r\n\r\nab" open-with  20 polls
+T{ s\" POST /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Length: 5\r\n\r\nab" open-with  20 polls
    reply b-length  s" cde" client-conn @ net-write  500 polls  reply b-data body-of s" abcde" s= -> 0 true }T
 testing a connection with no request is closed once http-idle-ms have gone by
 50 to http-idle-ms
 T{ s" " fetch nip  closed @ -> 0 1 }T
-T{ s\" GET / HTTP/1.1\r\n\r\nGET / HT" fetch  s" HTTP/1.1 200" hits  closed @ -> 1 1 }T
+T{ s\" GET / HTTP/1.1\r\nHost: t\r\n\r\nGET / HT" fetch  s" HTTP/1.1 200" hits  closed @ -> 1 1 }T
 30000 to http-idle-ms
 testing a guard on a path can't be gone round: //admin and /./ are the routes' /admin (the path the routes see)
 T{ s" /admin/x" get status-of -> 403 }T
@@ -230,12 +249,12 @@ T{ s\" GET / HTTP/1.1\r\nHost: t\r\nX\xc3\xa9: 1\r\nConnection: close\r\n\r\n" r
 T{ s\" GET / HTTP/1.1\r\nHost: t\r\nX-A: a\tb\r\nConnection: close\r\n\r\n" raw -> 200 }T   \ (a tab in a value: fine)
 T{ s\" GET / HTTP/1.1\r\nHost: t\r\nX-A: 1\rX\r\nConnection: close\r\n\r\n" raw -> 400 }T   \ (a CR not before an LF)
 : many-headers ( -- a n )   \ (101 header lines)
-    [: s\" GET / HTTP/1.1\r\n" %s  101 0 do  s\" X-H: 1\r\n" %s  loop  s\" Connection: close\r\n\r\n" %s ;] build string ;
+    [: s\" GET / HTTP/1.1\r\nHost: t\r\n" %s  101 0 do  s\" X-H: 1\r\n" %s  loop  s\" Connection: close\r\n\r\n" %s ;] build string ;
 : many-raw ( -- status )  many-headers {: a n :}  a n raw  a dispose ;
 T{ many-raw -> 400 }T
 testing what waits to go has a limit: past it, the requests after wait till it has gone - each still answered
 0 to http-pending-max
-T{ s\" GET /big HTTP/1.1\r\n\r\nGET /big HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\nConnection: close\r\n\r\n" fetch s" HTTP/1.1 200" hits -> 3 }T
+T{ s\" GET /big HTTP/1.1\r\nHost: t\r\n\r\nGET /big HTTP/1.1\r\nHost: t\r\n\r\nGET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" fetch s" HTTP/1.1 200" hits -> 3 }T
 1048576 to http-pending-max
 testing a node's connections have a limit: one past it answered 503 and closed (the others go on)
 0 to http-connections-max
@@ -305,7 +324,7 @@ T{ never-reads -> true }T
 testing http-drain: a request in flight that waits on a task (not an actor) - the drain runs the tasks' turns too,
 testing  and it is answered before the drain's time is up
 : releaser ( -- )  begin  held-by @ 0=  while  yield  repeat  yield yield  held-by @ send let-go ;
-T{ 0 held-by !  s\" GET /held HTTP/1.1\r\nConnection: close\r\n\r\n" open-with  5 polls  http-in-flight -> 1 }T
+T{ 0 held-by !  s\" GET /held HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" open-with  5 polls  http-in-flight -> 1 }T
 T{ ' releaser start-task drop  500 http-drain  http-in-flight  20 polls  reply b-data status-of -> 0 200 }T
 false to http-draining
 : settle-down ( -- )  10 0 do  10 net-poll drop  deliver  loop ;   \ (its connection's actor gone, what it held freed)

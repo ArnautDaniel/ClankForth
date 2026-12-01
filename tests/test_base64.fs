@@ -41,4 +41,15 @@ testing every length there and back, both forms: the last one, two or three byte
 T{ objects  all-back?  objects rot = -> true true }T
 T{ s" " >base64 nip  s" " >base64url nip  s" " base64> rot drop -> 0 0 0 true }T
 
+testing base64 not of whole bytes refused: one digit over, bits set past the last byte, padding where the whole isn't
+testing a number of 4, or more than two =
+T{ s" Q" base64> -> false }T
+T{ s" QUFBQ" base64> -> false }T
+T{ s" QR==" base64> -> false }T
+T{ s" QUF" base64> -> false }T
+T{ s" QQ=" base64> -> false }T
+T{ s" Q===" base64> -> false }T
+T{ s" QQ==" base64> rot drop -> 1 true }T
+T{ s" QUE" base64> rot drop -> 2 true }T
+
 test-summary

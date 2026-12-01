@@ -9,6 +9,41 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.4 - 2026-11-30
+
+A bug and security sweep of the core and the web stack.
+
+- **net: out of file descriptors, the loop no longer spins** - a listener's `accept` failing for want of one left the
+  connection in its backlog, and epoll reported the listener ready at every wait: a whole core till a descriptor was
+  free, and no client told (a few hundred idle connections did it under a limit of 1024). A descriptor is held back
+  now (of `/dev/null`): out of them, it is let go to take the waiting connection and close it. The `clankforth`
+  program raises its soft `RLIMIT_NOFILE` to the hard limit as it starts, so `http-connections-max` is what turns
+  clients away. Test: tests/net_out_of_descriptors.fs, run under `ulimit -n 64`.
+- **http: a body in chunks read strictly** - a chunk's extension, or a trailer's field, with a control byte in it (a
+  bare CR or LF: where a lenient proxy ends the line, and reads another body - request smuggling), or a trailer line
+  that is no `name: value`, is a 400 (they were passed over unread).
+- **http: `http-log` shows a client's text safely** - the method and path with each control byte a `?` (an escape
+  sequence in a path went to the terminal as it was).
+- **http.client: headers that would end the head early are refused** - an empty line in `http-request`'s headers (what
+  followed went as a body, or a request of its own), headers not ending CR LF, and a CR, LF or NUL in `http-post`'s
+  content type.
+- **http: a body in chunks that comes in pieces doesn't have its head parsed again for each** - its head read and found
+  good, where its body begins is kept, and what comes after read on from there; the head is parsed once more when the
+  body is whole (a 60 KB head then a byte a packet: 46 µs a packet, now 18 - a body by its length, 15).
+  `request-at`'s keep is four cells (http.test's and the fuzzer's made so).
+- **http: an HTTP/1.1 request with no `Host`, two, or one with a blank in it is a 400** (RFC 9112, 3.2 - it was
+  answered; two were joined, "a, b"). HTTP/1.0 needs none.
+- **base64: `base64>` refuses what isn't whole bytes** - one digit over (`Q`), bits set past the last byte (`QR==`:
+  each byte string has one base64 now, a signature or a token not written two ways), padding where the whole isn't a
+  number of 4, more than two `=`.
+- **core: a control word ended by another's is an error as it compiles** - `do ... then`, `begin ... loop`, `if ...
+  again`, `endof` with no `of` patched a branch into whatever address was on the stack, and the word crashed as it
+  ran (found by the fuzzer). `then`, `again`, `until`, `loop` and `+loop` see that what they take is their own:
+  `(orig?)`, `(dest?)`, `(do?)`.
+- **core: `utf8-slice` counts its work** against the handler's slice (it walked a long text uncounted).
+- **checker: no pointer made of a small number** looking for a deferred word's body (undefined behaviour, the
+  sanitizer's report: found by the fuzzer).
+
 ## 0.10.3 - 2026-11-30
 
 Atlas's rounds 25 and 26.

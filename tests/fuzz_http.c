@@ -18,9 +18,9 @@
 
 static const char driver[] =
     "USING: http http.private http.cookies http.uploads json compression urls.encoding base64 crypto.jwt ;\n"
-    "variable chunks\n"
+    "create chunks 4 cells allot\n"   /* (request-at's keep: four cells) */
     ": read-request ( a n -- )\n"
-    "    {: a n :}  0 new-request {: r :}  0 chunks !\n"
+    "    {: a n :}  0 new-request {: r :}  chunks 4 cells 0 fill\n"
     "    a n >seq r chunks request-at 0> if\n"
     "        r keep-alive? drop  r req-path 2drop\n"
     "        s\" a\" r query-param if  2drop  then  s\" x\" r form-param if  2drop  then\n"

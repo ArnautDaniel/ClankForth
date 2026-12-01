@@ -248,4 +248,18 @@ T{ 1 2 3 ' sum3 3 catch-n -> 6 0 }T
 T{ 1 2 3 ' fail3 3 catch-n -> -7 }T
 T{ 9  1 2 3 ' fail3 3 catch-n -> 9 -7 }T   \ (what was under them untouched)
 
+testing a control word ended by another's (endof with no of, then after begin or do, loop after if): an error as it
+testing  compiles - it patched a branch into whatever was on the stack, and the word crashed as it ran
+: mismatched ( a n -- flag )  ['] evaluate catch dup if  nip nip  then  0<> ;   \ (an error: any)
+T{ s" : m1 ( -- ) 3 0 do endof loop ;" mismatched -> true }T
+T{ s" : m2 ( -- ) begin then ;" mismatched -> true }T
+T{ s" : m3 ( -- ) 3 0 do then ;" mismatched -> true }T
+T{ s" : m4 ( -- ) 1 if loop ;" mismatched -> true }T
+T{ s" : m5 ( -- ) 1 if again ;" mismatched -> true }T
+T{ s" : m6 ( -- ) 3 0 ?do 1 if loop then ;" mismatched -> true }T
+T{ s" m1" find-word  s" m3" find-word -> 0 0 }T
+: matched ( n -- n' )  0 swap 0 ?do  i 2 mod case 0 of 1+ endof 1 of 10 + endof endcase  loop
+    begin  dup 100 <  while  100 +  repeat ;
+T{ 4 matched -> 122 }T
+
 test-summary

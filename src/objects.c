@@ -5711,6 +5711,7 @@ PRIM(p_utf8_slice) {   /* utf8-slice ( a n i len -- a' n' ) its len characters f
     for (count = 0; count < k && at < len; count++, at += used) {
         (void)utf8_decode(s + at, len - at, &used);
     }
+    forth_worked(f, at, WORK_BYTES);   /* (the bytes walked: a long text's characters counted against the slice) */
     PUSH((Cell)(s + from));
     PUSH((Cell)(at - from));
 }

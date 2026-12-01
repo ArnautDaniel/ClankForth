@@ -63,8 +63,11 @@ task-variable url-host   \ (a string, in the handler's region)
 [: [char] A [char] Z 1+ within 0= ;] byte-class not-upper
 : token-method? ( a n -- flag )   \ GET, POST ...: letters only
     {: a n :}  n 0>  a n not-upper s-marked n =  and ;
-: header-lines? ( a n -- flag )   \ the caller's headers: CR only before LF, LF only after CR, no 0 byte
-    crlf-lines? ;
+\ the caller's headers: CR only before LF, LF only after CR, no 0 byte - each line ending CR LF, none empty (an empty
+\ line would end the head there, and what follows be sent as a body, or a request of its own)
+: header-lines? ( a n -- flag )
+    {: a n :}  n 0= if  true exit  then
+    a n crlf-lines?  a n s\" \r\n" s-ends? and  a n s\" \r\n" s-starts? 0= and  a n s\" \r\n\r\n" s-find 0< and ;
 
 \ the authority (host and port: what Host says) and the target (path and query) of a URL, as slices of it; its host
 \ and port in the variables above, url-tls set for https. False if it is no http or https URL.
@@ -226,5 +229,6 @@ PRIVATE>
 \ a POST of the body, of that content type
 : http-post ( body n type n url n -- res )
     {: ba bn ta tn ua un :}
+    ta tn crlf-free? 0= if  s" http: a content type with a CR, LF or NUL" failed exit  then
     ta tn s\" Content-Type: {s}\r\n" format {: h hn :}
     s" POST" ua un h hn ba bn http-request ;

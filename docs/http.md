@@ -379,8 +379,10 @@ closed - kept-alive or slow, alike), `http-header-lines-max` (100 header lines; 
 (1 MiB: a connection's answers waiting to go - past it the requests after wait till the client has read them: one
 that pipelines and doesn't read holds no more, and is closed once it has taken none of it in `http-idle-ms`; so is
 one a streamed answer waits for, and one whose last answer - megabytes, `Connection: close` - it never reads), `http-connections-max` (10000 on a node at once: one more is answered
-503 and closed). What a connection has come and not been read is bounded too: a request's head and body, at most.
-`-1 http-log !` prints each request answered.
+503 and closed - the `clankforth` program raises its descriptors' soft limit to the hard one as it starts, so this
+limit is met before the system's; and out of descriptors, a connection waiting is taken and closed at once). What a
+connection has come and not been read is bounded too: a request's head and body, at most. `-1 http-log !` prints each
+request answered (its method and path with each control byte a `?`: a client's text, on a terminal).
 
 ## What it speaks
 
@@ -388,12 +390,14 @@ HTTP/1.1 with keep-alive (1.1 keeps the connection unless it says `close`; 1.0 -
 when kept - closes it unless it says
 `keep-alive`) and pipelining (requests one after another, answered in order). A client that shuts its sending side
 after its requests (`nc -N`, some proxies) is still answered. A 204 or a 1xx goes without a length or a type. A request the server can't take is
-answered and the connection closed: 400 (no request line, a target not starting `/`, a header line whose name isn't a
+answered and the connection closed: 400 (no request line, an HTTP/1.1 request with no `Host`, two, or one with a blank
+in it - RFC 9112, 3.2 -, a target not starting `/`, a header line whose name isn't a
 token - a space before its colon -, a `Content-Length` not decimal digits, a CR or LF not as CR LF, a NUL, more than
 `http-header-lines-max` header lines), 431, 413 - what a proxy in front might read otherwise isn't read at all
 (request smuggling). `header!` refuses a CR, LF or NUL in a header's name or value: a request's text put in a header
 can't add one of its own. A body in chunks (`Transfer-Encoding: chunked`) is read and put together
-as one with a `Content-Length` (its extensions and trailer fields passed over; `http-body-max` its data); another
+as one with a `Content-Length` (its extensions and trailer fields passed over - a control byte in one, a bare CR or LF
+where a proxy might end the line, or a trailer line that is no `name: value`, a 400; `http-body-max` its data); another
 transfer coding is a 501, and both a `Transfer-Encoding` and a `Content-Length` a 400. A request that says `Expect:
 100-continue` is told `100 Continue` once its head is in, before its body comes. Answers are gzipped for a client
 that takes it (Answers, above); a request's body isn't (a `Content-Encoding` on one is the handler's to read). Not
@@ -416,7 +420,8 @@ end-behaviour
 
 - `http-get ( url n -- res )`, `http-post ( body n type n url n -- res )` (the body of that `Content-Type`), and
   `http-request ( method n url n headers n body n -- res )`: more headers each a line ending CR LF (`s\" Accept:
-  application/json\r\n"`, or ""), a body or "".
+  application/json\r\n"`, or ""), a body or "". Headers with a CR or LF not ending a line, an empty line (it would end
+  the head there), or no CR LF at their end - and a content type with a CR, LF or NUL - are refused, nothing sent.
 - `res-status ( res -- n )`, `res-body ( res -- a n )`, `res-header ( name n res -- a n true | false )` by its name
   in any case, `res-headers ( res -- m )` (the map, names lower-cased). The response is the handler's, as a message's
   objects are: freed as it ends unless rescued (docs/actors.md, An actor's objects).
