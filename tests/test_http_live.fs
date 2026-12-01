@@ -162,6 +162,9 @@ testing a redirect; an event of no name the view has (said, nothing sent)
 T{ s\" {\"e\":\"away\",\"v\":null}" say  wait-reply  s\" \"redirect\":\"/elsewhere\"" says? -> true }T
 T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null}" say  wait-reply  s\" {\"r\":[]}" says? -> true }T   \ (an answer, nothing in it)
 T{ reply b-clear  s\" {\"e\":\"away-bad\",\"v\":null}" say  wait-reply  s" evil.example" says? -> false }T   \ (refused: an error, no redirect)
+testing an event's number (live.js's: its live-loading taken off by its answer) said back in its answer alone
+T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null,\"n\":41}" say  wait-reply  s\" {\"r\":[],\"n\":41}" says? -> true }T
+T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null}" say  wait-reply  s\" \"n\":" says? -> false }T   \ (none given: none said)
 testing a guard: an event it refuses isn't run (answered, nothing changed)
 T{ reply b-clear  s\" {\"e\":\"forbidden\",\"v\":null}" say  wait-reply  s\" {\"r\":[]}" says?  s\" <p>999</p>" says? -> true false }T
 testing the browser's messages let go: twenty events, each with a value a few levels deep - nothing left of them

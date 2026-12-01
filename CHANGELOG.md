@@ -9,6 +9,21 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.15 - 2026-12-01
+
+LiveView's small conveniences, in live.js and attribute words (docs/live.md):
+- **Loading feedback** - what sent an event has the class `live-loading` till its answer comes, and a submitted
+  form's submit buttons are disabled meanwhile (`live-disable-with=` their text): a slow Save clicked twice no longer
+  sends it twice. The browser numbers its events; the page says the number back in that event's answer (`"n"`).
+- **The browser's own commands** - `live-show=`, `live-hide=`, `live-toggle=` (a CSS selector's elements' `hidden`)
+  and `live-toggle-class=`: menus, dialogs, tabs with no round trip.
+- **`live-debounce=`** - a field's (or form's) wait before its change is sent, not 200 ms for all; 0 at once.
+- **Keys** - `live-keydown=` (inside an element), `live-window-keydown=` (anywhere; not while typing, unless a key is
+  named), `live-key=` one key alone; the value the key's name.
+Tests: tests/test_http_live.fs (an event's number said back in its answer, none without one); the script's behaviour
+checked in a DOM (jsdom, not in the repo: 23 checks - each attribute, a push not ending a loading, a lost socket
+releasing what waited).
+
 ## 0.10.14 - 2026-12-01
 
 - **http.live: `load:` - what a render shows, read before it and let go after** (Atlas's R28-4) - a render can't

@@ -254,6 +254,25 @@ task-variable capture   \ (a test's render: each region's HTML as JSON, "id": "h
 : live-submit= ( name n -- )  s" live-submit" attr= ;
 : live-change= ( name n -- )  s" live-change" attr= ;
 : live-value= ( a n -- )  s" live-value" attr= ;
+\ the browser's own on a click, no round trip - elements (a CSS selector's) shown, hidden, toggled (their `hidden`), a
+\ class toggled on them: a menu, a modal, a tab the server needn't know of. Kept till the region round them is drawn
+\ again (the server's drawing wins: what must last is the server's state). With live-click= too, both.
+: live-show= ( selector n -- )  s" live-show" attr= ;
+: live-hide= ( selector n -- )  s" live-hide" attr= ;
+: live-toggle= ( selector n -- )  s" live-toggle" attr= ;
+: live-toggle-class= ( class n selector n -- )
+    {: ca cn sa sn :}  ca cn sa sn s" {s} {s}" format {: v vn :}  v vn s" live-toggle-class" attr=  v dispose ;
+\ a field's (or its form's) wait after typing before its live-change= is sent: ms (200 if none; 0 at once)
+: live-debounce= ( ms -- )  {: ms :}  ms s" {}" format {: v vn :}  v vn s" live-debounce" attr=  v dispose ;
+\ a submit button's text while its form's event is answered (every submit button of the form is disabled meanwhile,
+\ and what sent an event has the class live-loading - for a spinner's CSS)
+: live-disable-with= ( a n -- )  s" live-disable-with" attr= ;
+\ keys: pressed inside the element (a field, a list), or anywhere on the page (window) - sent as the key's name
+\ ("Enter", "Escape", "a": event$:'s text); live-key= one key alone. A window's, with no key named, not while one
+\ types in a field.
+: live-keydown= ( name n -- )  s" live-keydown" attr= ;
+: live-window-keydown= ( name n -- )  s" live-window-keydown" attr= ;
+: live-key= ( key n -- )  s" live-key" attr= ;
 variable script-url   \ /live.js?v= and its hash: a new script (a new build's) a new URL - no browser runs an old one
 : live-script ( -- )  <script  script-url @ string src=  true s" defer" flag-attr=  script> ;
 
@@ -317,6 +336,8 @@ variable script-url   \ /live.js?v= and its hash: a new script (a new build's) a
 \ rendered again: the regions that changed (or the whole body, a page with none) sent - and where to go, if it was told
 \ what changed sent (an event's answer always: {"r":[]} when nothing did - a push's only if something did)
 task-variable answering
+task-variable answer-n   \ (an event's answer) the number the browser gave the event, one more (0: none - a push, a
+                         \ timer's): said back with it, so the browser knows which of its events this answers
 : refresh ( -- )
     {: | body b :}
     lp-ws @ 0= if  exit  then
@@ -331,6 +352,7 @@ task-variable answering
     b b-length 0=  lp-redirect @ 0= and  answering @ 0= and if  exit  then
     false answering !
     [:  s\" {\"r\":[" %s  b b-data %s  s" ]" %s
+        answer-n @ ?dup if  s\" ,\"n\":" %s  1- %n  then
         lp-redirect @ ?dup if  s\" ,\"redirect\":" %s  >json %s  then
         s" }" %s ;] build {: m :}
     lp-redirect @ ?dup if  dispose  0 lp-redirect !  then
@@ -399,8 +421,9 @@ task-variable answering
     [: s string json> to v ;] catch if  exit  then
     s" e" v json-string@ 0= if  exit  then  {: ea en :}
     s" v" v map? if  v s-at 0= if  json-null  then  else  2drop json-null  then  {: val :}
+    s" n" v json-int@ if  1+  else  0  then  answer-n !
     ea en val run-event
-    true answering !  refresh  false answering ! ;
+    true answering !  refresh  false answering !  0 answer-n ! ;
 PRIVATE>
 
 behaviour live-page
@@ -525,8 +548,36 @@ PRIVATE>
   function leave() { leaving = true; setTimeout(function () { leaving = false; }, 10000); }   /* (a download: stayed) */
   if (!root || !window.WebSocket) return;
   var page = root.getAttribute('data-live-page'), secret = root.getAttribute('data-live-secret');
-  var ws, timers = {}, pending = {};   /* a form's change waiting its 200 ms, by its event's name: the form */
-  function send(e, v) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({e: e, v: v})); }
+  var ws, timers = {}, pending = {};   /* a form's change waiting its debounce (200 ms), by its event's name: the form */
+  var seq = 0, loading = {};   /* each event's number; what it made busy, till its answer (which says the number) */
+  function busy(n, el, form) {   /* live-loading on what sent it; a form's submit buttons disabled (live-disable-with) */
+    var l = {els: [el], btns: []};
+    el.classList.add('live-loading');
+    if (form) form.querySelectorAll('button,input[type=submit]').forEach(function (b) {
+      if (b.disabled || (b.tagName === 'BUTTON' && b.type !== 'submit')) return;
+      var t = b.getAttribute('live-disable-with'), isButton = b.tagName === 'BUTTON';
+      l.btns.push({b: b, text: t === null ? null : isButton ? b.textContent : b.value});
+      b.disabled = true;
+      if (t !== null) { if (isButton) b.textContent = t; else b.value = t; }
+    });
+    loading[n] = l;
+  }
+  function done(n) {
+    var l = loading[n];
+    if (!l) return;
+    delete loading[n];
+    l.els.forEach(function (x) { x.classList.remove('live-loading'); });
+    l.btns.forEach(function (o) {
+      o.b.disabled = false;
+      if (o.text !== null) { if (o.b.tagName === 'BUTTON') o.b.textContent = o.text; else o.b.value = o.text; }
+    });
+  }
+  function sendEv(e, v, el, form) {
+    if (!ws || ws.readyState !== 1) return;
+    var n = ++seq;
+    if (el) busy(n, el, form);
+    ws.send(JSON.stringify({e: e, v: v, n: n}));
+  }
   function formValue(form) {
     var o = Object.create(null);
     new FormData(form).forEach(function (val, key) {
@@ -548,7 +599,7 @@ PRIVATE>
     return o;
   }
 " %
-" function sendChange(name) { var f = pending[name]; delete pending[name]; remember(f); send(name, formValue(f)); }
+" function sendChange(name) { var f = pending[name]; delete pending[name]; remember(f); sendEv(name, formValue(f), f, null); }
   function flush() {   /* changes still waiting sent first: a click straight after typing sees the last keys */
     Object.keys(pending).forEach(function (name) { clearTimeout(timers[name]); sendChange(name); });
   }
@@ -557,29 +608,57 @@ PRIVATE>
     if (id === null) return null;
     return id ? document.getElementById(id) : el.closest('form');
   }
+  function each(sel, fn) { if (sel) try { document.querySelectorAll(sel).forEach(fn); } catch (e) {} }
+  function commands(el) {   /* the browser's own: shown, hidden, a class toggled - no round trip (till a redraw) */
+    each(el.getAttribute('live-show'), function (x) { x.hidden = false; });
+    each(el.getAttribute('live-hide'), function (x) { x.hidden = true; });
+    each(el.getAttribute('live-toggle'), function (x) { x.hidden = !x.hidden; });
+    var tc = el.getAttribute('live-toggle-class'), sp = tc ? tc.indexOf(' ') : -1;
+    if (sp > 0) each(tc.slice(sp + 1), function (x) { x.classList.toggle(tc.slice(0, sp)); });
+  }
   document.addEventListener('click', function (ev) {
-    var el = ev.target.closest('[live-click]');
+    var el = ev.target.closest('[live-click],[live-show],[live-hide],[live-toggle],[live-toggle-class]');
     if (!el || !root.contains(el)) return;
     ev.preventDefault();
+    commands(el);
+    if (!el.hasAttribute('live-click')) return;
     flush();
     var f = formOf(el), v = valueOf(el);
-    send(el.getAttribute('live-click'), f ? {value: v, form: formValue(f)} : v);
+    sendEv(el.getAttribute('live-click'), f ? {value: v, form: formValue(f)} : v, el, f);
   });
   document.addEventListener('submit', function (ev) {
     var f = ev.target.closest('form[live-submit]');
     if (!f || !root.contains(f)) return;
     ev.preventDefault();
     flush();
-    send(f.getAttribute('live-submit'), formValue(f));
+    sendEv(f.getAttribute('live-submit'), formValue(f), f, f);
   });
   function changed(ev) {
     var f = ev.target.closest('form[live-change]');
     if (!f || !root.contains(f)) return;
     var name = f.getAttribute('live-change');
+    var d = ev.target.getAttribute ? ev.target.getAttribute('live-debounce') : null;   /* (the field's, else its form's) */
+    if (d === null) d = f.getAttribute('live-debounce');
+    d = d === null ? 200 : +d;
     clearTimeout(timers[name]);
     pending[name] = f;
-    timers[name] = setTimeout(function () { sendChange(name); }, 200);
+    if (!(d > 0)) { sendChange(name); return; }
+    timers[name] = setTimeout(function () { sendChange(name); }, d);
   }
+  function typing(t) { return t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName); }
+  document.addEventListener('keydown', function (ev) {   /* live-keydown: keys inside it; live-window-keydown: anywhere */
+    var el = ev.target.closest ? ev.target.closest('[live-keydown]') : null;
+    if (el && root.contains(el)) {
+      var k = el.getAttribute('live-key');
+      if (k === null || k === ev.key) { flush(); sendEv(el.getAttribute('live-keydown'), ev.key, el, null); }
+    }
+    root.querySelectorAll('[live-window-keydown]').forEach(function (w) {
+      var k = w.getAttribute('live-key');
+      if (k !== null ? k !== ev.key : typing(ev.target)) return;   /* (no key named: not while one types in a field) */
+      flush();
+      sendEv(w.getAttribute('live-window-keydown'), ev.key, w, null);
+    });
+  });
   var sent = {};   /* what each field has sent (by its name, else id): the server drawing one of these is an echo */
   function fieldKey(x) { return x.name || x.id || null; }
   function remember(f) {
@@ -671,6 +750,7 @@ PRIVATE>
   }
   function apply(m) {
     (m.r || []).forEach(function (r) { var el = document.getElementById(r[0]); if (el) swap(el, r[1]); });
+    if (m.n !== undefined) done(m.n);
     if (m.redirect) { leave(); location.href = m.redirect; }
   }
   var opened = false, tries = +(sessionStorage.getItem('live-tries') || 0);
@@ -682,6 +762,7 @@ PRIVATE>
   }
   function lost() {
     if (leaving) return;   /* (a link followed, a redirect: its socket closes as it goes - not lost, and not reloaded) */
+    Object.keys(loading).forEach(done);   /* (no answer will come: nothing left disabled) */
     document.documentElement.classList.add('live-lost');
     if (opened) { sessionStorage.setItem('live-tries', '0'); reload(); return; }
     if (tries < 3) { sessionStorage.setItem('live-tries', String(tries + 1)); reload(); }
