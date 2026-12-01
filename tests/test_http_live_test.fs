@@ -63,4 +63,28 @@ tested-page $ffffffff and constant the-tested
 live-close
 T{ the-tested alive? -> false }T
 
+testing load: - run before every render (and it may wait), what it puts in the state let go after; the page's own kept
+state-text: shown      \ (load:'s: what it read for this render)
+state-text: tab        \ (the page's own: set by an event, kept)
+variable loads-run
+message what-to-show ( -- )   message to-show ( n -- )
+behaviour shower  on what-to-show ( -- )  7 sender send to-show ;  end-behaviour
+shower -1 s" shower" spawn constant showing
+: l-load ( -- )  1 loads-run +!  showing send what-to-show  await to-show  s" read {}" format shown! ;
+: l-render ( -- )  s" shown" [: <p  shown@ text  p> ;] region  s" tab" [: <p  tab@ text  p> ;] region ;
+: l-tab ( v -- )  drop  s" second" tab! ;
+live-view with-load
+    render: l-render
+    load: l-load
+    event: tab l-tab
+end-live-view
+0 loads-run !
+json-null with-load live-open
+T{ s" shown" live-region s" <p>read 7</p>" s=  loads-run @ -> true 2 }T   \ (its first render, and the test's look: each)
+T{ s" shown" tested-state s-key? -> false }T   \ (let go after the render: not kept between them)
+json-null s" tab" live-do
+T{ s" shown" live-region s" <p>read 7</p>" s=  s" tab" live-region s" <p>second</p>" s=  loads-run @ -> true true 3 }T
+T{ s" tab" tested-state json-string@ drop s" second" s= -> true }T   \ (set by its event, not its load: kept)
+live-close
+
 test-summary
