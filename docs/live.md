@@ -139,8 +139,23 @@ Attributes on the page's elements say what the browser sends (in a template, wri
   with its fields: filters, a search box.
 - `live-form` on a `live-click` element: the click sends `{"value": ..., "form": {fields}}` - the fields of the form
   round it (`live-form=""`) or of the form of that id - so a second button of a form needs no copy of it in state.
-- A change still waiting its 200 ms is sent before a click or a submit: "Save" pressed straight after typing saves
-  the last keys.
+- `live-debounce="ms"` on a field, or on its form: how long after the last key its change waits (200 if none; `0`
+  sends each at once) - `live-debounce=` in Forth.
+- A change still waiting its time is sent before a click, a submit or a key: "Save" pressed straight after typing
+  saves the last keys.
+- `live-keydown="name"` - a key pressed inside the element (a field, a list) sends `name`, its value the key's name
+  (`"Enter"`, `"Escape"`, `"a"`: an `event$:`'s text); `live-key="Enter"` beside it, that key alone.
+  `live-window-keydown="name"` - a key pressed anywhere on the page: shortcuts, Escape closing a dialog; with no
+  `live-key`, not while one types in a field.
+- **While an event is answered**, what sent it - the element clicked, the form submitted, the field's element with
+  the key - has the class `live-loading` (a spinner, a dimmed button: the page's CSS), and a submitted form's submit
+  buttons are disabled - a second click sends nothing twice - `live-disable-with="Saving..."` the text a button shows
+  meanwhile. The answer takes them off (the browser numbers its events; the page says the number back in that
+  event's answer); a socket lost, too.
+- **The browser's own, no round trip**: `live-show="selector"`, `live-hide="selector"`, `live-toggle="selector"` - a
+  click shows, hides or toggles the elements a CSS selector finds (their `hidden`); `live-toggle-class="open #menu"`
+  toggles a class on them. A menu, a dialog, a tab the server needn't know of - with `live-click` too, both. Kept
+  till the region round them is drawn again: the server's drawing wins, so what must last is the page's state.
 - A region drawn again keeps the field being typed in: its focus, value and selection - found again by its `id`, else
   its `name` (and which of that name), else its place in the region. The other fields the user changed keep what
   they hold too, where the new drawing draws them as before (what the server drew differently wins); a `<details>`
