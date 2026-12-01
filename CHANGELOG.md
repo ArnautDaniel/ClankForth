@@ -9,6 +9,17 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.99.0 - 2026-12-01
+
+The last of the features before 1.0: from here the 0.99 series is fixes, and any core language feature found missing.
+
+- **http.live: hooks** (LiveView's) - `live-hook="Chart"` on an element with an id: the program's script's
+  `window.LiveHooks.Chart` told as it is drawn (`mounted`), drawn again (`updated`) and gone (`destroyed`); `this.el`,
+  `this.pushEvent(name, value)` to the page, `this.handleEvent(name, fn)` for `live-push-event ( v name n -- )`'s
+  values from a handler (the answer's `"j"`). Tests: tests/test_http_live.fs (a push sent once, with the answer); the
+  script in jsdom (mounted, one that throws stopping none, updated with the new element, pushEvent, handleEvent,
+  destroyed: 42 checks in all).
+
 ## 0.10.17 - 2026-12-01
 
 - **http.live: streams** (LiveView's) - a list whose items the page doesn't keep: `stream-region` draws its

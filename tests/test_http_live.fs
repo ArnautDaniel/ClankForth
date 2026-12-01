@@ -41,6 +41,7 @@ state-int: taps   state-flag: open   state-text: note   \ (typed: 0, false, "" t
 \ a stream: an item posted (its id f1), one taken away - the page keeps neither
 : post ( v -- )  drop  [: <li  s" f1" id=  s" <second>" text  li> ;] s" feed" stream-insert ;
 : unpost ( v -- )  drop  s" f1" stream-delete ;
+: chart ( v -- )  drop  7 s" points" live-push-event ;   \ (to the browser's hooks)
 \ the URL changed, the page kept (params:): the query's tab shown as the name; repatch, live-patch from a handler
 : c-params ( params -- )
     {: p :}  s" query" p json-map@ if  {: q :}  s" tab" q json-string@ if  s" name" state-string!  then  then ;
@@ -66,6 +67,7 @@ live-view counter
     event: patch-away patch-away
     event: post post
     event: unpost unpost
+    event: chart chart
 end-live-view
 
 \ ---- another: a heading outside every region, and a region its render has only while `shown` ----
@@ -185,6 +187,9 @@ testing a stream: its items the browser's - a change sent with the answer, by id
 T{ reply b-clear  s\" {\"e\":\"post\",\"v\":null}" say  wait-reply  s\" \"s\":[[\"i\",\"feed\",\"<li id=\\\"f1\\\">&lt;second&gt;</li>\",0]]" says? -> true }T
 T{ reply b-clear  s\" {\"e\":\"unpost\",\"v\":null}" say  wait-reply  s\" \"s\":[[\"d\",\"f1\"]]" says? -> true }T
 T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null}" say  wait-reply  s\" \"s\":" says? -> false }T   \ (none since: none sent)
+testing live-push-event: a value to the browser's hooks, with the answer - once
+T{ reply b-clear  s\" {\"e\":\"chart\",\"v\":null}" say  wait-reply  s\" \"j\":[[\"points\",7]]" says? -> true }T
+T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null}" say  wait-reply  s\" \"j\":" says? -> false }T
 testing a patch (live-patch's): the URL changed, the page kept - params: told the new query, then a render
 T{ reply b-clear  s\" {\"patch\":\"/c?tab=two\",\"n\":7}" say  wait-reply  s\" [\"name\",\"<p>two</p>\"]" says?  s\" \"n\":7" says? -> true true }T
 T{ reply b-clear  s\" {\"patch\":\"/other?tab=x\"}" say  wait-reply  s\" \"redirect\":\"/other?tab=x\"" says? -> true }T   \ (another path: a new page)

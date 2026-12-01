@@ -162,6 +162,12 @@ Attributes on the page's elements say what the browser sends (in a template, wri
   Each change goes with the page's next answer and is forgotten: the browser keeps the list, through every drawing
   of what is round it. Inserted before the socket joins (the mount's), the items are in the page's HTML. A tested
   page (http.live.test: no socket) shows them in its next look.
+- **Hooks** (LiveView's): an element with an `id` and `live-hook="Chart"` (`live-hook=`) is looked after by the
+  program's own script - `window.LiveHooks = {Chart: {mounted() {...}, updated() {...}, destroyed() {...}}}`, a
+  script loaded before live.js (live.js is `defer`red: a plain `<script>` in the head is). Each element its own object:
+  `this.el` the element (the new one, drawn again), `this.pushEvent(name, value)` an event to the page,
+  `this.handleEvent(name, fn)` fn given what `live-push-event ( v name n -- )` sends from a handler - a chart's new
+  points, a map's marker. A hook that throws is said in the console, the others go on.
 - **Changing the URL, the page kept** (LiveView's patch): `live-patch="?tab=2"` on a link - `live-patch=` in Forth,
   with `href=` the same for a new tab or no script - changes the URL the browser shows (its history: the back button)
   and tells the page, whose view's `params:` word is given the new query, then it renders: a tab, a page of a list, a
