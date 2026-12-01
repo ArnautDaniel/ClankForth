@@ -50,7 +50,7 @@ s" " >string drop permanent constant no-text   \ (what a request's text is till 
 : blank-request ( -- req )  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 <request> ;
 : fill-request ( conn req -- req )
     swap >>conn  no-text >>method  no-text >>path  no-text >>query  no-text >>version
-    <map> >>headers  no-text >>body  <map> >>params  <bytes> >>out  <map> >>attrs ;
+    <map> >>headers  no-text >>body  <bytes> >>out ;   \ (params and attrs: made when first said, 0 till then)
 : new-request ( conn -- req )  blank-request fill-request ;
 
 : req-method ( req -- a n )  method>> string ;
@@ -71,8 +71,9 @@ s" " >string drop permanent constant no-text   \ (what a request's text is till 
 : req-gone? ( req -- flag )  conn>> ?dup if  net-gone?  else  false  then ;   \ (none: a test's request)
 \ what the request keeps by a name till it is answered - its session, its user (any value; an object made in the
 \ handler lives as long as the request does)
-: req-attr ( name n req -- x true | false )  attrs>> s-at ;
-: req-attr! ( x name n req -- )  attrs>> s-at! ;
+: req-attr ( name n req -- x true | false )  {: a n r :}  r attrs>> ?dup 0= if  false exit  then  a n rot s-at ;
+: req-attr! ( x name n req -- )
+    {: x a n r :}  r attrs>> 0= if  r <map> >>attrs drop  then  x a n r attrs>> s-at! ;
 
 \ a header in a map of them (names lower-cased), by its name in any case (http.client's answers' too)
 [: dup [char] A >=  swap [char] Z <= and ;] byte-class capitals
@@ -85,7 +86,9 @@ s" " >string drop permanent constant no-text   \ (what a request's text is till 
 
 \ what the route's :name matched (decoded); "*" what its * did
 : req-param ( name n req -- a n true | false )
-    params>> s-at  dup if  drop string true  then ;
+    {: a n r :}  r params>> ?dup 0= if  false exit  then  a n rot s-at  dup if  drop string true  then ;
+: param! ( x name n req -- )   \ (its params made the first time one is kept)
+    {: x a n r :}  r params>> 0= if  r <map> >>params drop  then  x a n r params>> s-at! ;
 
 <PRIVATE
 \ the value of a name in name=value pairs joined by & (a query string, a form's body), decoded: a new string
@@ -161,6 +164,10 @@ PRIVATE>
 
 \ a formatted piece of the answer's head, added to b
 : b-format ( .. a n b -- )  {: b :}  format {: s n :}  s n b b-append  s dispose ;
+\ a number, in decimal, added to b (the head's status and length: no format parsed for each answer)
+: b-decimal ( n b -- )  {: n b :}  base @ {: was :}  decimal  n n>s  was base !  {: s sn :}  s sn b b-append  s dispose ;
+\ the end of the head: its length and the blank line
+: b-length-end ( n b -- )  {: n b :}  s" Content-Length: " b b-append  n b b-decimal  s\" \r\n\r\n" b b-append ;
 
 <PRIVATE
 variable date-at   create date-text 32 allot   variable date-n
@@ -186,7 +193,7 @@ PRIVATE>
     r keep>> 0= if  s" close" s" Connection" r header!
     else r req-version s" HTTP/1.0" s= if  s" keep-alive" s" Connection" r header!  then then   \ (1.0 kept: said so)
     <bytes> to b
-    status  status reason  s\" HTTP/1.1 {} {s}\r\n" b b-format
+    s" HTTP/1.1 " b b-append  status b b-decimal  s"  " b b-append  status reason b b-append  s\" \r\n" b b-append
     s" Date: " b b-append  date-now b b-append  s\" \r\n" b b-append
     r out>> b-data b b-append
     r status >>status drop
@@ -218,7 +225,8 @@ PRIVATE>
 : gzipped ( a n status req -- a' n' )
     {: a n status r :}
     http-gzip-min 0=  n http-gzip-min < or  status 200 < or  status 204 = or  status 304 = or
-    r encoded? or  r compressible? 0= or if  a n exit  then
+    r encoded? or  if  a n exit  then   \ (most answers: short - their type not lower-cased to find that out)
+    r compressible? 0= if  a n exit  then
     s" Accept-Encoding" s" Vary" r header!
     r takes-gzip? 0= if  a n exit  then
     s" gzip" s" Content-Encoding" r header!
@@ -235,7 +243,7 @@ PRIVATE>
     bodiless 0= if  r default-type  then
     a0 n0 status r gzipped to n to a
     status r answer-head to b
-    bodiless if  s\" \r\n" b b-append  0 to n  else  n s\" Content-Length: {}\r\n\r\n" b b-format  then
+    bodiless if  s\" \r\n" b b-append  0 to n  else  n b b-length-end  then
     b b-data r send-out  b dispose
     r head? 0= if  a n r send-out  then
     status r log ;
@@ -265,7 +273,7 @@ PRIVATE>
     r default-type
     r stream-sized >>streaming drop
     status r answer-head to b
-    n s\" Content-Length: {}\r\n\r\n" b b-format  b b-data r send-out  b dispose
+    n b b-length-end  b b-data r send-out  b dispose
     status r log ;
 \ the handler waits here while more than http-stream-ahead bytes of its answer are still to go (a client slower
 \ than what is read for it: what waits is bounded, not the file's size) - not for one that has gone, nor for one
@@ -378,16 +386,16 @@ false value http-trust-proxy   \ set: the client's address the last of X-Forward
 
 \ the route's pattern fits the path's segments: what its :names matched kept in the request's params
 : fits? ( segs route req -- flag )
-    {: segs rt r | pat :}  rt segments>> to pat  r params>> map-clear
+    {: segs rt r | pat :}  rt segments>> to pat  r params>> ?dup if  map-clear  then
     pat length 0 ?do
         i pat nth string {: pa pn :}
         pa pn s" *" s=  i pat length 1- =  and if
-            segs i rest-of drop  s" *" r params>> s-at!  true unloop exit
+            segs i rest-of drop  s" *" r param!  true unloop exit
         then
         i segs length >= if  false unloop exit  then
         i segs nth string {: sa sn :}
         pa pn s" :" s-starts? if   \ (:name - a parameter, of the name after the colon)
-            sa sn path-decode drop  pa pn 1 pn s-slice  r params>> s-at!
+            sa sn path-decode drop  pa pn 1 pn s-slice  r param!
         else
             pa pn sa sn s= 0= if  false unloop exit  then
         then
@@ -435,7 +443,9 @@ PRIVATE>
     segs empty? if  s" /" >string exit  then
     [: segs [: [char] / %c  string path-decode {: d dn :}  d dn %s  d dispose ;] each ;] build string ;
 : befores-pass? ( req router -- flag )   \ every before for its path let it through (the path the routes see)
-    {: r rt | pa pn :}  r canonical to pn to pa
+    {: r rt | pa pn :}
+    rt befores>> empty? if  true exit  then   \ (none: the path not split and joined again for nothing)
+    r canonical to pn to pa
     rt befores>> length 0 ?do
         i rt befores>> nth {: h :}
         h prefix>> 0=  if  true  else  pa pn h prefix>> string under?  then  if
@@ -542,20 +552,24 @@ PRIVATE>
 : clean-head? ( a n -- flag )  crlf-lines? ;   \ no NUL, no CR but before LF, no LF but after CR: lines a proxy
                                               \ reads the same
 : parse-head ( in h req -- flag )   \ (the head: in's first h bytes - text, as `in h`)
-    {: in h r | e parts t q :}
+    {: in h r | e m ta tn q :}   \ (its first line cut at its two blanks - pieces, nothing made till they are kept)
     in h clean-head? 0= if  false exit  then
     in h line-end-in to e
-    in e s"  " s-split to parts
-    parts length 3 <> if  false exit  then
-    r 0 parts nth >>method drop
-    2 parts nth  r over >>version drop  string {: va vn :}   \ (1.1 or 1.0, whole: not HTTP/1.1junk)
+    in e s"  " s-find to m
+    m 0< if  false exit  then
+    in e m 1+ e s-slice {: ra rn :}   \ (after the method: the target, a blank, the version)
+    ra rn s"  " s-find {: b :}
+    b 0< if  false exit  then
+    ra rn b 1+ rn s-slice {: va vn :}   \ (1.1 or 1.0, whole: not HTTP/1.1junk, nor a third blank and more)
     va vn s" HTTP/1.1" s=  va vn s" HTTP/1.0" s=  or 0= if  false exit  then
-    1 parts nth to t
-    t length 0= if  false exit  then
-    0 t nth [char] / <> if  false exit  then
-    [char] ? t index to q
-    q 0< if  r t >>path drop
-    else  r t q head >>path drop  r t q 1+ tail >>query drop  then
+    ra b to tn to ta
+    tn 0= if  false exit  then
+    ta tn s" /" s-starts? 0= if  false exit  then
+    r in m >string drop >>method drop
+    r va vn >string drop >>version drop
+    ta tn s" ?" s-find to q
+    q 0< if  r ta tn >string drop >>path drop
+    else  r ta q >string drop >>path drop  r ta tn q 1+ tn s-slice >string drop >>query drop  then
     in e h lines-after r headers>> parse-headers ;
 
 \ what a body in chunks has given so far - kept at keep (two cells: the bytes, 0 none; how far into the body they
@@ -611,10 +625,10 @@ PRIVATE>
 
 \ HTTP/1.1 keeps the connection unless it says close; 1.0 closes it unless it says keep-alive
 : keep-alive? ( req -- flag )
-    {: r | said :}
-    s" connection" r req-header if  s-lower drop to said  else  empty-string to said  then
-    r req-version s" HTTP/1.1" s= if  said string s" close" s-find 0<
-    else  said string s" keep-alive" s-find 0>=  then ;
+    {: r | sa sn :}
+    s" connection" r req-header if  to sn to sa  then   \ (none: sa sn 0 0, nothing in it)
+    r req-version s" HTTP/1.1" s= if  sa sn s" close" s-find-ci 0<
+    else  sa sn s" keep-alive" s-find-ci 0>=  then ;
 PRIVATE>
 
 \ ---- the actors ----

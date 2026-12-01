@@ -9,6 +9,19 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.11 - 2026-12-01
+
+- **http: a request a fifth cheaper** - the instructions a request takes, counted (callgrind, the benchmark's server,
+  one node): `/plain` 52,500 -> 42,400, `/json` 60,300 -> 50,200. Its path is no longer split and joined again for
+  the before-hooks when the router has none; a short answer's type isn't lower-cased to decide it isn't gzipped;
+  `Connection` is read where it is, not copied; the request line is cut at its blanks, not split into a list; the
+  status line and Content-Length are appended, not `format`ted; a request's params and attrs are made when first
+  said. (The latency a request at a time has is the machine's: a process that sleeps in epoll between requests -
+  a five-line Python server, or Bun - answers in ~32 us here; Node, whose threads keep the CPU awake, in ~13. Under
+  load nothing sleeps, and clankforth's CPU a request is Bun's and below Node's - bench/http/memory.py's servers.)
+- **For a program that reads a request's slots itself**: `params>>` and `attrs>>` are 0 till something is kept in
+  them - `req-param`, `req-attr` and `req-attr!` as before (docs/hosts.md).
+
 ## 0.10.10 - 2026-12-01
 
 - **mimalloc without transparent huge pages: a server a quarter the size** - mimalloc 3 asks for huge pages for its

@@ -32,6 +32,11 @@ s" /clock" ' ask-clock site on-get
 : echo-addr ( req -- )  {: r :}  r client-address  200 r respond ;
 s" /set" ' set-sid site on-get   s" /drop" ' drop-sid site on-get   s" /sid" ' echo-sid site on-get
 s" /host" ' echo-host site on-get   s" /addr" ' echo-addr site on-get
+\ a request with no :name and nothing kept: asked for both all the same (its params and attrs made when first said)
+: ask-unset ( req -- )
+    {: r :}  s" id" r req-param  s" who" r req-attr  or if  s" had"  else  s" none"  then
+    7 s" n" r req-attr!  s" n" r req-attr drop  7 = if  s" {s} kept"  else  s" {s} lost"  then format  200 r respond ;
+s" /unset" ' ask-unset site on-get
 
 : header? ( name n -- flag )  tested-header dup if  nip nip  then ;
 
@@ -41,6 +46,7 @@ T{ s" content-type" tested-header  -rot s" text/plain; charset=utf-8" s= -> true
 T{ s" X-Nothing" tested-header -> false }T
 testing a route's :name; a form posted
 T{ s" /users/42" site test-get  tested-body s" user 42" s= -> true }T
+T{ s" /unset" site test-get  tested-body s" none kept" s= -> true }T
 T{ s" /name" s" name=ann" site test-post-form  tested-status  tested-body s" hi ann" s= -> 201 true }T
 testing a redirect; no route (404); the path's routes of another method (405, Allow)
 T{ s" /moved" site test-get  tested-status  s" Location" tested-header drop s" /hello" s= -> 303 true }T
