@@ -9,6 +9,31 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.6 - 2026-12-01
+
+A security sweep of what the last one didn't reach: sign-in (sessions, JWT, OIDC), files and uploads, HTML and
+templates, WebSockets, the SQL clients, jsondb, crypto, compression, SQLite, TLS and the CI workflows.
+
+- **http.oidc: the provider's error description isn't shown** - `/auth/callback?error=...&error_description=...`
+  answered 400 with the description as its body: the query's text, so a link anyone could make put their words
+  ("your account is locked: call ...") on the site's own page. Now a fixed text. Test: tests/test_http_oidc.fs.
+- **nodes: a MAC OpenSSL couldn't make refuses the link** - `forth_hmac_sha256` (the pool's handshake, and its nonces)
+  wrote 32 zero bytes when HMAC failed (out of memory), and a peer without the secret that sent 32 zeros would have
+  matched. It says it failed now, and the handshake refuses the connection.
+- **net: a certificate's partial wildcard names nothing** - a client's hostname check took `f*.example.com` for
+  `foo.example.com` (OpenSSL's default); a wildcard is a whole label only now (`X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS`).
+  Test: tests/test_tls.fs, with a certificate naming one (tests/tls/wild.pem).
+- **CI: tokens that can't write** - the workflows' jobs get a read-only `GITHUB_TOKEN`, the release's publishing job
+  alone one that writes (the build jobs run a pull request's code); the release's mimalloc is checked out at v2.1.9's
+  commit, not only its tag.
+
+Looked at and found sound: sessions (ids hashed in the store, a new id at sign-in, masked CSRF tokens compared in
+constant time), JWT (RS256 only, kid matched, exp required), OIDC (PKCE, state, nonce, a next path of the site only),
+static files (no `.`, `..`, backslash or hidden segment), uploads, HTML escaping and templates (a hole in script,
+style or `on*` refused as the template compiles), WebSocket origins and message limits, `sql.model` (identifiers
+checked and quoted, values bound), TDS strict by default, jsondb's names, inflate and gunzip bounded, SQLite
+hardened (no extensions, defensive), TLS (peer verified, TLS 1.2 at least, no way to turn it off).
+
 ## 0.10.5 - 2026-12-01
 
 Releases to download.

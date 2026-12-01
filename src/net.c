@@ -2498,6 +2498,9 @@ static void tls_connect(Forth *f, Cell a, Cell n, Cell port, Cell na, Cell nn, C
         }
         tls_common(ctx);
         SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+        /* (a name's wildcard only a whole label: *.example.com - never f*.example.com, which matches more than its
+         *  certificate's owner may have meant; each connection's SSL takes the context's flags) */
+        X509_VERIFY_PARAM_set_hostflags(SSL_CTX_get0_param(ctx), X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
         if (N->ca_file[0] ? SSL_CTX_load_verify_locations(ctx, N->ca_file, NULL) != 1
                           : SSL_CTX_set_default_verify_paths(ctx) != 1) {
             tls_fail(f, ctx, word, N->ca_file[0] ? N->ca_file : "the system's certificates");

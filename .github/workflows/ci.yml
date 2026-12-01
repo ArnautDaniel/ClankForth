@@ -9,6 +9,9 @@ on:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read   # (the jobs only read the repository: the token they get can't write to it)
+
 jobs:
   test:
     runs-on: ubuntu-latest
