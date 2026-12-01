@@ -92,7 +92,7 @@ end-behaviour
   `deliver`'s). One that yields over and over keeps its node awake: to wait for a time, `sleep-ms`.
 - Killed while busy, an actor's last words run and the waiting handler is let go. Last words can't wait.
 - A handler may wait inside `with-scratch` (its objects kept till it goes on and the region ends; let go, killed, the
-  region ends with it) - not inside `catch`, which is C's. Its own region is kept the same way (An actor's objects).
+  region ends with it), and inside `catch` (above). Its own region is kept the same way (An actor's objects).
 - A long sequence that is no actor's (a cutscene the engine runs) can still be a task of its own (`start-task`;
   `spawn` and `kill` are the actors' alone).
 
@@ -114,7 +114,7 @@ whoever looks), only read (a setting), counted in (`+!`: one word), or written a
 atomically`. A variable every actor is meant to write and read - the node's one listener's port, a test's record -
 is declared `shared-variable name` (a value: `x shared-value name`): then what is between its writing and its
 reading is yours to see to. What it can't follow: a word run by `execute`, an address worked out (`x cell+ !`), a
-buffer made by `create` and written by `move`. A system built without the checker says nothing.
+buffer made by `create` and written by `move`.
 
 A task is a handler's, not an actor's: one is lent as a handler begins (its stacks, the machine stack it runs on)
 and taken back as it ends, so an idle actor - a page nobody is clicking on - is its state and some hundreds of bytes,
@@ -396,8 +396,8 @@ on ping ( n -- )  1+ sender send pong ;  \ `sender` of a message from another no
 - A node started by `start-node` runs rounds as things come for it (a quiet node sleeps), until it runs `bye` or another says `node stop-node` (only one `start-node` made: a host's node runs the
   host's loop); then its names are gone. One whose vocabulary doesn't load (the error said) ends at once. `ms node-wait ( -- flag )`
   waits that long at most for a message from another node.
-- `cores ( -- n )`: the cores the machine has - a server's nodes, one a core (one without threads).
-- 64 nodes at once, 256 names; each node has as many actors as its creator may (`actors-max`). Without POSIX threads (a build without them) there is one node, this one: `node` is 0.
+- `cores ( -- n )`: the cores the machine has - a server's nodes, one a core.
+- 64 nodes at once, 256 names; each node has as many actors as its creator may (`actors-max`).
 
 ## Nodes as processes: `as-nodes`
 

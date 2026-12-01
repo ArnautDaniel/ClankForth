@@ -6,16 +6,16 @@ changed**. Anything the page actor hears - a database's change, another actor's 
 No JavaScript framework, no build step: the browser runs `live.js`, a page of script the server gives.
 
 ```forth
-USING: actors http html json jsondb http.live ;
+USING: actors http html json json.query jsondb http.live ;
+s" data" db-open constant db   <router> constant site
 
 : task-item ( record -- )   \ (a query's record: {"id", "rev", "value"})
     {: r :}  s" value" r json-map@ drop {: v :}
     <li  s" title" v json-string@ drop text
         <button  s" claim" live-click=  s" id" r json-string@ drop live-value=  s" Claim" text  button>  li> ;
 : show-tasks ( -- )  <ul  s" tasks" state json-list@ drop [: task-item ;] each  ul> ;
-: load-tasks ( -- )
-    s\" {\"where\":{\"assignee\":null}}" s" tasks" db db-query json> {: q :}
-    s" records" q json-list@ drop  s" tasks" state! ;
+: load-tasks ( -- )   \ (a query written in Forth: json.query's)
+    [: s" assignee" where-null ;] query  s" tasks" db db-select drop  s" tasks" state! ;
 : queue-mount ( params -- )  drop  load-tasks  s" tasks" db db-watch drop ;
 : queue-render ( -- )  <h1 s" Free tasks" text h1>  s" list" ['] show-tasks region ;
 : claim ( id -- )   \ (a real one checks the revision: examples/queue/site.fs)

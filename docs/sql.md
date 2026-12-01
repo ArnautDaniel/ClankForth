@@ -14,7 +14,7 @@ A host gives `net` (the `clankforth` tool does).
 | `sql.tds` | the protocol itself: messages made, replies read (bytes in and out; the others use it) |
 
 ```forth
-USING: actors json sql sql.model ;
+USING: actors json sql sql.model system ;
 
 s" myserver.database.windows.net" s" app_user" s" SQL_PASSWORD" getenv drop s" stagingCRSql1" sql-config
     s" prodCRSql1" rot sql-forbid

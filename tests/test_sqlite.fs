@@ -119,16 +119,21 @@ T{ ' in-tx run -> 5 }T
 
 testing a lock held: a writer kept out waits by the clock - the holder's requests (on the workers) going on meanwhile
 message hold ( ms -- )
+variable holding   \ (the holder's first write done: the write lock its - what the writer below is sent after)
 behaviour holder  on hold ( ms -- )  {: ms :}
-    [: {: tx :}  s" UPDATE t SET n = 3" 0 tx sqlite-exec drop  ms sleep-ms  s" UPDATE t SET n = 4" 0 tx sqlite-exec drop ;]
+    [: {: tx :}  s" UPDATE t SET n = 3" 0 tx sqlite-exec drop  true holding !
+        ms sleep-ms  s" UPDATE t SET n = 4" 0 tx sqlite-exec drop ;]
     db sqlite-transaction ;  end-behaviour
 holder -1 s" holder" spawn constant h
+\ the holder sent its hold, and the lock taken - not a turn or two later and hoped (its write is a worker's job: on a
+\ slow machine the writer's could reach SQLite first, find no lock, and the test read nothing)
+: hold-taken ( ms -- )  0 holding !  h send hold  5000 0 do  deliver  holding @ if  leave  then  1 sleep-ms  loop ;
 message write ( -- )
 variable wrote   variable write-took
 behaviour writer  on write ( -- )  ms-now {: t0 :}  s" UPDATE t SET n = 5" 0 db sqlite-exec wrote !  ms-now t0 - write-took ! ;  end-behaviour
 writer -1 s" writer" spawn constant wr
 : until-wrote ( -- )  5000 0 do  deliver  wrote @ if  leave  then  1 sleep-ms  loop ;
-0 wrote !  300 h send hold  deliver deliver  wr send write  until-wrote
+0 wrote !  300 hold-taken  wr send write  until-wrote
 T{ wrote @  write-took @ 200 > -> 5 true }T
 T{ s" SELECT count(*) AS n FROM t WHERE n = 5" 0 one-json s\" {\"n\":5}" s= -> true }T   \ (after the holder's 4)
 testing ... held longer than sqlite-busy-ms: the database is locked
@@ -138,7 +143,7 @@ behaviour impatient  on write ( -- )
 end-behaviour
 impatient -1 s" impatient" spawn constant imp
 100 to sqlite-busy-ms
-0 failed !  0 wrote !  600 h send hold  deliver deliver  imp send write  until-wrote
+0 failed !  0 wrote !  600 hold-taken  imp send write  until-wrote
 T{ failed @ string s" sqlite: the database is locked (busy for 100 ms)" s= -> true }T
 5000 to sqlite-busy-ms
 1000 sleep-ms  deliver   \ (the holder done)

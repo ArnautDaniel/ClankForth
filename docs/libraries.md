@@ -10,10 +10,11 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `html`, `html.templates` | HTML written as Forth, or as templates compiled into words; escaping | docs/html.md |
 | `base64` | base64 both ways | below |
 | `checksums`, `checksums.sha1`, `checksums.crc32` | hex, SHA-1, CRC-32 | below |
-| `compression` (built in, C; zlib's work where the build has it) | DEFLATE both ways, gzip - what HTTP's pages and WebSockets' messages go in | below |
-| `crypto` (built in, C), `crypto.passwords`, `crypto.tokens`, `crypto.jwt` | SHA-256, HMAC, PBKDF2, secure random bytes; password hashes; tokens, UUIDs, signed values | below |
+| `compression` (built in, C; zlib's work) | DEFLATE both ways, gzip - what HTTP's pages and WebSockets' messages go in | below |
+| `crypto` (built in, C), `crypto.passwords`, `crypto.tokens`, `crypto.jwt`, `crypto.totp` | SHA-256, HMAC, PBKDF2, secure random bytes; password hashes; tokens, UUIDs, signed values; JWTs (RS256); an authenticator app's codes (TOTP) | below |
 | `zip`, `xml` | a zip file made (an .xlsx's, a .docx's); text escaped for XML | below |
 | `calendar` | dates from the clock's seconds, HTTP's and ISO 8601's forms of them | below |
+| `money` | amounts as whole cents: read exactly from a decimal's text, written with thousands' commas | below |
 | `logging` | a log file that is an actor: lines from anywhere, their times, rotated; JSON lines to stdout (needs `system`) | below |
 | `supervisor` | an errors actor by default: a handler's failure logged, its actor on; one failing too often killed | docs/actors.md |
 | `urls.encoding` | URLs' %-escapes | below |

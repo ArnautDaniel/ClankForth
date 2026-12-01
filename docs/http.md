@@ -35,7 +35,7 @@ Its parts are vocabularies of their own (`basis/http/<part>/`):
 | `http.files` | static files: a folder served, types, `Last-Modified`, 304 |
 | `http.sse` | server-sent events: an answer held open, events pushed down it |
 | `http.websocket` | WebSockets, each socket an actor with an owner |
-| `http.tls` | `https-listen` (a build with OpenSSL) |
+| `http.tls` | `https-listen` (OpenSSL's TLS) |
 | `http.client` | requests to other servers, each on an actor of its own, the response awaited |
 | `http.oidc` | signing in by OpenID Connect (Entra ID): PKCE, the ID token checked; `require-signed-in`, `require-role` |
 | `http.ops` | `/health`, `/ready`, `/metrics` (JSON, or Prometheus's text); request ids and a JSON line each request |
@@ -365,7 +365,7 @@ s" /echo" ' new-echo site on-websocket
 `net-close` stops it) and its actor; then `serve` (or a loop of the host's that polls). From the interpreter or from
 inside an actor alike. `http-listen-with ( router xt -- listener )` takes the listener xt `( -- listener )` makes.
 
-HTTPS (`http.tls`, a build with OpenSSL): `https-listen ( router port cert n key n -- listener )`, the certificate
+HTTPS (`http.tls`, OpenSSL's TLS): `https-listen ( router port cert n key n -- listener )`, the certificate
 (its chain, PEM) and its key from those files.
 
 On a node per core (`cores ( -- n )`, `start-node`), each listening on the same port, the connections are spread
@@ -410,7 +410,8 @@ actor that asked - who `await`s it, its other messages kept meanwhile. So it is 
 that can wait), and other actors go on while it waits.
 
 ```forth
-USING: http.client ;
+USING: actors http.client ;
+message look ( -- )
 behaviour weather
   on look ( -- )
       s" http://api.example/today" http-get {: res :}
@@ -428,7 +429,7 @@ end-behaviour
 - **No response is status 0**, and `res-error ( res -- a n )` says why (no connection, the name not found, a response
   said wrong or too long, none in `http-timeout-ms`): not an error thrown, as Erlang gives `{error, Reason}`. A URL
   not `http://` or `https://` is one of these too.
-- `https://` in a build with TLS: the server's certificate checked against the trusted ones (net's `tls-ca!`) and the
+- `https://`: the server's certificate checked against the trusted ones (net's `tls-ca!`) and the
   host. A redirect is a response like another (its `Location` by `res-header`).
 - What it sends: HTTP/1.1, `Host`, `User-Agent: clankforth/<version>`, `Connection: close` (a connection for each
   request), a body's `Content-Length`. What it reads: a body by `Content-Length`, in chunks, or till the close; a 1xx

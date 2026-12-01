@@ -64,5 +64,5 @@ with `forth_c(f)` only to scripts it trusts with its whole process (docs/hosts.m
 - C calling back into Forth (a function pointer for a callback);
 - closing a library: one opened stays for the program's life.
 
-A build with `-DCLANKFORTH_FOREIGN=OFF` (a board with everything linked in) has the words; `LIBRARY:` says it can't.
+Every build has the vocabulary (`CLANKFORTH_FOREIGN` is gone: docs/hosts.md).
 `tests/test_c.fs` runs against a small library of its own, `tests/foreign/clanktest.c`.
