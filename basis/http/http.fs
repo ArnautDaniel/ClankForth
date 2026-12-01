@@ -750,6 +750,8 @@ end-behaviour
 \ requests to this port (0: a free one) answered by the router's routes; the listener (`listener-port` says its
 \ port, `net-close` stops it). Then `serve`, or a loop that polls.
 : http-listen ( router port -- listener )  {: rt port :}  rt [: port listen ;] http-listen-with ;
+\ ... on one address of this machine's alone (net's listen-on: a VPN's, "10.254.0.6")
+: http-listen-on ( router host n port -- listener )  {: rt ha hn port :}  rt [: ha hn port listen-on ;] http-listen-with ;
 
 \ the server drained: each connection closed after the answer it is giving, and this node's loop run till no request
 \ is being answered, or ms have gone by - a node's on-shutdown words (system's), after its listeners are closed:

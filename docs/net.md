@@ -112,7 +112,8 @@ A connection may be TLS's (OpenSSL's) - the words and the messages are the same 
 come.
 
 - `tls-listen ( port cert n key n -- listener )`: as `listen`, each connection it accepts TLS - the certificate (its
-  chain, PEM) and its private key from these files.
+  chain, PEM) and its private key from these files. `tls-listen-on ( host n port cert n key n -- listener )`: at one
+  of this machine's addresses alone, as `listen-on` - a VPN's, so a firewall isn't all that keeps the rest out.
 - `tls-connect ( host n port -- conn )`: as `connect`, the connection TLS. The server's certificate is checked against
   the trusted ones and the host - its name (sent too, for the server to choose by), or its address; `net-connected`
   comes once the handshake is done, `net-closed` if it fails. A wildcard in a certificate's name stands for a whole

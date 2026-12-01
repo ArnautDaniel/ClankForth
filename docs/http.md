@@ -363,10 +363,12 @@ s" /echo" ' new-echo site on-websocket
 
 `http-listen ( router port -- listener )`: a listener on the port (0: a free one; `listener-port` says which,
 `net-close` stops it) and its actor; then `serve` (or a loop of the host's that polls). From the interpreter or from
-inside an actor alike. `http-listen-with ( router xt -- listener )` takes the listener xt `( -- listener )` makes.
+inside an actor alike. `http-listen-on ( router host n port -- listener )`: at one of this machine's addresses alone
+(net's `listen-on`: a VPN's). `http-listen-with ( router xt -- listener )` takes the listener xt `( -- listener )` makes.
 
 HTTPS (`http.tls`, OpenSSL's TLS): `https-listen ( router port cert n key n -- listener )`, the certificate
-(its chain, PEM) and its key from those files.
+(its chain, PEM) and its key from those files; `https-listen-on ( router host n port cert n key n -- listener )` at
+one address alone.
 
 On a node per core (`cores ( -- n )`, `start-node`), each listening on the same port, the connections are spread
 over them: by the system where it can (Linux), else (Windows) by the node that bound the port, which

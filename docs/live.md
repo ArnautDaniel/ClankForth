@@ -52,7 +52,11 @@ tasks change, the pages spread over the nodes, each reading its node's replica.
   stays in its state while it is open - a company's document, its staff - and JSON kept as maps and strings is about
   fifteen times its text. With it a page keeps its own - the ids its mount read from its params, the open tab, a
   form's draft - and reads what it shows each time: renders come with events, and a local database answers in
-  milliseconds. The mount still says what the page is (its ids) and what it watches (`db-watch`).
+  milliseconds. The mount still says what the page is (its ids) and what it watches (`db-watch`). A load runs before
+  every render whatever the mount found: a mount that `live-refuse`s has no render (and so no load), but one that
+  only returns early - no grant, nothing found - renders, and its load runs: the load asks what it needs (the grant,
+  the row) itself, or reads a flag the mount left in the state. A test reads what the load read with
+  http.live.test's `tested-loaded` (`tested-state` is the state after the render, the load's let go).
 - `event: name word` - `( value -- )`: an event of that name from the browser (below); `value` is what came with it (a
   string, a map of a form's fields, or null). After it, the page renders again, and the browser is answered - with
   `{"r":[]}` if nothing changed.
