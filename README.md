@@ -78,16 +78,25 @@ Linux ARM64 and Windows x86-64: the `clankforth` program, the libraries it needs
 for a host built against it, the docs and the examples. The library's Forth is inside the program. On Linux it uses
 the system's OpenSSL 3 and zlib (`apt install libssl3 zlib1g`; built on Ubuntu 22.04, it runs there and later).
 
-A project's scripts go in a folder of their own beside it - a script's folder is where its `USING:`s look:
+Unzipped, the folder can have any name - say `clankforth-bin`, with a project beside it (a script's folder is where
+its `USING:`s look):
 
 ```
-clankforth-0.10.6-linux-x86_64/
-  clankforth
+repos/
+  clankforth-bin/            the release: clankforth (clankforth.exe), lib/, include/, docs/, CHANGELOG.md ...
   myproject/main.fs          USING: game.world ;  is myproject/game/world.fs
 ```
 ```sh
-./clankforth myproject/main.fs -- 8080
+clankforth-bin/clankforth myproject/main.fs -- 8080
 ```
+
+**Updating**: `clankforth-bin/update.sh` (Windows: `clankforth-bin\update.cmd`) brings the folder to the latest
+release - `--check` (`-Check`) only says whether there is one; `update.sh v0.10.7` takes that release. The zip is
+checked against the release's `SHA256SUMS`, and only the release's own files (its `MANIFEST`) are replaced or deleted:
+anything else in the folder stays. What changed since the version that was there - CHANGELOG.md's sections - is
+written to `clankforth-bin/UPDATE-NOTES.md`, which says first whether the minor version moved (a program built on
+clankforth may need changes: each entry says what) or it was a patch (nothing to change). A tool or an assistant
+working on the project reads that file after an update. On Windows, stop `clankforth.exe` before updating.
 
 A release is made by pushing its tag (`vX.Y.Z`, forth.h's version; `v0.10.5-rc1` a pre-release):
 `.github/workflows/release.yml` builds and tests each platform, and puts the zips (`tools/package-release.sh`) and the

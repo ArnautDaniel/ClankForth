@@ -5,7 +5,8 @@
 #
 # In it: the clankforth program and the shared libraries it needs that a system may not have (Linux: mimalloc, found
 # by the program in lib/ beside it; OpenSSL and zlib are the system's. Windows: every DLL of MSYS2's it loads, beside
-# it), forth.h and actors.h with libclankforth.a for a host built against it, and the docs and examples. The library's
+# it), forth.h and actors.h with libclankforth.a for a host built against it, the docs and examples, the updater
+# (update.sh; update.ps1 and update.cmd), VERSION, and MANIFEST, the list of the zip's files. The library's
 # Forth (core/, basis/) is inside the program. A project's own scripts go in a folder of their own beside it:
 # `clankforth myproject/main.fs` finds myproject's vocabularies (a script's folder is a root of its USING:s).
 set -eu
@@ -48,6 +49,14 @@ cp "$here/src/forth.h" "$here/src/actors.h" "$stage/include/"
 cp "$build/libclankforth.a" "$stage/lib/"
 cp "$here/README.md" "$here/CHANGELOG.md" "$here/LICENSE" "$stage/"
 cp -r "$here/docs" "$here/examples" "$stage/"
+case $platform in   # (the updater: the folder brought to a later release - tools/update.sh, update.ps1)
+windows-*) cp "$here/tools/update.ps1" "$here/tools/update.cmd" "$stage/" ;;
+*) cp "$here/tools/update.sh" "$stage/" ;;
+esac
+echo "$version" >"$stage/VERSION"   # (what the updater reads: the program needn't run to say it)
+# MANIFEST: the release's files - what the updater replaces, and deletes when a later release hasn't one (what else
+# is in the folder, a project's, it leaves)
+(cd "$stage" && touch MANIFEST && find . -type f | sed 's|^\./||' | LC_ALL=C sort >MANIFEST)
 
 (cd "$out" && rm -f "$name.zip" && zip -qr "$name.zip" "$name")
 rm -rf "$stage"
