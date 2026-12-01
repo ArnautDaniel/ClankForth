@@ -78,7 +78,8 @@ and may read its `body`; a host that leaves the stacks as it found them reads `f
 - **mimalloc**: on Linux the `clankforth` program (not the library) links mimalloc, required - the work queue's
   pages 6% fewer instructions, 8% less memory at its peak. Not with the sanitizers or the fuzzers. A host linking
   the library keeps its own allocator; one that wants mimalloc links it (and `forth_memory_steady()` then sets its
-  pages to be handed back as they are freed, and the idle trim collects). A container that runs the program ships
+  pages to be handed back as they are freed - and, mimalloc 3, no transparent huge pages: 0.10.10 - and the idle
+  trim collects). A container that runs the program ships
   `libmimalloc2.0` (the Dockerfile does).
 - **`forth_memory_steady()`** (forth.h, new): the process's allocator set so that a great many objects let go at
   once don't stop the program for milliseconds (glibc: `M_MXFAST` 0 - small freed blocks joined as they are freed,

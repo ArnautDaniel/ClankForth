@@ -952,7 +952,10 @@ static long long monotonic_ns(void) {
  *  named decommit_delay in the one and purge_delay in the other) */
 void mi_collect(_Bool force) __attribute__((weak));
 void mi_option_set(int option, long value) __attribute__((weak));
+int mi_version(void) __attribute__((weak));
 #define MI_OPTION_PURGE_DELAY 15
+#define MI_OPTION_ALLOW_THP 43     /* (3.x's: 2.x has no such option - and ignores a number past its last) */
+#define MI_VERSION_3 30000         /* (mi_version: 3.7.2 is 30702, 2.1.9 219) */
 #endif
 #define HEAP_TOP_KEPT (256L * 1024 * 1024)   /* the freed top of the heap free() keeps, the idle trim's to hand back */
 /* (with mimalloc - the clankforth program's malloc - its freed pages handed back as they are freed, not after a delay
@@ -962,6 +965,12 @@ void forth_memory_steady(void) {
 #if !defined(_WIN32)
     if (mi_option_set != NULL) {
         mi_option_set(MI_OPTION_PURGE_DELAY, 0);
+        /* (no transparent huge pages for its arena: each node's thread has pages of its own, and on 2 MiB pages a few
+         *  hundred KB of them held megabytes. Measured, 12 nodes idle: 141 MiB with them, 34 without - after a load of
+         *  200,000 requests 90 and 32 - and the server's time a request the same, 31 us) */
+        if (mi_version != NULL && mi_version() >= MI_VERSION_3) {
+            mi_option_set(MI_OPTION_ALLOW_THP, 0);
+        }
         return;
     }
 #endif
