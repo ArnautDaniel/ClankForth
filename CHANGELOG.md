@@ -9,6 +9,17 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.14 - 2026-12-01
+
+- **http.live: `load:` - what a render shows, read before it and let go after** (Atlas's R28-4) - a render can't
+  wait, so everything a page draws was in its state from its mount till its tab closed: a company page 1 to 2.7 MB,
+  JSON kept as maps and strings at about fifteen times its text. A view's `load: word ( -- )` runs before every
+  render - the first, and each after an event, `changed:`, `info:`, a timer, `live-redraw` - and may wait (a query);
+  what it puts in the state is let go once the render is done, failing or not. The page keeps its own (ids, the tab,
+  a draft) and reads what it shows each time (docs/live.md). Test: tests/test_http_live_test.fs (a load that awaits
+  another actor's answer; what it set gone after the render; it runs again for an event's render; the page's own
+  state kept).
+
 ## 0.10.13 - 2026-12-01
 
 - **http.live: no client holds more than its last 16 unjoined pages** (Atlas's R28-3) - a page holds what its mount

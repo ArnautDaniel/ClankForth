@@ -44,6 +44,13 @@ tasks change, the pages spread over the nodes, each reading its node's replica.
   name can't pose as what `request:` puts beside them (`?as-user=7` read where the session's user was meant) - and
   what `request:` put there. Load what the page shows into its state; `db-watch` what it shows, so its changes come.
 - `render: word` - `( -- )` (required): its HTML, from its state - `html`'s words, templates (docs/html.md).
+- `load: word` - `( -- )`: run before every render the page makes - its first, and each after an event, `changed:`,
+  `info:`, a timer, a part's event, `live-redraw` - and it may wait (a query, another actor). What it puts in the
+  state (`state!`, a field's `name!`) is let go once the render is done, failing or not. Without it, all a page shows
+  stays in its state while it is open - a company's document, its staff - and JSON kept as maps and strings is about
+  fifteen times its text. With it a page keeps its own - the ids its mount read from its params, the open tab, a
+  form's draft - and reads what it shows each time: renders come with events, and a local database answers in
+  milliseconds. The mount still says what the page is (its ids) and what it watches (`db-watch`).
 - `event: name word` - `( value -- )`: an event of that name from the browser (below); `value` is what came with it (a
   string, a map of a form's fields, or null). After it, the page renders again, and the browser is answered - with
   `{"r":[]}` if nothing changed.

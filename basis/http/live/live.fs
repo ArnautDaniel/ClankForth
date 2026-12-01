@@ -26,8 +26,8 @@ defer live-client ( req -- s len )   ' client-address is live-client
 \ ---- views ----
 \ a view: its name, its words (mount ( params -- ), render ( -- ), info ( x -- ), layout ( content-xt -- ); 0 for
 \ those not given), its events (a list of live-event), its changed: words (a list of xts ( c id rev json -- ));
-\ strict: every event must say who may send it (needs-all)
-TUPLE: view-record  name mount render changed info layout events request timer guard strict ;
+\ strict: every event must say who may send it (needs-all); load ( -- ): what each render shows, read before it
+TUPLE: view-record  name mount render changed info layout events request timer guard strict load ;
 \ an event: its name, its word, the kind of value it takes (any, text, number, a form's map), its needs: ( -- ok? )
 TUPLE: live-event  name xt kind needs ;
 0 constant any-value   1 constant text-value   2 constant number-value   3 constant form-value
@@ -43,10 +43,14 @@ PRIVATE>
 \ a view declared: its words named on the lines up to end-live-view; the constant `name` it is
 : live-view ( "name" -- )
     parse-name {: a n :}
-    a n >string drop 0 0 list 0 0 list 0 0 0 false <view-record> rescue-all {: v :}
+    a n >string drop 0 0 list 0 0 list 0 0 0 false 0 <view-record> rescue-all {: v :}
     v a n s" constant {s}" format evaluate
     v defining ! ;
 : mount: ( "word" -- )  ?defining word-named >>mount drop ;        \ ( params -- ): the page opened
+\ ( -- ): run before every render the page makes - its first, and each after an event, changed:, info:, a timer,
+\ live-redraw - and it may wait (a query): what it puts in the state (state!, a field's name!) is let go once the
+\ render is done. A page keeps its own then - ids, the tab, a form's draft - and reads what it shows each time.
+: load: ( "word" -- )  ?defining word-named >>load drop ;
 : render: ( "word" -- )  ?defining word-named >>render drop ;      \ ( -- ): its HTML, from state
 : changed: ( "word" -- )   \ ( c id rev json -- ): a watched collection changed (several: each, in turn)
     ?defining {: v :}  word-named v changed>> push ;
@@ -141,8 +145,12 @@ PRIVATE>
 : state ( -- m )  ?page lp-state @ ;
 \ a value kept in the page's state (a number, or an object json reads and writes - kept by the page from now; the
 \ one it replaces let go, all of it, so keep nothing of that)
+<PRIVATE
+task-variable loaded   \ (a render's load: running) the keys it set - let go after the render; 0 none running
+PRIVATE>
 : state! ( v key n -- )
     {: v ka kn :}  ?page
+    loaded @ ?dup if  ka kn >string drop swap push  then
     ka kn lp-state @ s-at if  {: old :}  old v <>  old object? and if  old json-free  then  then
     v object? if  v rescue-actor drop  then
     v ka kn lp-state @ s-at! ;
@@ -263,12 +271,27 @@ variable script-url   \ /live.js?v= and its hash: a new script (a new build's) a
         live-script
     head>  <body  xt execute  body>  html> ;
 : render-body ( -- )  lp-view @ render>> execute ;
+: said-again ( code -- )  drop  error-message >string drop {: e :}  true e string (abort") ;   \ (an error's text kept
+\ through a catch) ... an error caught, thrown on: an abort" with its text, any other as it was
+: rethrow ( code -- )  dup -1 = if  said-again  else  throw  then ;
+\ xt run with what the view's load: reads in the state, and that let go after - whatever xt does, failing too
+: let-loaded-go ( keys -- )
+    [: string {: ka kn :}  ka kn lp-state @ s-at if  dup object? if  json-free  else  drop  then  then
+       ka kn lp-state @ s-delete-at ;] each ;
+: with-loaded ( xt -- )
+    {: xt | keys e :}
+    lp-view @ load>> ?dup 0= if  xt execute  exit  then  {: load :}
+    list to keys  keys loaded !
+    [: load execute ;] catch to e  0 loaded !
+    e 0= if  xt catch to e  then
+    keys let-loaded-go
+    e if  e rethrow  then ;
 : whole ( body -- s )   \ the whole page: the layout round the root round the body (rendered already)
     {: body :}  lp-view @ layout>> ?dup 0= if  ['] default-layout  then {: lay :}
     [: [: <div root-attrs  body string raw  div> ;] lay execute ;] html ;
 : rendered ( -- body )   \ the view's render: its body - where its regions' contents are noted (holes)
-    list holes !  0 lp-regions !
-    [: build-at drop body-build !  render-body ;] html  0 body-build ! ;
+    {: | body :}  list holes !  0 lp-regions !
+    [: [: build-at drop body-build !  render-body ;] html to body ;] with-loaded  0 body-build !  body ;
 \ the body with its regions' contents left out, as a number of it - where each was, a mark no HTML has (a 0 byte): a
 \ region (its element round the mark) and an element written by hand with the region's id, empty, are not the same
 \ frame (they were: a region gone, its place kept by such an element, changed nothing - the browser kept what it showed)
@@ -288,9 +311,8 @@ variable script-url   \ /live.js?v= and its hash: a new script (a new build's) a
 : forget-sent ( -- )
     lp-sent @ map-clear  0 lp-frame !
     0 lp-changed !  0 body-build ! ;
-: said-again ( -- )  error-message >string drop {: e :}  true e string (abort") ;   \ (an error's text kept through a catch)
 : rendered-or-forgotten ( -- body )
-    ['] rendered catch ?dup if  forget-sent  dup -1 = if  drop said-again  then  throw  then ;
+    ['] rendered catch ?dup if  forget-sent  rethrow  then ;
 
 \ rendered again: the regions that changed (or the whole body, a page with none) sent - and where to go, if it was told
 \ what changed sent (an event's answer always: {"r":[]} when nothing did - a push's only if something did)
@@ -356,7 +378,7 @@ task-variable answering
     {: asker | body regs :}
     lp-timer @ ?dup if  cancel-timer  0 lp-timer !  then
     <bytes> to regs  regs capture !  0 lp-regions !
-    [: [: render-body ;] html to body ;] catch  0 capture !  if  error-message type cr  then
+    [: [: [: render-body ;] html to body ;] with-loaded ;] catch  0 capture !  if  error-message type cr  then
     regs b-length if  s" }"  else  s" {}"  then  regs b-append
     [:  s\" {\"html\":" %s  body ?dup if  >json  else  s\" \"\""  then  %s
         s\" ,\"regions\":" %s  regs b-data %s  s\" ,\"state\":" %s  lp-state @ >json %s
