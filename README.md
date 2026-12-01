@@ -81,7 +81,7 @@ the system's OpenSSL 3 and zlib (`apt install libssl3 zlib1g`; built on Ubuntu 2
 A project's scripts go in a folder of their own beside it - a script's folder is where its `USING:`s look:
 
 ```
-clankforth-0.10.5-linux-x86_64/
+clankforth-0.10.6-linux-x86_64/
   clankforth
   myproject/main.fs          USING: game.world ;  is myproject/game/world.fs
 ```

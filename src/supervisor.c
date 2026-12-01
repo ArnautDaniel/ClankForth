@@ -372,7 +372,7 @@ static int frame_send(Sock s, int kind, const void *a, size_t an, const void *b,
 /* a nonce: never the same twice, and not to be guessed - an HMAC, keyed by the secret, of this process's random seed
  * and a count (either thread's: the system's random source isn't asked from the reading one, which has no Forth to
  * tell of a failure) */
-static void fresh_nonce(uint8_t *nonce) {
+static int fresh_nonce(uint8_t *nonce) {   /* (0: none made - the link refused) */
     uint8_t msg[1 + SECRET_BYTES + sizeof(uint64_t)], mac[MAC_BYTES];
     uint64_t count;
 
@@ -382,12 +382,15 @@ static void fresh_nonce(uint8_t *nonce) {
     msg[0] = 'N';
     memcpy(msg + 1, sMe.seed, SECRET_BYTES);
     memcpy(msg + 1 + SECRET_BYTES, &count, sizeof(count));
-    forth_hmac_sha256((const uint8_t *)sMe.secret, SECRET_HEX, msg, sizeof(msg), mac);
+    if (!forth_hmac_sha256((const uint8_t *)sMe.secret, SECRET_HEX, msg, sizeof(msg), mac)) {
+        return 0;
+    }
     memcpy(nonce, mac, NONCE_BYTES);
+    return 1;
 }
 /* what an end proves it has the secret with: the HMAC, keyed by it, of which end speaks ('L' the listening one, 'C'
  * the connecting), the other end's nonce, its own, and who connects */
-static void link_mac(char end, const uint8_t *theirs, const uint8_t *own_nonce, const Hello *who, uint8_t *mac) {
+static int link_mac(char end, const uint8_t *theirs, const uint8_t *own_nonce, const Hello *who, uint8_t *mac) {
     uint8_t msg[1 + 2 * NONCE_BYTES + 2 * sizeof(int32_t)];
 
     msg[0] = (uint8_t)end;
@@ -395,7 +398,7 @@ static void link_mac(char end, const uint8_t *theirs, const uint8_t *own_nonce, 
     memcpy(msg + 1 + NONCE_BYTES, own_nonce, NONCE_BYTES);
     memcpy(msg + 1 + 2 * NONCE_BYTES, &who->index, sizeof(int32_t));
     memcpy(msg + 1 + 2 * NONCE_BYTES + sizeof(int32_t), &who->life, sizeof(int32_t));
-    forth_hmac_sha256((const uint8_t *)sMe.secret, SECRET_HEX, msg, sizeof(msg), mac);
+    return forth_hmac_sha256((const uint8_t *)sMe.secret, SECRET_HEX, msg, sizeof(msg), mac);   /* (0: no MAC) */
 }
 static int same_mac(const uint8_t *a, const uint8_t *b) {   /* (every byte looked at, whichever differs) */
     unsigned differ = 0;
@@ -416,7 +419,9 @@ static int link_proved(Sock s) {
     uint32_t n;
 
     memset(&hello, 0, sizeof(hello));
-    fresh_nonce(hello.nonce);
+    if (!fresh_nonce(hello.nonce)) {
+        return 0;
+    }
     hello.index = sMe.index;
     hello.life = sMe.life;
     if (!frame_send(s, FRAME_HELLO, &hello, sizeof(hello), NULL, 0) || !recv_all(s, head, sizeof(head)) ||
@@ -424,11 +429,11 @@ static int link_proved(Sock s) {
         return 0;
     }
     memcpy(&n, head, sizeof(n));
-    link_mac('L', hello.nonce, welcome.nonce, &hello, mac);
-    if (n != sizeof(welcome) || head[sizeof(n)] != FRAME_HELLO || !same_mac(mac, welcome.mac)) {
+    if (n != sizeof(welcome) || head[sizeof(n)] != FRAME_HELLO ||
+        !link_mac('L', hello.nonce, welcome.nonce, &hello, mac) || !same_mac(mac, welcome.mac) ||
+        !link_mac('C', welcome.nonce, hello.nonce, &hello, mac)) {
         return 0;
     }
-    link_mac('C', welcome.nonce, hello.nonce, &hello, mac);
     return frame_send(s, FRAME_AUTH, mac, sizeof(mac), NULL, 0);
 }
 
@@ -757,9 +762,13 @@ static int frame_taken(In *in, int kind, const uint8_t *p, size_t n) {
             return 0;
         }
         in->greeted = 1;
-        fresh_nonce(in->nonce);
+        if (!fresh_nonce(in->nonce)) {
+            return 0;
+        }
         memcpy(welcome.nonce, in->nonce, NONCE_BYTES);
-        link_mac('L', in->hello.nonce, in->nonce, &in->hello, welcome.mac);
+        if (!link_mac('L', in->hello.nonce, in->nonce, &in->hello, welcome.mac)) {
+            return 0;
+        }
         return frame_send(in->s, FRAME_HELLO, &welcome, sizeof(welcome), NULL, 0);
     }
     if (kind == FRAME_AUTH) {
@@ -768,8 +777,7 @@ static int frame_taken(In *in, int kind, const uint8_t *p, size_t n) {
         if (in->said || !in->greeted || n != MAC_BYTES) {
             return 0;
         }
-        link_mac('C', in->nonce, in->hello.nonce, &in->hello, mac);
-        if (!same_mac(mac, p)) {
+        if (!link_mac('C', in->nonce, in->hello.nonce, &in->hello, mac) || !same_mac(mac, p)) {
             return 0;
         }
         in->said = 1;

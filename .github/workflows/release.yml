@@ -13,7 +13,7 @@ on:
     paths: [".github/workflows/release.yml", "tools/package-release.sh"]
 
 permissions:
-  contents: write
+  contents: read   # (the build jobs run a pull request's code: they get a token that can't write; the release job can)
 
 jobs:
   linux:
@@ -30,10 +30,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Libraries
         run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev ninja-build patchelf zip
-      # (22.04's libmimalloc-dev, 2.0.5, has no CMake config for find_package: a release of it built here)
+      # (22.04's libmimalloc-dev, 2.0.5, has no CMake config for find_package: a release of it built here, its commit checked)
       - name: mimalloc
         run: |
-          git clone -q --depth 1 --branch v2.1.9 https://github.com/microsoft/mimalloc.git /tmp/mimalloc
+          git clone -q --branch v2.1.9 https://github.com/microsoft/mimalloc.git /tmp/mimalloc
+          test "$(git -C /tmp/mimalloc rev-parse HEAD)" = a3070dc57fa03a43cae9079a2a879a66cec8f715   # (v2.1.9's commit: a tag can move)
           cmake -S /tmp/mimalloc -B /tmp/mimalloc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMI_BUILD_TESTS=OFF \
             -DMI_BUILD_OBJECT=OFF -DCMAKE_INSTALL_PREFIX=$HOME/mimalloc
           cmake --build /tmp/mimalloc/build && cmake --install /tmp/mimalloc/build
@@ -109,6 +110,8 @@ jobs:
     needs: [linux, windows-check]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

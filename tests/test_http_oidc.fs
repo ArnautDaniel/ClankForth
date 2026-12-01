@@ -105,6 +105,12 @@ testing a token with another nonce (a replayed sign-in): refused
 : sign-in-again ( -- s1 )  0 jar-n !  0 flow-n !  s" /home" site-port visit drop  location site-port visit drop  location path-of idp-port visit ;
 T{ sign-in-again  s" not-the-nonce" nonce-seen nonce-n keep  location path-of site-port visit -> 302 400 }T
 
+testing the provider's error: 400, its description not shown - a link anyone can make, its text the site's page
+: provider-error ( -- status )
+    0 jar-n !  0 flow-n !  s" /home" site-port visit drop  location site-port visit drop
+    s" /auth/callback?error=access_denied&error_description=Account+locked%3A+call+555-0100" site-port visit ;
+T{ provider-error  answer s" 555-0100" s-find 0< -> 400 true }T
+
 testing where to go after: a path of the site only - a CR LF in it, a backslash, //elsewhere: the site's top
 : next-for ( next n -- a n )   \ (the flow's cookie the login made: its next, after the callback)
     {: na nn :}  0 jar-n !  0 flow-n !

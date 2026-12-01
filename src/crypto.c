@@ -53,13 +53,13 @@ static void p_sha256(Forth *f, Word *w) { (void)w; digest_word(f, EVP_sha256(), 
 /* sha1 ( a n -- s len ) the 20-byte digest - for another system's hashes and checksums, not secrets */
 static void p_sha1(Forth *f, Word *w) { (void)w; digest_word(f, EVP_sha1(), "sha1"); }
 
-/* (supervisor.c's: what a node proves it has its pool's secret with) HMAC-SHA-256 of msg, keyed by key: 32 bytes */
-void forth_hmac_sha256(const uint8_t *key, size_t key_n, const uint8_t *msg, size_t n, uint8_t *out) {
+/* (supervisor.c's: what a node proves it has its pool's secret with) HMAC-SHA-256 of msg, keyed by key: 32 bytes;
+ * 0 if OpenSSL couldn't make it (no memory) - then out is no MAC, and its caller refuses the link: 32 zeros there
+ * would be a MAC a peer without the secret could send */
+int forth_hmac_sha256(const uint8_t *key, size_t key_n, const uint8_t *msg, size_t n, uint8_t *out) {
     unsigned len;
 
-    if (key_n > INT_MAX || HMAC(EVP_sha256(), key, (int)key_n, msg, n, out, &len) == NULL) {
-        memset(out, 0, SHA256_DIGEST);   /* (no memory: a MAC that matches nothing a peer sends) */
-    }
+    return key_n <= INT_MAX && HMAC(EVP_sha256(), key, (int)key_n, msg, n, out, &len) != NULL;
 }
 /* hmac-sha256 ( key n msg n -- s len ), hmac-sha1: the message's MAC by the key (32 bytes, 20), a new string */
 static void hmac_word(Forth *f, const EVP_MD *md, const char *word) {

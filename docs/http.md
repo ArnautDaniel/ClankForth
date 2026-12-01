@@ -518,7 +518,9 @@ s" /admin" s" Admin" sign-in site require-role    \ the role too: 403 without it
   (an app open to some only checks it). `oidc-config ( discovery n client n redirect n
   store -- cfg )`; `oidc-secret ( a n cfg -- cfg )` (a confidential client's; PKCE always), `oidc-scopes` (`openid
   profile email` by default).
-- A token the callback can't take (another issuer, audience, an expired one) is answered 400, saying why.
+- A token the callback can't take (another issuer, audience, an expired one) is answered 400, saying why. The
+  provider's own refusal (`?error=`: the user cancelled, or isn't allowed) is a 400 that doesn't show its
+  `error_description` - that is the query's text, and a link anyone makes would put their words on the site's page.
 - `signed-in-user ( req cfg -- user | 0 )`: a map - `id` (Entra's oid, else sub), `name`, `email`, `tenant` (tid),
   `roles` (the app
   roles assigned to them: the token's `roles`). `has-role? ( role n req cfg -- flag )`, `user-role? ( role n user --

@@ -78,4 +78,19 @@ testing tls-listen with no certificate there: an error
 : listens-without ( -- flag )  client enter  [: 0 s" no-such-cert.pem" key string tls-listen drop ;] catch  leave-actor  0<> ;
 T{ listens-without -> true }T
 
+testing a wildcard only a whole label: a certificate naming f*.example.com is no foo.example.com's
+source-dir s" /tls/wild.pem" s+ drop constant wild   \ (ok.wild.test and f*.example.com, self-signed)
+source-dir s" /tls/wild-key.pem" s+ drop constant wild-key
+<router> constant wild-site
+s" /" ' secure wild-site on-get
+wild-site 0 wild string wild-key string https-listen listener-port constant wild-port
+wild string tls-ca!
+: as-wild-ok ( port -- conn )  s" 127.0.0.1" rot s" ok.wild.test" s" " tls-connect-as ;
+: as-wild-partial ( port -- conn )  s" 127.0.0.1" rot s" foo.example.com" s" " tls-connect-as ;
+wild-port web-port !
+' as-wild-ok is connect-to
+T{ s" /" get body-of s" secure" s= -> true }T   \ (the certificate trusted: its exact name taken)
+' as-wild-partial is connect-to
+T{ s" /" get nip  closed @ -> 0 1 }T
+
 test-summary

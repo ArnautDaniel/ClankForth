@@ -168,7 +168,9 @@ TUPLE: provider-cache  doc keys keys-at ;
     flow-cookie string s" /auth/" r expire-cookie!
     r c store>> session to s
     r query-of to q
-    s" error" q param nip if  s" error_description" q param  400 r respond  exit  then
+    s" error" q param nip if   \ (refused, or cancelled - its description not shown: it is the query's, and a link
+                               \  anyone makes would put their text on the site's page)
+        s" sign-in didn't complete at the provider (refused or cancelled)" 400 r respond  exit  then
     s" state" q param  s" state" flow param  s= 0= if  s" sign-in: the state isn't this session's" 400 r respond  exit  then
     0 {: claims :}
     [: s" code" q param  s" verifier" flow param  c token-for  c verified to claims ;] catch if   \ (a token not good:
