@@ -16,10 +16,12 @@ s" jsondb-live-data" db-open constant db
 : c-mount ( params -- )
     {: p :}  0 s" count" state!  0 s" items" state!
     s" name" s" query" p json-map json-string@ 0= if  s" nobody"  then  s" name" state-string!   \ (?name=: the query's)
-    s" items" db db-watch drop ;
+    s" items" db db-watch drop
+    [: <li  s" f0" id=  s" first" text  li> ;] s" feed" stream-insert ;   \ (before the socket: in the page's HTML)
 : c-render ( -- )
     <h1 s" Counter" text h1>
-    s" count" ['] show-count region  s" name" ['] show-name region  s" items" ['] show-items region ;
+    s" count" ['] show-count region  s" name" ['] show-name region  s" items" ['] show-items region
+    s" feed" s" ul" stream-region ;
 : inc ( v -- )  drop  s" count" state json-int@ drop 1+ s" count" state! ;
 : away ( v -- )  drop  s" /elsewhere" live-redirect ;
 : away-bad ( v -- )  drop  s" /\evil.example/x" live-redirect ;   \ (a browser reads /\ as //: another site)
@@ -36,6 +38,9 @@ state-int: taps   state-flag: open   state-text: note   \ (typed: 0, false, "" t
 : click ( v -- )  drop  clicks@ json-null = if  0  else  clicks@  then  1+ clicks!  clicks@ 100 + s" count" state! ;
 : c-guard ( name n -- ok? )  s" forbidden" s= 0= ;   \ (one event this page's user may not send)
 : forbidden ( v -- )  drop  999 s" count" state! ;
+\ a stream: an item posted (its id f1), one taken away - the page keeps neither
+: post ( v -- )  drop  [: <li  s" f1" id=  s" <second>" text  li> ;] s" feed" stream-insert ;
+: unpost ( v -- )  drop  s" f1" stream-delete ;
 \ the URL changed, the page kept (params:): the query's tab shown as the name; repatch, live-patch from a handler
 : c-params ( params -- )
     {: p :}  s" query" p json-map@ if  {: q :}  s" tab" q json-string@ if  s" name" state-string!  then  then ;
@@ -59,6 +64,8 @@ live-view counter
     params: c-params
     event: repatch repatch
     event: patch-away patch-away
+    event: post post
+    event: unpost unpost
 end-live-view
 
 \ ---- another: a heading outside every region, and a region its render has only while `shown` ----
@@ -123,6 +130,7 @@ T{ page-text s\" id=\"live-root\"" s-find 0> -> true }T
 T{ page-text s\" <script src=\"/live.js?v=" s-find 0> -> true }T   \ (its URL with the script's hash)
 T{ page-text s\" <div id=\"count\"><p>0</p></div>" s-find 0> -> true }T
 T{ page-text s\" <div id=\"name\"><p>ann</p></div>" s-find 0> -> true }T
+T{ page-text s\" <ul id=\"feed\" live-stream><li id=\"f0\">first</li></ul>" s-find 0> -> true }T   \ (its mount's insert: drawn in)
 T{ secret nip -> 43 }T
 T{ s" /live.js" get  2dup status-of -rot s" application/javascript" has? -> 200 true }T
 T{ s" /live.js" get  s" findAgain" has? -> true }T   \ (a focused field without an id found again: by name, by place)
@@ -173,6 +181,10 @@ T{ reply b-clear  s\" {\"e\":\"away-bad\",\"v\":null}" say  wait-reply  s" evil.
 testing an event's number (live.js's: its live-loading taken off by its answer) said back in its answer alone
 T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null,\"n\":41}" say  wait-reply  s\" {\"r\":[],\"n\":41}" says? -> true }T
 T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null}" say  wait-reply  s\" \"n\":" says? -> false }T   \ (none given: none said)
+testing a stream: its items the browser's - a change sent with the answer, by id, none kept by the page
+T{ reply b-clear  s\" {\"e\":\"post\",\"v\":null}" say  wait-reply  s\" \"s\":[[\"i\",\"feed\",\"<li id=\\\"f1\\\">&lt;second&gt;</li>\",0]]" says? -> true }T
+T{ reply b-clear  s\" {\"e\":\"unpost\",\"v\":null}" say  wait-reply  s\" \"s\":[[\"d\",\"f1\"]]" says? -> true }T
+T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null}" say  wait-reply  s\" \"s\":" says? -> false }T   \ (none since: none sent)
 testing a patch (live-patch's): the URL changed, the page kept - params: told the new query, then a render
 T{ reply b-clear  s\" {\"patch\":\"/c?tab=two\",\"n\":7}" say  wait-reply  s\" [\"name\",\"<p>two</p>\"]" says?  s\" \"n\":7" says? -> true true }T
 T{ reply b-clear  s\" {\"patch\":\"/other?tab=x\"}" say  wait-reply  s\" \"redirect\":\"/other?tab=x\"" says? -> true }T   \ (another path: a new page)

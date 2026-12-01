@@ -154,6 +154,14 @@ Attributes on the page's elements say what the browser sends (in a template, wri
   buttons are disabled - a second click sends nothing twice - `live-disable-with="Saving..."` the text a button shows
   meanwhile. The answer takes them off (the browser numbers its events; the page says the number back in that
   event's answer); a socket lost, too.
+- **Streams** (LiveView's): a list whose items the page doesn't keep - a feed, a log, a long table. In the render,
+  `stream-region ( id n tag n -- )` draws its container (`s" feed" s" ul" stream-region`, a `<tbody>`'s for rows); in
+  a handler (or the mount, or `load:`), `stream-insert ( xt container n -- )` puts an item at its end -
+  `stream-insert-top` at its start - or in place of the one of its id; `stream-delete ( id n -- )`,
+  `stream-reset ( container n -- )`. An item is one element with its id (`<li id="msg-7">`), drawn by `xt ( -- )`.
+  Each change goes with the page's next answer and is forgotten: the browser keeps the list, through every drawing
+  of what is round it. Inserted before the socket joins (the mount's), the items are in the page's HTML. A tested
+  page (http.live.test: no socket) shows them in its next look.
 - **Changing the URL, the page kept** (LiveView's patch): `live-patch="?tab=2"` on a link - `live-patch=` in Forth,
   with `href=` the same for a new tab or no script - changes the URL the browser shows (its history: the back button)
   and tells the page, whose view's `params:` word is given the new query, then it renders: a tab, a page of a list, a

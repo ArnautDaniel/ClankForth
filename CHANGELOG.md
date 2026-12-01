@@ -9,6 +9,18 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.17 - 2026-12-01
+
+- **http.live: streams** (LiveView's) - a list whose items the page doesn't keep: `stream-region` draws its
+  container, `stream-insert`, `stream-insert-top`, `stream-delete` and `stream-reset` change it from a handler (or the
+  mount, or `load:`). Each change goes with the next answer (`"s"`) and is forgotten; the browser keeps the items by
+  their ids, through every drawing of the region round them. A mount's inserts are drawn in the page's HTML - and,
+  drawn or not, the container's contents are no part of the page's frame (so the first answer after the join is its
+  regions, not the whole body again). Tests: tests/test_http_live.fs (a mount's insert in the page's HTML; an insert
+  and a delete sent by id; none sent when none was made; a push before the join still its region alone),
+  tests/test_http_live_test.fs (a tested page shows them once); the script in jsdom (end, top, in place, delete, the
+  region drawn again keeping them, reset, a table's rows: 37 checks in all).
+
 ## 0.10.16 - 2026-12-01
 
 - **http.live: the URL changed, the page kept** (LiveView's patch) - a view's `params: word ( params -- )` is given
