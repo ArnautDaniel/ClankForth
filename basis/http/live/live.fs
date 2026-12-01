@@ -414,7 +414,7 @@ end-behaviour
                 va vn >string drop  ka kn q s-at!
             then ;] each
     then
-    r params>> [: {: k v :}  v string >string drop  k string m s-at! ;] map-each
+    r params>> ?dup if  [: {: k v :}  v string >string drop  k string m s-at! ;] map-each  then
     q s" query" m s-at!
     m ;
 \ A page waits live-join-ms for its script to join it - and a GET costs a client nothing: asked over and over by one

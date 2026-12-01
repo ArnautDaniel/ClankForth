@@ -11,6 +11,12 @@ must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
+## 0.10.11: a request's params and attrs are 0 till first said (a host's scripts: check)
+
+- http's request tuple makes its `params` and `attrs` maps when something is first kept in them: a script that reads
+  `params>>` or `attrs>>` itself gets 0 for a request that has none. `req-param`, `req-attr` and `req-attr!` are as
+  they were - use them.
+
 ## 0.10.1: SQLite built in (nothing to do)
 
 - The library compiles SQLite 3.54.1's amalgamation into itself (`third_party/sqlite`, an object library of CMake's:
