@@ -75,7 +75,8 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
 
 - **Versions**: `forth.h`'s `CLANKFORTH_VERSION_*` (CMake reads them). Every change adds a line to CHANGELOG.md's
   Unreleased; a release bumps the version in the same pull request, then the merge is tagged `vX.Y.Z`. `forth.h` is
-  the embedding API: a change to it is said in CHANGELOG and docs/hosts.md (how an embedder adapts).
+  the embedding API: a change to it is said in CHANGELOG and docs/hosts.md (how an embedder adapts). Pushing the tag
+  makes the GitHub release (`.github/workflows/release.yml`: each platform's zip, the CHANGELOG section as its notes).
 - **A `Forth` is a handle**: the system's state is `src/forth_internal.h` (the system's own files'); what an embedder
   needs gets a function in `forth.h`, not a field made public.
 - **The sources**: `src/forth.c` the core (interpreter, dictionary, compiler, tasks), `src/objects.c` (strings,
