@@ -85,8 +85,19 @@ T{ s" shown" tested-state s-key? -> false }T   \ (let go after the render: not k
 json-null s" tab" live-do
 T{ s" shown" live-region s" <p>read 7</p>" s=  s" tab" live-region s" <p>second</p>" s=  loads-run @ -> true true 3 }T
 T{ s" tab" tested-state json-string@ drop s" second" s= -> true }T   \ (set by its event, not its load: kept)
+T{ s" shown" tested-loaded json-string@ drop s" read 7" s= -> true }T   \ (tested-loaded: the state as the render saw it)
 live-close
 
+testing a mount that refuses (live-refuse): no render, so no load: either - one that only returns early, a load all the same
+variable refused-loads
+: r-mount ( params -- )  drop  403 s" not yours" live-refuse ;
+: r-load ( -- )  1 refused-loads +! ;
+: r-render ( -- )  <p  s" never" text  p> ;
+live-view refusing  mount: r-mount  load: r-load  render: r-render  end-live-view
+0 refused-loads !
+json-null refusing live-open
+T{ refused-loads @ -> 0 }T
+live-close
 testing a stream tested: what is inserted drawn in the next look (a tested page has no socket), and not kept
 : s-render ( -- )  s" feed" s" ul" stream-region ;
 : s-post ( v -- )  drop  [: <li  s" n1" id=  s" news" text  li> ;] s" feed" stream-insert ;

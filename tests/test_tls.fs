@@ -78,6 +78,17 @@ testing tls-listen with no certificate there: an error
 : listens-without ( -- flag )  client enter  [: 0 s" no-such-cert.pem" key string tls-listen drop ;] catch  leave-actor  0<> ;
 T{ listens-without -> true }T
 
+testing tls-listen-on (https-listen-on): one address alone - answered there, not at another of this machine's
+site s" 127.0.0.1" 0 cert string key string https-listen-on listener-port constant one-port
+cert string tls-ca!
+one-port web-port !
+' by-address is connect-to
+T{ s" /" get body-of s" secure" s= -> true }T
+' as-localhost is connect-to   \ (127.0.0.2, its certificate checked as localhost's: what https-listen answered above)
+T{ s" /" get nip  closed @ -> 0 1 }T
+T{ [: s" not.an.address" 0 cert string key string tls-listen-on drop ;] catch 0<> -> true }T   \ (an address, not a name)
+' by-address is connect-to
+
 testing a wildcard only a whole label: a certificate naming f*.example.com is no foo.example.com's
 source-dir s" /tls/wild.pem" s+ drop constant wild   \ (ok.wild.test and f*.example.com, self-signed)
 source-dir s" /tls/wild-key.pem" s+ drop constant wild-key

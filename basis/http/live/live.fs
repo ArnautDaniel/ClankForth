@@ -515,13 +515,15 @@ task-variable answer-n   \ (an event's answer) the number the browser gave the e
 \ (http.live.test's) the page drawn now, told to the asker as JSON: its body's HTML, each region's, its state, where
 \ it was told to go - a page tested needs no socket: its wait for one stopped
 : test-seen ( asker -- )
-    {: asker | body regs :}
+    {: asker | body regs loaded :}   \ (loaded: the state as the render saw it - what load: read too - as JSON)
     lp-timer @ ?dup if  cancel-timer  0 lp-timer !  then
     <bytes> to regs  regs capture !  0 lp-regions !
-    [: [: [: render-body ;] html to body ;] with-loaded ;] catch  0 capture !  if  error-message type cr  then
+    [: [: [: render-body ;] html to body  lp-state @ >json drop to loaded ;] with-loaded ;] catch
+    0 capture !  if  error-message type cr  then
     regs b-length if  s" }"  else  s" {}"  then  regs b-append
     [:  s\" {\"html\":" %s  body ?dup if  >json  else  s\" \"\""  then  %s
         s\" ,\"regions\":" %s  regs b-data %s  s\" ,\"state\":" %s  lp-state @ >json %s
+        s\" ,\"loaded\":" %s  loaded ?dup if  string  else  s" {}"  then  %s
         s\" ,\"redirect\":" %s  lp-redirect @ ?dup if  >json  else  s" null"  then  %s  s" }" %s ;] build {: j :}
     lp-redirect @ ?dup if  dispose  0 lp-redirect !  then
     j asker send live-test-seen ;

@@ -63,6 +63,8 @@ PRIVATE>
     {: ia in :}  s" regions" answer json-map@ 0= if  s" " exit  then  {: r :}  ia in r json-string@ 0= if  s" "  then ;
 : live-body ( -- a n )  s" html" answer json-string@ 0= if  s" "  then ;
 : tested-state ( -- m )  s" state" answer json-map@ 0= if  <map>  then ;
+\ ... as the last render saw it: what the view's load: read in it too (let go after the render, so not tested-state's)
+: tested-loaded ( -- m )  s" loaded" answer json-map@ 0= if  <map>  then ;
 : live-refused ( -- status )  s" refused" answer json-int@ 0= if  0  then ;   \ (live-refuse's status; 0 none)
 : live-redirected ( -- a n )  s" redirect" answer json-string@ 0= if  s" "  then ;   \ ("" none)
 : tested-page ( -- addr )  the-page @ address ;   \ (for live-tell)

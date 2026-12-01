@@ -925,24 +925,29 @@ static void p_listen_local(Forth *f, Word *w) {   /* listen-local ( port -- list
     (void)w;
     forth_push(f, conn_handle(N, listen_on(f, port, "listen-local", FORTH_LISTEN_LOCAL)));
 }
-/* listen-on ( host n port -- listener ) at one address of this machine's, IPv4 or IPv6 ("10.8.0.2", "::1") */
-static void p_listen_on(Forth *f, Word *w) {
-    Cell port = forth_pop(f), n = forth_pop(f), a = forth_pop(f);
+/* the address text a n as host (FORTH_LISTEN_HOST_MAX bytes): an IPv4 or IPv6 address of this machine's, or an error */
+static void listen_host(Forth *f, Cell a, Cell n, const char *word, char *host) {
     size_t len;
-    const char *text = forth_string_arg(f, a, n, "listen-on", &len);
-    char host[FORTH_LISTEN_HOST_MAX];
+    const char *text = forth_string_arg(f, a, n, word, &len);
     struct sockaddr_storage sa;
     socklen_t sa_len;
 
-    (void)w;
-    if (len == 0 || len >= sizeof(host)) {
-        forth_error(f, "listen-on: not an IPv4 or IPv6 address: %.*s", (int)(len < sizeof(host) ? len : 0), text);
+    if (len == 0 || len >= FORTH_LISTEN_HOST_MAX) {
+        forth_error(f, "%s: not an IPv4 or IPv6 address: %.*s", word, (int)(len < FORTH_LISTEN_HOST_MAX ? len : 0), text);
     }
     memcpy(host, text, len);
     host[len] = 0;
     if (host_address(host, 0, &sa, &sa_len) != 0) {   /* (a name - a host's - isn't one: an address is) */
-        forth_error(f, "listen-on: not an IPv4 or IPv6 address: %s", host);
+        forth_error(f, "%s: not an IPv4 or IPv6 address: %s", word, host);
     }
+}
+/* listen-on ( host n port -- listener ) at one address of this machine's, IPv4 or IPv6 ("10.8.0.2", "::1") */
+static void p_listen_on(Forth *f, Word *w) {
+    Cell port = forth_pop(f), n = forth_pop(f), a = forth_pop(f);
+    char host[FORTH_LISTEN_HOST_MAX];
+
+    (void)w;
+    listen_host(f, a, n, "listen-on", host);
     forth_push(f, conn_handle(N, listen_on(f, port, "listen-on", host)));
 }
 
@@ -2427,41 +2432,56 @@ static const char *path_of(Forth *f, Cell a, Cell n, const char *word, char *buf
     return buf;
 }
 
-/* tls-listen ( port cert n key n -- listener ) a listener whose connections are TLS: the certificate (its chain, PEM)
- * and its private key from these files */
-static void p_tls_listen(Forth *f, Word *w) {
-    Cell kn = forth_pop(f), ka = forth_pop(f), cn = forth_pop(f), ca = forth_pop(f), port = forth_pop(f);
+/* a TLS listener on the port - at host's address, or every one (NULL): the certificate (its chain, PEM) and its private
+ * key from these files */
+static void tls_listen_at(Forth *f, const char *word, const char *host, Cell port, Cell ca, Cell cn, Cell ka, Cell kn) {
     char cert[HOST_BYTES * 4], key[HOST_BYTES * 4];
     SSL_CTX *ctx;
     int slot;
 
-    (void)w;
-    path_of(f, ca, cn, "tls-listen", cert, sizeof(cert));
-    path_of(f, ka, kn, "tls-listen", key, sizeof(key));
+    path_of(f, ca, cn, word, cert, sizeof(cert));
+    path_of(f, ka, kn, word, key, sizeof(key));
     if ((ctx = SSL_CTX_new(TLS_server_method())) == NULL) {
-        tls_fail(f, NULL, "tls-listen", "no context");
+        tls_fail(f, NULL, word, "no context");
     }
     tls_common(ctx);
     if (SSL_CTX_use_certificate_chain_file(ctx, cert) != 1) {
-        tls_fail(f, ctx, "tls-listen", cert);
+        tls_fail(f, ctx, word, cert);
     }
     if (SSL_CTX_use_PrivateKey_file(ctx, key, SSL_FILETYPE_PEM) != 1 || SSL_CTX_check_private_key(ctx) != 1) {
-        tls_fail(f, ctx, "tls-listen", key);
+        tls_fail(f, ctx, word, key);
     }
     if (port < 0 || port > 65535) {   /* (listen_on's errors, before it: the context not to be left) */
         SSL_CTX_free(ctx);
-        forth_error(f, "tls-listen: no port %ld", (long)port);
+        forth_error(f, "%s: no port %ld", word, (long)port);
     }
-    slot = listen_try(f, port, self_actor(f, "tls-listen"), NULL);
+    slot = listen_try(f, port, self_actor(f, word), host);
     if (slot < 0) {
         char why[TLS_ERROR_BYTES];
 
         snprintf(why, sizeof(why), "%s", strerror(-slot));
         SSL_CTX_free(ctx);
-        forth_error(f, "tls-listen: port %ld: %s", (long)port, why);
+        forth_error(f, "%s: port %ld: %s", word, (long)port, why);
     }
     N->conns[slot].ctx = ctx;
     forth_push(f, conn_handle(N, slot));
+}
+/* tls-listen ( port cert n key n -- listener ) a listener whose connections are TLS, at every address of this machine's */
+static void p_tls_listen(Forth *f, Word *w) {
+    Cell kn = forth_pop(f), ka = forth_pop(f), cn = forth_pop(f), ca = forth_pop(f), port = forth_pop(f);
+
+    (void)w;
+    tls_listen_at(f, "tls-listen", NULL, port, ca, cn, ka, kn);
+}
+/* tls-listen-on ( host n port cert n key n -- listener ) ... at one address of this machine's (listen-on's: a VPN's) */
+static void p_tls_listen_on(Forth *f, Word *w) {
+    Cell kn = forth_pop(f), ka = forth_pop(f), cn = forth_pop(f), ca = forth_pop(f), port = forth_pop(f);
+    Cell n = forth_pop(f), a = forth_pop(f);
+    char host[FORTH_LISTEN_HOST_MAX];
+
+    (void)w;
+    listen_host(f, a, n, "tls-listen-on", host);
+    tls_listen_at(f, "tls-listen-on", host, port, ca, cn, ka, kn);
 }
 
 /* tls-record-max! ( n conn -- ) what is written on the connection goes in TLS records of n bytes at most (0:
@@ -2664,6 +2684,7 @@ void forth_net(Forth *f) {
         {"cancel-timer", p_cancel_timer, "( timer -- )"}, {"net-poll", p_net_poll, "( ms -- flag )"},
         {"serve", p_serve, "( -- )"},
         {"tls-listen", p_tls_listen, "( port cert n key n -- listener )"},
+        {"tls-listen-on", p_tls_listen_on, "( host n port cert n key n -- listener )"},
         {"tls-connect", p_tls_connect, "( host n port -- conn )"}, {"tls-ca!", p_tls_ca, "( path n -- )"},
         {"tls-connect-as", p_tls_connect_as, "( host n port name n alpn n -- conn )"},
         {"tls-record-max!", p_tls_record_max, "( n conn -- )"},

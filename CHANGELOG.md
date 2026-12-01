@@ -9,6 +9,18 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.99.1 - 2026-12-01
+
+Atlas's round 29:
+- **http.live.test: `tested-loaded ( -- m )`** (R29-1) - the state as the last render saw it, what the view's `load:`
+  read too: `tested-state` is the state after the render, the load's let go. Test: tests/test_http_live_test.fs.
+- **docs/live.md: a load runs whatever the mount found** (R29-2) - a mount that `live-refuse`s has no render and so
+  no load; one that only returns early renders, and its load runs: it asks what it needs itself. Test: a refusing
+  mount's load never runs (tests/test_http_live_test.fs).
+- **net: `tls-listen-on ( host n port cert n key n -- listener )`** (R29-3) - TLS at one address of this machine's
+  alone, as `listen-on`; http's `http-listen-on` and `https-listen-on` over them. Test: tests/test_tls.fs (answered
+  at that address, not at another of the machine's; a name, not an address, refused).
+
 ## 0.99.0 - 2026-12-01
 
 The last of the features before 1.0: from here the 0.99 series is fixes, and any core language feature found missing.
