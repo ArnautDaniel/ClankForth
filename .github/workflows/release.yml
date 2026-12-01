@@ -29,7 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Libraries
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev libmimalloc-dev ninja-build patchelf zip
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev ninja-build patchelf zip
+      # (22.04's libmimalloc-dev, 2.0.5, has no CMake config for find_package: a release of it built here)
+      - name: mimalloc
+        run: |
+          git clone -q --depth 1 --branch v2.1.9 https://github.com/microsoft/mimalloc.git /tmp/mimalloc
+          cmake -S /tmp/mimalloc -B /tmp/mimalloc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMI_BUILD_TESTS=OFF \
+            -DMI_BUILD_OBJECT=OFF -DCMAKE_INSTALL_PREFIX=$HOME/mimalloc
+          cmake --build /tmp/mimalloc/build && cmake --install /tmp/mimalloc/build
       - name: The tag is forth.h's version
         if: github.ref_type == 'tag'
         run: |
@@ -39,7 +46,9 @@ jobs:
             *) echo "tag $GITHUB_REF_NAME, but forth.h says $version"; exit 1 ;;
           esac
       - name: Build
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLANKFORTH_WERROR=ON && cmake --build build
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLANKFORTH_WERROR=ON
+          -DCMAKE_PREFIX_PATH=$HOME/mimalloc -DCMAKE_BUILD_RPATH=$HOME/mimalloc/lib && cmake --build build
       - name: Test
         run: cd build && ctest --output-on-failure
       - name: Package
@@ -92,7 +101,7 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive (Get-Item clankforth-*.zip) -DestinationPath .
-          $dir = (Get-Item clankforth-*-windows-x86_64 -Attributes Directory).FullName
+          $dir = (Get-ChildItem -Directory -Filter clankforth-*-windows-x86_64).FullName
           & "$dir\clankforth.exe" --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
