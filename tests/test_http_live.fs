@@ -36,6 +36,11 @@ state-int: taps   state-flag: open   state-text: note   \ (typed: 0, false, "" t
 : click ( v -- )  drop  clicks@ json-null = if  0  else  clicks@  then  1+ clicks!  clicks@ 100 + s" count" state! ;
 : c-guard ( name n -- ok? )  s" forbidden" s= 0= ;   \ (one event this page's user may not send)
 : forbidden ( v -- )  drop  999 s" count" state! ;
+\ the URL changed, the page kept (params:): the query's tab shown as the name; repatch, live-patch from a handler
+: c-params ( params -- )
+    {: p :}  s" query" p json-map@ if  {: q :}  s" tab" q json-string@ if  s" name" state-string!  then  then ;
+: repatch ( v -- )  drop  s" ?tab=nine" live-patch ;
+: patch-away ( v -- )  drop  s" /elsewhere?tab=1" live-patch ;
 live-view counter
     guard: c-guard
     event: forbidden forbidden
@@ -51,6 +56,9 @@ live-view counter
     timer: c-timer
     info: c-info
     changed: c-changed
+    params: c-params
+    event: repatch repatch
+    event: patch-away patch-away
 end-live-view
 
 \ ---- another: a heading outside every region, and a region its render has only while `shown` ----
@@ -165,6 +173,12 @@ T{ reply b-clear  s\" {\"e\":\"away-bad\",\"v\":null}" say  wait-reply  s" evil.
 testing an event's number (live.js's: its live-loading taken off by its answer) said back in its answer alone
 T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null,\"n\":41}" say  wait-reply  s\" {\"r\":[],\"n\":41}" says? -> true }T
 T{ reply b-clear  s\" {\"e\":\"nothing\",\"v\":null}" say  wait-reply  s\" \"n\":" says? -> false }T   \ (none given: none said)
+testing a patch (live-patch's): the URL changed, the page kept - params: told the new query, then a render
+T{ reply b-clear  s\" {\"patch\":\"/c?tab=two\",\"n\":7}" say  wait-reply  s\" [\"name\",\"<p>two</p>\"]" says?  s\" \"n\":7" says? -> true true }T
+T{ reply b-clear  s\" {\"patch\":\"/other?tab=x\"}" say  wait-reply  s\" \"redirect\":\"/other?tab=x\"" says? -> true }T   \ (another path: a new page)
+T{ reply b-clear  s\" {\"patch\":\"//evil.example/c\"}" say  wait-reply  s" evil" says? -> false }T   \ (no other site's)
+T{ reply b-clear  s\" {\"e\":\"repatch\",\"v\":null}" say  wait-reply  s\" [\"name\",\"<p>nine</p>\"]" says?  s\" \"patch\":\"?tab=nine\"" says? -> true true }T
+T{ reply b-clear  s\" {\"e\":\"patch-away\",\"v\":null}" say  wait-reply  s\" \"redirect\":\"/elsewhere?tab=1\"" says? -> true }T
 testing a guard: an event it refuses isn't run (answered, nothing changed)
 T{ reply b-clear  s\" {\"e\":\"forbidden\",\"v\":null}" say  wait-reply  s\" {\"r\":[]}" says?  s\" <p>999</p>" says? -> true false }T
 testing the browser's messages let go: twenty events, each with a value a few levels deep - nothing left of them

@@ -27,7 +27,7 @@ defer live-client ( req -- s len )   ' client-address is live-client
 \ a view: its name, its words (mount ( params -- ), render ( -- ), info ( x -- ), layout ( content-xt -- ); 0 for
 \ those not given), its events (a list of live-event), its changed: words (a list of xts ( c id rev json -- ));
 \ strict: every event must say who may send it (needs-all); load ( -- ): what each render shows, read before it
-TUPLE: view-record  name mount render changed info layout events request timer guard strict load ;
+TUPLE: view-record  name mount render changed info layout events request timer guard strict load params ;
 \ an event: its name, its word, the kind of value it takes (any, text, number, a form's map), its needs: ( -- ok? )
 TUPLE: live-event  name xt kind needs ;
 0 constant any-value   1 constant text-value   2 constant number-value   3 constant form-value
@@ -43,7 +43,7 @@ PRIVATE>
 \ a view declared: its words named on the lines up to end-live-view; the constant `name` it is
 : live-view ( "name" -- )
     parse-name {: a n :}
-    a n >string drop 0 0 list 0 0 list 0 0 0 false 0 <view-record> rescue-all {: v :}
+    a n >string drop 0 0 list 0 0 list 0 0 0 false 0 0 <view-record> rescue-all {: v :}
     v a n s" constant {s}" format evaluate
     v defining ! ;
 : mount: ( "word" -- )  ?defining word-named >>mount drop ;        \ ( params -- ): the page opened
@@ -51,6 +51,10 @@ PRIVATE>
 \ live-redraw - and it may wait (a query): what it puts in the state (state!, a field's name!) is let go once the
 \ render is done. A page keeps its own then - ids, the tab, a form's draft - and reads what it shows each time.
 : load: ( "word" -- )  ?defining word-named >>load drop ;
+\ ( params -- ): the page's URL changed and the page stayed - a live-patch link followed, the back button, live-patch
+\ in a handler: params as its mount's (the route's :names, what request: put) with the new "query"; then it renders.
+\ A view without it is loaded anew at the new URL.
+: params: ( "word" -- )  ?defining word-named >>params drop ;
 : render: ( "word" -- )  ?defining word-named >>render drop ;      \ ( -- ): its HTML, from state
 : changed: ( "word" -- )   \ ( c id rev json -- ): a watched collection changed (several: each, in turn)
     ?defining {: v :}  word-named v changed>> push ;
@@ -101,7 +105,7 @@ PRIVATE>
     0 defining ! ;
 
 \ ---- the page actor ----
-message live-start ( params view -- )   \ to a new page: mount, render; live-html to the sender
+message live-start ( params view path -- )   \ to a new page: mount, render; live-html to the sender
 message live-html ( s status -- )       \ its first render: the whole page, 200 (or what live-refuse said, and why)
 message live-check ( secret asker -- )  \ to an actor a socket names as its page: is this your secret?
 message live-checked ( ok -- )          \ ... its answer (only a live page gives one)
@@ -129,6 +133,9 @@ state: live-state
     cell field lp-timers     \ the timers after-do started: a map, timer -> its xt
     cell field lp-refused    \ (its mount's) the status live-refuse answers with, 0 none ...
     cell field lp-refusal    \ ... and why (a string)
+    cell field lp-params     \ its mount's params (a copy): a patch's are these with the new query
+    cell field lp-path       \ the path it was opened at (a string): a patch elsewhere is a new page
+    cell field lp-patch      \ (a render's) the URL the browser is to show - live-patch's - 0 none
 end-state
 
 \ the running actor is a live page (a word a view's code and the code under it share - a log line's, a helper's - may
@@ -199,6 +206,18 @@ PRIVATE>
     parse-name {: a n :}
     a n a n s\" : {s}@ ( -- flag )  s\" {s}\" state json-bool@ 0= if  false  then ;" format evaluate
     a n a n s\" : {s}! ( flag -- )  json-bool s\" {s}\" state! ;" format evaluate ;
+: query-map ( a n -- m )   \ a query's names and values, decoded (a name with no value left out)
+    {: a n | q :}  <map> to q
+    n if
+        " =" {: eq :}
+        a n >seq " &" split [: eq split1 {: name value :}
+            value 0<>  name empty? 0= and if
+                value string url-decode {: va vn :}
+                name string url-decode {: ka kn :}
+                va vn >string drop  ka kn q s-at!
+            then ;] each
+    then
+    q ;
 \ the browser sent elsewhere after this event (a new page)
 : plain-url? ( a n -- flag )   \ no space, tab, CR, LF or other control byte (a browser drops some: /<tab>/host)
     33 s-under 0< ;
@@ -208,6 +227,30 @@ PRIVATE>
     a n s" https://" s-starts? or  a n s" http://" s-starts? or  a n plain-url? and
     0= abort" live-redirect: a path of the site (/...) or an http(s) URL"
     a n >string drop rescue-actor lp-redirect ! ;
+<PRIVATE
+: path-and-query ( url n -- pa pn qa qn )   \ (a path's, or "?..." alone the page's own; a #part left out)
+    {: a n :}  a n s" #" s-find dup 0< if  drop n  then {: end :}
+    a end s" ?" s-find {: q :}
+    q 0< if  a end  0 0  exit  then
+    a q  a end q 1+ end q - 1- s-slice ;
+\ the page's params with this query, to its view's params: word - false for a view with none (a new page, then)
+: patched ( url n -- ok? )
+    {: a n | p :}  lp-view @ params>> ?dup 0= if  false exit  then  {: word :}
+    a n path-and-query query-map {: q :}  2drop
+    lp-params @ json-copy to p  q s" query" p s-at!
+    p word execute  true ;
+: same-path? ( url n -- flag )   \ (the page's path, or none - "?tab=2")
+    path-and-query 2drop {: pa pn :}  pn 0=  pa pn lp-path @ string s= or ;
+PRIVATE>
+\ the URL the browser shows changed, the page kept: its view's params: given the new query, then it renders - a tab, a
+\ page of a list, a filter that the back button and a link can say. Another path (or a view with no params:) is a
+\ new page: live-redirect's.
+: live-patch ( url n -- )
+    {: a n :}  ?page
+    a n s" ?" s-starts?  a n s" /" s-starts? or  a n s" //" s-starts? 0= and  a n plain-url? and
+    0= abort" live-patch: a path of the site (/...) or a query (?...)"
+    a n same-path? if  a n patched if  a n >string drop rescue-actor lp-patch !  exit  then  then
+    a n s" ?" s-starts? if  lp-path @ string a n s+  else  a n  then  live-redirect ;
 \ the page's request answered status (a 403, a 404) with that text, no page: from its mount (a row not the user's) -
 \ the page actor goes, so no guard, changed: or timer: needs to ask whether it was refused
 : live-refuse ( status msg n -- )
@@ -273,6 +316,10 @@ task-variable capture   \ (a test's render: each region's HTML as JSON, "id": "h
 : live-keydown= ( name n -- )  s" live-keydown" attr= ;
 : live-window-keydown= ( name n -- )  s" live-window-keydown" attr= ;
 : live-key= ( key n -- )  s" live-key" attr= ;
+\ a link that changes the URL and keeps the page (its view's params: told): the URL a path of this page's with a
+\ query, or the query alone ("?tab=2" - give href= the same, for a click with no script and a new tab); to another
+\ path, followed as any link. A ctrl- or middle-click opens it as a link too.
+: live-patch= ( url n -- )  s" live-patch" attr= ;
 variable script-url   \ /live.js?v= and its hash: a new script (a new build's) a new URL - no browser runs an old one
 : live-script ( -- )  <script  script-url @ string src=  true s" defer" flag-attr=  script> ;
 
@@ -349,13 +396,15 @@ task-variable answer-n   \ (an event's answer) the number the browser gave the e
         s" [" b b-append  s" live-root" >string drop >json b b-append  s" ," b b-append  body >json b b-append
         s" ]" b b-append
     then
-    b b-length 0=  lp-redirect @ 0= and  answering @ 0= and if  exit  then
+    b b-length 0=  lp-redirect @ 0= and  lp-patch @ 0= and  answering @ 0= and if  exit  then
     false answering !
     [:  s\" {\"r\":[" %s  b b-data %s  s" ]" %s
         answer-n @ ?dup if  s\" ,\"n\":" %s  1- %n  then
         lp-redirect @ ?dup if  s\" ,\"redirect\":" %s  >json %s  then
+        lp-patch @ ?dup if  s\" ,\"patch\":" %s  >json %s  then
         s" }" %s ;] build {: m :}
     lp-redirect @ ?dup if  dispose  0 lp-redirect !  then
+    lp-patch @ ?dup if  dispose  0 lp-patch !  then
     m string lp-ws @ ws-send ;
 
 : start ( params view -- )   \ mounted, rendered: the whole page to whoever asked
@@ -363,6 +412,7 @@ task-variable answer-n   \ (an event's answer) the number the browser gave the e
     sender to asker   \ (now: after mount awaits anything, sender is whoever answered it)
     v lp-view !  <map> rescue-actor lp-state !  <map> rescue-actor lp-sent !  <map> rescue-actor lp-timers !
     random-token >string drop rescue-actor lp-secret !
+    p json-copy rescue-actor lp-params !   \ (kept: a patch's params are these, the query new)
     v mount>> ?dup if  p swap execute  then
     lp-refused @ if  lp-refusal @ string >string drop  lp-refused @  asker send live-html  self kill  exit  then
     0 lp-changed !
@@ -419,6 +469,13 @@ task-variable answer-n   \ (an event's answer) the number the browser gave the e
     lp-ws @ 0= if  s ws joined exit  then
     ws lp-ws @ <> if  ws ws-close exit  then   \ (a second socket for one page)
     [: s string json> to v ;] catch if  exit  then
+    s" patch" v json-string@ if  {: pa pn :}   \ (the browser's URL changed - a live-patch link, the back button)
+        s" n" v json-int@ if  1+  else  0  then  answer-n !
+        pa pn plain-url?  pa pn s" /" s-starts? and  pa pn s" //" s-starts? 0= and if
+            pa pn same-path? if  pa pn patched 0= if  pa pn live-redirect  then  else  pa pn live-redirect  then
+        then
+        true answering !  refresh  false answering !  0 answer-n !  exit
+    then
     s" e" v json-string@ 0= if  exit  then  {: ea en :}
     s" v" v map? if  v s-at 0= if  json-null  then  else  2drop json-null  then  {: val :}
     s" n" v json-int@ if  1+  else  0  then  answer-n !
@@ -427,7 +484,7 @@ task-variable answer-n   \ (an event's answer) the number the browser gave the e
 PRIVATE>
 
 behaviour live-page
-    on live-start ( params view -- )  start ;
+    on live-start ( params view path -- )  {: p v pa :}  pa rescue-actor lp-path !  p v start ;
     on live-check ( secret asker -- )   \ (a socket's upgrade asking: is this page's secret the one it was given?)
         {: s asker :}  s string lp-secret @ string same-bytes? asker send live-checked ;
     on ws-opened ( ws -- )  drop ;   \ (it joins with its first message)
@@ -453,18 +510,10 @@ end-behaviour
 250 constant render-piece-ms   \ the first render's wait, a piece at a time (the page alive, its deadline: looked at between)
 <PRIVATE
 : params-of ( req -- m )   \ the route's :names (decoded strings); the query's under "query", a map of its own
-    {: r | m q :}  <map> to m  <map> to q   \ (apart: a query's name can't pose as what request: puts beside the route's -
-    r req-query nip if                    \  ?as-user=7 was a user's view of a page, read where the session's was meant)
-        " =" {: eq :}
-        r req-query >seq " &" split [: eq split1 {: name value :}
-            value 0<>  name empty? 0= and if
-                value string url-decode {: va vn :}
-                name string url-decode {: ka kn :}
-                va vn >string drop  ka kn q s-at!
-            then ;] each
-    then
+    {: r | m :}  <map> to m   \ (apart: a query's name can't pose as what request: puts beside the route's - ?as-user=7
+                              \  was a user's view of a page, read where the session's was meant)
     r params>> ?dup if  [: {: k v :}  v string >string drop  k string m s-at! ;] map-each  then
-    q s" query" m s-at!
+    r req-query query-map s" query" m s-at!
     m ;
 \ A page waits live-join-ms for its script to join it - and a GET costs a client nothing: asked over and over by one
 \ who never joins, the pages waiting were as many as it cared to ask for (280,000 of them, 800 MB, in a minute). So
@@ -505,7 +554,7 @@ list rescue-all constant opened-pages   shared-variable opened-at
     v request>> ?dup if  r p rot execute 0= if  exit  then  then
     live-page live-state s" live" spawn to page
     page page-opened  page r client-page-opened
-    p v page send live-start
+    p v r req-path >string drop page send live-start
     ms-now to t0
     begin
         render-piece-ms await-within-ms live-html if
@@ -550,6 +599,7 @@ PRIVATE>
   var page = root.getAttribute('data-live-page'), secret = root.getAttribute('data-live-secret');
   var ws, timers = {}, pending = {};   /* a form's change waiting its debounce (200 ms), by its event's name: the form */
   var seq = 0, loading = {};   /* each event's number; what it made busy, till its answer (which says the number) */
+  var path = location.pathname;   /* the page's: a patch to it keeps the page, to another path is a new page */
   function busy(n, el, form) {   /* live-loading on what sent it; a form's submit buttons disabled (live-disable-with) */
     var l = {els: [el], btns: []};
     el.classList.add('live-loading');
@@ -578,6 +628,13 @@ PRIVATE>
     if (el) busy(n, el, form);
     ws.send(JSON.stringify({e: e, v: v, n: n}));
   }
+  function sendPatch(url, el) {   /* the URL shown changed, the page kept: its params: told (no socket: a new page) */
+    if (!ws || ws.readyState !== 1) { leave(); location.href = url; return; }
+    var n = ++seq;
+    if (el) busy(n, el, null);
+    ws.send(JSON.stringify({patch: url, n: n}));
+  }
+  function samePage(u) { return u.origin === location.origin && u.pathname === path; }
   function formValue(form) {
     var o = Object.create(null);
     new FormData(form).forEach(function (val, key) {
@@ -608,7 +665,8 @@ PRIVATE>
     if (id === null) return null;
     return id ? document.getElementById(id) : el.closest('form');
   }
-  function each(sel, fn) { if (sel) try { document.querySelectorAll(sel).forEach(fn); } catch (e) {} }
+" %
+" function each(sel, fn) { if (sel) try { document.querySelectorAll(sel).forEach(fn); } catch (e) {} }
   function commands(el) {   /* the browser's own: shown, hidden, a class toggled - no round trip (till a redraw) */
     each(el.getAttribute('live-show'), function (x) { x.hidden = false; });
     each(el.getAttribute('live-hide'), function (x) { x.hidden = true; });
@@ -617,6 +675,17 @@ PRIVATE>
     if (sp > 0) each(tc.slice(sp + 1), function (x) { x.classList.toggle(tc.slice(0, sp)); });
   }
   document.addEventListener('click', function (ev) {
+    var p = ev.target.closest('[live-patch]');
+    if (p && root.contains(p) && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.button === 0) {
+      var u = new URL(p.getAttribute('live-patch') || p.getAttribute('href') || '', location.href);
+      if (samePage(u)) {   /* (another path, another site: followed as any link) */
+        ev.preventDefault();
+        flush();
+        history.pushState(null, '', u.pathname + u.search + u.hash);
+        sendPatch(u.pathname + u.search, p);
+      }
+      return;
+    }
     var el = ev.target.closest('[live-click],[live-show],[live-hide],[live-toggle],[live-toggle-class]');
     if (!el || !root.contains(el)) return;
     ev.preventDefault();
@@ -751,6 +820,10 @@ PRIVATE>
   function apply(m) {
     (m.r || []).forEach(function (r) { var el = document.getElementById(r[0]); if (el) swap(el, r[1]); });
     if (m.n !== undefined) done(m.n);
+    if (m.patch) {   /* (live-patch in a handler: the URL shown follows) */
+      var u = new URL(m.patch, location.href);
+      if (u.pathname + u.search !== location.pathname + location.search) history.pushState(null, '', u.pathname + u.search + u.hash);
+    }
     if (m.redirect) { leave(); location.href = m.redirect; }
   }
   var opened = false, tries = +(sessionStorage.getItem('live-tries') || 0);
@@ -767,6 +840,10 @@ PRIVATE>
     if (opened) { sessionStorage.setItem('live-tries', '0'); reload(); return; }
     if (tries < 3) { sessionStorage.setItem('live-tries', String(tries + 1)); reload(); }
   }
+  window.addEventListener('popstate', function () {   /* back, forward: the page told the URL it is at now */
+    if (location.pathname !== path) { leave(); location.reload(); return; }
+    sendPatch(location.pathname + location.search, null);
+  });
   window.addEventListener('beforeunload', leave);
   window.addEventListener('pagehide', leave);
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live?p=' + page + '&s=' + encodeURIComponent(secret));

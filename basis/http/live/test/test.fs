@@ -28,7 +28,7 @@ variable done
 behaviour lt-driver
     on lt-open ( params view -- )
         {: p v :}  live-page live-state s" live-test" spawn {: pg :}  pg the-page !
-        p v pg send live-start  await live-html {: h st :}
+        p v s" /" >string drop pg send live-start  await live-html {: h st :}   \ (a tested page's path: "/")
         st 200 <> if   \ (its mount refused it: live-refuse - no page)
             [: s\" {\"refused\":" %s  st %n  s\" ,\"html\":" %s  h >json %s  s" }" %s ;] build keep-seen
             0 the-page !  true done !  exit

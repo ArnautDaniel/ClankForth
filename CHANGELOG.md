@@ -9,6 +9,18 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.16 - 2026-12-01
+
+- **http.live: the URL changed, the page kept** (LiveView's patch) - a view's `params: word ( params -- )` is given
+  the page's params with the new query when the URL the browser shows changes: a `live-patch=` link (its history
+  pushed: the back button undoes it), back and forward, or `live-patch ( url n -- )` in a handler. A tab, a page of a
+  list, a filter - said by a link, undone by the back button, without a new page. Another path, or a view with no
+  `params:`, is a new page. The page keeps its mount's params and the path it was opened at (`live-start` carries
+  the path: a program that starts a page itself - a test's, as soak_live.fs and http.live.test do - sends it the
+  path too, `( params view path -- )`). Tests: tests/test_http_live.fs (a patch to the page's path told to params: and rendered, its number said
+  back; another path a redirect; another site's refused; live-patch from a handler, to the page and elsewhere); the
+  script in jsdom (a patch link, another path's followed, the page's patch shown, back and forward).
+
 ## 0.10.15 - 2026-12-01
 
 LiveView's small conveniences, in live.js and attribute words (docs/live.md):
