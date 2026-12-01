@@ -1,0 +1,122 @@
+# A release: a tag vX.Y.Z pushed (the merge of the pull request that moved forth.h's version) builds the clankforth
+# program on Linux x86-64, Linux ARM64 and Windows, runs the tests on each, and puts a zip of each
+# (tools/package-release.sh) on the tag's GitHub release, with that version's CHANGELOG section as its notes. A tag
+# with a hyphen (v0.10.5-rc1) makes a pre-release. Linux's are built on Ubuntu 22.04: a glibc of 2022, so they run on
+# that and later (OpenSSL 3 and zlib the system's). A pull request that changes this file or the packaging builds and
+# checks the zips, and makes no release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "tools/package-release.sh"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-x86_64
+          - runner: ubuntu-22.04-arm
+            platform: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev zlib1g-dev libmimalloc-dev ninja-build patchelf zip
+      - name: The tag is forth.h's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^#define CLANKFORTH_VERSION_\(MAJOR\|MINOR\|PATCH\) \([0-9]*\).*/\2/p' src/forth.h | paste -sd. -)
+          case "$GITHUB_REF_NAME" in
+            "v$version" | "v$version"-*) ;;
+            *) echo "tag $GITHUB_REF_NAME, but forth.h says $version"; exit 1 ;;
+          esac
+      - name: Build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLANKFORTH_WERROR=ON && cmake --build build
+      - name: Test
+        run: cd build && ctest --output-on-failure
+      - name: Package
+        run: tools/package-release.sh build ${{ matrix.platform }} dist
+      - name: The packaged program runs from its folder
+        run: |
+          cd dist && unzip -q clankforth-*.zip && cd clankforth-*/
+          ./clankforth --version
+          mkdir work && printf ': hello ( -- ) ." hello from work" cr ;\nhello bye\n' > work/main.fs
+          ./clankforth work/main.fs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*.zip
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib zip unzip
+      - name: Build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLANKFORTH_WERROR=ON && cmake --build build
+      - name: Test
+        run: cd build && ctest --output-on-failure
+      - name: Package
+        run: tools/package-release.sh build windows-x86_64 dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*.zip
+
+  # (the zip run outside MSYS2: what a Windows user without it has - a DLL left out fails here)
+  windows-check:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x86_64
+      - name: The packaged program runs from its folder
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item clankforth-*.zip) -DestinationPath .
+          $dir = (Get-Item clankforth-*-windows-x86_64 -Attributes Directory).FullName
+          & "$dir\clankforth.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  release:
+    needs: [linux, windows-check]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Notes - the version's CHANGELOG section
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          version=${version%%-*}
+          awk -v v="$version" '/^## / { on = index($0, "## " v " ") == 1; next } on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Release $GITHUB_REF_NAME." > notes.md
+          cd dist && sha256sum *.zip > SHA256SUMS
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md $pre

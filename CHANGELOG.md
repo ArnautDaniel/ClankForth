@@ -9,6 +9,15 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.10.5 - 2026-12-01
+
+Releases to download.
+
+- **Releases to download** - a tag `vX.Y.Z` pushed builds and tests the `clankforth` program on Linux x86-64, Linux
+  ARM64 and Windows, and puts a zip of each on the tag's GitHub release (`.github/workflows/release.yml`,
+  `tools/package-release.sh`): the program and the libraries it needs that a system may not have, `forth.h`,
+  `actors.h` and `libclankforth.a`, the docs and the examples. README's Downloading says how a project sits beside it.
+
 ## 0.10.4 - 2026-11-30
 
 A bug and security sweep of the core and the web stack.

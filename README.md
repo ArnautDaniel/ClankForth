@@ -70,6 +70,29 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
 - **The rest**: `crypto` (SHA-256, HMAC, PBKDF2, secure random bytes, RSA signatures, JWTs), `compression` (DEFLATE,
   gzip - zlib's work), `json`, `base64`, `checksums`, `calendar`, `money`, `logging`, `urls.encoding`, `tester`.
 
+## Downloading
+
+Each release ([GitHub's releases](https://github.com/ArnautDaniel/ClankForth/releases)) has a zip for Linux x86-64,
+Linux ARM64 and Windows x86-64: the `clankforth` program, the libraries it needs that a system may not have
+(mimalloc in `lib/` on Linux; on Windows every DLL beside the program), `include/forth.h` and `lib/libclankforth.a`
+for a host built against it, the docs and the examples. The library's Forth is inside the program. On Linux it uses
+the system's OpenSSL 3 and zlib (`apt install libssl3 zlib1g`; built on Ubuntu 22.04, it runs there and later).
+
+A project's scripts go in a folder of their own beside it - a script's folder is where its `USING:`s look:
+
+```
+clankforth-0.10.5-linux-x86_64/
+  clankforth
+  myproject/main.fs          USING: game.world ;  is myproject/game/world.fs
+```
+```sh
+./clankforth myproject/main.fs -- 8080
+```
+
+A release is made by pushing its tag (`vX.Y.Z`, forth.h's version; `v0.10.5-rc1` a pre-release):
+`.github/workflows/release.yml` builds and tests each platform, and puts the zips (`tools/package-release.sh`) and the
+version's CHANGELOG section on the release.
+
 ## Building
 
 ```sh
