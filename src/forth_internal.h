@@ -490,6 +490,26 @@ void forth_tasks_go_on(Forth *f);                    /* the tasks that can go on
 int forth_tasks_ready(Forth *f, long long *wake);    /* one can go on now; else *wake: a sleeper's time, if sooner */
 void forth_frames_words(Forth *f, const ForthPrim *prims, size_t n);   /* words for the `frames` vocabulary */
 
+/* devices.c: a serial port, the terminal, another program - each opened as a stream the net loop watches (net.c's
+ * words). Each open gives the loop's end - a descriptor read and written (*plain: Linux's serial port and terminal),
+ * or a socket - or -1 and why. The terminal's and a program's wake (the loop's, from another thread or a signal's
+ * handler) is called as its size changes, or it ends. */
+#define FORTH_DEVICE_WHY 256
+typedef struct ForthProgram ForthProgram;
+intptr_t forth_serial_open(const char *path, long baud, int *plain, char *why);
+int forth_terminal_present(void);
+intptr_t forth_terminal_open(int *plain, void (*wake)(void *ctx), void *ctx, char *why);
+void forth_terminal_closed(void);     /* (its connection let go: the terminal as it was) */
+int forth_terminal_resized(void);     /* its size changed since last asked? */
+int forth_terminal_size(int *rows, int *cols);   /* 0: no terminal */
+intptr_t forth_program_open(const char *command, ForthProgram **p, void (*wake)(void *ctx), void *ctx, int *plain,
+                            char *why);
+int forth_program_ended(ForthProgram *p, int *status);   /* has it ended (its status said: -1 killed by a signal)? */
+void forth_program_kill(ForthProgram *p);    /* ended, with what it started, if it hasn't (asked: SIGTERM) */
+void forth_program_let_go(ForthProgram *p);  /* the loop's done with it (its end told, or the loop gone) */
+void forth_program_keep(ForthProgram *p);    /* another holds it (its connection) ... */
+void forth_program_drop(ForthProgram *p);    /* ... and lets it go */
+
 /* jobs.c: work that would hold the node done on a worker thread, the task that asked waiting (docs/actors.md) */
 typedef struct ForthJob ForthJob;
 struct ForthJob {

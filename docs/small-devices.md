@@ -37,10 +37,15 @@ It is the one build everywhere: OpenSSL, zlib and mimalloc are always there.
 
 ## Hardware: GPIO, SPI, a radio
 
+A radio or a board on a serial line - USB (`/dev/ttyACM0`, `/dev/ttyUSB0`) or the Pi's own UART (`/dev/serial0`) -
+needs nothing of a host: `serial-open ( path n baud -- conn )` makes it a connection of the actor that opens it, its
+bytes told as they come (docs/net.md, Devices; `examples/serial-console.fs`). A tool the program runs beside it is
+`program-open`'s, a screen in a terminal `terminal-open`'s.
+
 ClankForth has no words for a board's pins: those are a host's (docs/hosts.md) - a program in C that embeds
-ClankForth and adds its own words with `forth_prim` (a word to set a pin through Linux's GPIO character device, one
-to move bytes through `/dev/spidev0.0`), each told to an actor as its events come. `src/tool.c` is a host of a few
-lines to start from.
+ClankForth and adds its own words (`forth_host_words`: a word to set a pin through Linux's GPIO character device,
+one to move bytes through `/dev/spidev0.0`), each told to an actor as its events come - bytes sent with
+`forth_message_bytes`, never an address of the host's buffer. `src/tool.c` is a host of a few lines to start from.
 
 A microcontroller without Linux (an nRF52, an ESP32) is out of ClankForth's reach: it is built on an operating
 system's threads, sockets and files.

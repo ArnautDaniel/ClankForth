@@ -3944,6 +3944,24 @@ int forth_object_unpack(Forth *f, const uint8_t **p, const uint8_t *end, Cell *o
     return 1;
 }
 
+/* bytes a message from C carries: made in the post, as an object unpacked from another node's message is */
+Cell forth_message_bytes(Forth *f, const void *p, size_t n) {
+    jmp_buf jb, *prev = f->catch;
+    volatile int region = f->t->region;
+    Cell b;
+
+    if (setjmp(jb) != 0) {   /* (no memory for them: the task not left making its objects in the post) */
+        f->t->region = region;
+        f->catch = prev;
+        longjmp(*prev, 1);
+    }
+    f->catch = &jb;
+    f->t->region = post_region(f);   /* (the receiving handler's as it is delivered - forth_objects_take) */
+    b = forth_new_bytes(f, p, n);
+    f->t->region = region;
+    f->catch = prev;
+    return b;
+}
 
 /* ---- maps: <map> ( -- m ), its keys cells or strings. A key that is a string object - or one given as addr len to
  * the s- words - is matched by its bytes, and the map keeps a copy (its own string: `keys` gives it, `dispose`

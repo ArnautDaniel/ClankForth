@@ -220,6 +220,29 @@ Word *forth_prim(Forth *f, const char *name, Code code);
 /* a C word's stack effect, as a stack comment says it: "( a b -- c )", "( addr -- ) ( F: -- x )"; 0, or -1 if it
  * isn't one */
 int forth_set_effect(Forth *f, Word *w, const char *comment);
+/* a host's own words, in a vocabulary of their own (made, or found, and marked loaded: its scripts say
+ * USING: name ;), each with its stack effect (NULL: worked out by none - say one). Definitions go where they went. */
+typedef struct ForthHostWord {
+    const char *name;
+    Code code;
+    const char *effect;
+} ForthHostWord;
+void forth_host_words(Forth *f, const char *vocab, const ForthHostWord *words, size_t n);
+
+/* for a host's words: what their scripts give them, and give back */
+/* text from the stack ( addr len ): a string's or bytes' reference (a string object's `string`, an `s"`), or memory's
+ * address - checked as the scripts' own text words check it (an error, said, if it isn't text). Its bytes, *len of
+ * them, not NUL-terminated: good till the script goes on (a copy for what must last). `word` names it in an error. */
+const char *forth_pop_text(Forth *f, size_t *len, const char *word);
+/* the scripts' memory at addr, n bytes of it - checked as a fetch or store there is (an error if it isn't theirs, or
+ * is an object's reference: `b-data` gives a buffer's address) */
+void *forth_memory(Forth *f, Cell addr, size_t n);
+/* text given back ( -- s len ): a new string object of those bytes - the running handler's (freed as it ends, unless
+ * rescued), the program's outside one (till `dispose`) */
+void forth_push_text(Forth *f, const char *s, size_t len);
+/* bytes a message from C carries (forth_actor_send): made on their way, the receiving handler's once delivered - its
+ * own, freed as its handler ends - and let go if the message is not. Send it at once: one never sent is kept. */
+Cell forth_message_bytes(Forth *f, const void *p, size_t n);
 /* the definition being compiled has this effect (a defining word's: an actor's handler, its message's); its own stack
  * comment must agree - else a warning saying why ("its message carries 1") */
 void forth_declare_effect(Forth *f, const char *comment, const char *why);

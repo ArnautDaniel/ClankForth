@@ -8,8 +8,32 @@ The API has a version (`CLANKFORTH_VERSION` in `forth.h`; `forth_version()` the 
 number goes up when a host must change something, and CHANGELOG.md says what, pointing here for how. A host that
 must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if CLANKFORTH_VERSION_NUMBER >= 300`).
 
+A program on top of ClankForth - a host, or scripts run by the tool - can carry [docs/host-notes.md](host-notes.md)
+in its repository (as its `CLAUDE.md` or `AGENTS.md`): how its Forth is meant to be written, and whether it needs a
+host at all.
+
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
+
+## Unreleased: a host's own words - text in and out, bytes in messages (nothing to do; a choice); devices on the loop (nothing to do)
+
+- **`forth_host_words(f, "name", words, n)`** (forth.h, new): a table of `ForthHostWord { name, code, effect }` defined
+  in a vocabulary of the host's, marked loaded - its scripts say `USING: name ;`. It does what a host did by hand
+  (`forth_vocab`, `forth_set_current`, `v->state = VOCAB_LOADED`, `forth_prim` and `forth_set_effect` for each).
+- **`forth_pop_text(f, &len, "word")`** (new): a primitive's text argument ( addr len ), the address a string's
+  reference (`string`, a string object's) or bytes' or memory's - checked as the scripts' own text words check it.
+  A host's word that read `addr` as memory itself (`(void *)addr`) had its scripts give the bytes' address of a
+  string (`s-bytes`, and before it nothing: a reference read as memory); with this it takes what every text word
+  takes. **`forth_memory(f, addr, n)`**: the scripts' memory, checked (an error, not a crash, for what isn't
+  theirs). **`forth_push_text(f, s, n)`**: text given back, a new string ( -- s len ).
+- **`forth_message_bytes(f, p, n)`** (new): bytes for a message the host sends (`forth_actor_send`): the receiving
+  handler's own, freed as its handler ends. A host that sent the address of its own buffer (`addr len`) had a race:
+  the buffer filled again - the next poll - while a handler was still reading it, its slice over (preemption) or
+  not yet begun. Send the bytes instead: `args[0] = forth_message_bytes(f, buf, n);` and the handler reads them with
+  `b-data` (or as a sequence).
+- **Serial ports, the terminal, other programs** are the net vocabulary's (`serial-open`, `terminal-open`,
+  `program-open`: docs/net.md): a host that polled a device's descriptor itself, beside `forth_net_poll`, can leave
+  it to the loop - and a host that was only that (serial and a terminal) is a script for the `clankforth` tool.
 
 ## 0.10.12: http's answer-head is answer-bytes (a host's scripts: check)
 

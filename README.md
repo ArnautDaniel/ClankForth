@@ -67,10 +67,14 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
   existing tables with forms and validation, watching, logins by password or Entra ID (a managed identity), locked to
   one database ([docs/sql.md](docs/sql.md)). `sqlite`: SQLite 3.54.1 built in - a file's database (or one in memory)
   from actors, each request on a worker thread, transactions, `sql.model`'s table words ([docs/sqlite.md](docs/sqlite.md)).
+- **Devices** ([docs/net.md](docs/net.md)): a serial port, the program's terminal (raw, its keys as they come, its
+  size), another program (its output read, its input written, its end heard) - each a connection of the actor that
+  opens it, so a program that talks to a radio over USB, draws a terminal screen and supervises its tools is a script,
+  no host of its own. `examples/serial-console.fs`. `protobuf` reads and writes what such devices send.
 - **C libraries**: `LIBRARY: zlib libz.so.1` and `zlib FUNCTION: crc32 ( crc bytes n -- uint )` - a library loaded
   as the program runs, its functions words ([docs/c.md](docs/c.md)).
 - **The rest**: `crypto` (SHA-256, HMAC, PBKDF2, secure random bytes, RSA signatures, JWTs), `compression` (DEFLATE,
-  gzip - zlib's work), `json`, `base64`, `checksums`, `calendar`, `money`, `logging`, `urls.encoding`, `tester`.
+  gzip - zlib's work), `json`, `base64`, `protobuf` ([docs/protobuf.md](docs/protobuf.md)), `checksums`, `calendar`, `money`, `logging`, `urls.encoding`, `tester`.
 
 ## Downloading
 

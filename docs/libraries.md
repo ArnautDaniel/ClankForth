@@ -9,6 +9,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `json` | JSON read and written; a value's fields of the kind wanted | below |
 | `html`, `html.templates` | HTML written as Forth, or as templates compiled into words; escaping | docs/html.md |
 | `base64` | base64 both ways | below |
+| `protobuf` | Protocol Buffers' wire format without a schema: a message's fields as a map, fields written onto bytes | docs/protobuf.md |
 | `checksums`, `checksums.sha1`, `checksums.crc32` | hex, SHA-1, CRC-32 | below |
 | `compression` (built in, C; zlib's work) | DEFLATE both ways, gzip - what HTTP's pages and WebSockets' messages go in | below |
 | `crypto` (built in, C), `crypto.passwords`, `crypto.tokens`, `crypto.jwt`, `crypto.totp` | SHA-256, HMAC, PBKDF2, secure random bytes; password hashes; tokens, UUIDs, signed values; JWTs (RS256); an authenticator app's codes (TOTP) | below |
