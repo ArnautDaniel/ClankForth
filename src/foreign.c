@@ -5,10 +5,11 @@
  *   sqlite FUNCTION: sqlite3_open ( path db* -- int )
  *
  * A library is opened as the system's loader opens one (dlopen, LoadLibrary) and known by a small number; a function
- * is looked up in it once, as its word is defined, and called with the cells its stack comment counts - whole
- * numbers and addresses, eight at most - giving back what the comment's last item says: `int` or `uint` (32 bits),
- * `cell` (64: a long, a size, an address), or nothing. No floats, no structure passed whole, no function taking a
- * count of arguments that varies (printf), none calling back - a first version.
+ * is looked up in it once, as its word is defined, and called with what its stack comment counts - whole numbers
+ * and addresses (cells), and doubles from the float stack after an `F:` (`S:` back to cells), eight at most - giving
+ * back what the comment's last item says: `int` or `uint` (32 bits), `cell` (64: a long, a size, an address),
+ * `double` (onto the float stack), or nothing. No structure passed whole, no C `float` (32 bits), no function taking
+ * a count of arguments that varies (printf), none calling back.
  *
  * This is the one vocabulary where a mistake is not an error but a crash: a comment that doesn't say what the C
  * function takes, an address it writes past. A host gives it (forth_c) only to scripts it trusts with its process -
@@ -25,13 +26,17 @@
 #include <dlfcn.h>
 #endif
 
-#define FOREIGN_ARGS_MAX 8        /* a function's arguments, at most: each a cell */
+#define FOREIGN_ARGS_MAX 8        /* a function's arguments, at most: each a cell or a double */
 #define FOREIGN_PATH_BYTES 1024   /* a library's path, a function's name, at most (its 0 too) */
 #define FOREIGN_WHY_BYTES 256     /* why the loader couldn't, as it says */
 #define LIBRARIES_FIRST 8
 
-enum { RESULT_NONE, RESULT_CELL, RESULT_INT, RESULT_UINT };   /* what a function gives back */
-enum { BODY_FUNCTION, BODY_ARGS, BODY_RESULT, BODY_CELLS };   /* a function word's body */
+enum { RESULT_NONE, RESULT_CELL, RESULT_INT, RESULT_UINT, RESULT_DOUBLE };   /* what a function gives back */
+enum { BODY_FUNCTION, BODY_ARGS, BODY_RESULT, BODY_FLOATS, BODY_CELLS };     /* a function word's body */
+/* (a slow function's job carries its call in j->arg: the count, which arguments are doubles, the result's kind) */
+#define JOB_COUNT(arg) ((int)((arg) & 0xFF))
+#define JOB_FLOATS(arg) ((unsigned)(((arg) >> 8) & 0xFF))
+#define JOB_RESULT(arg) ((int)(((arg) >> 16) & 0xFF))
 static const char slow_job[] = "SLOW-FUNCTION:";               /* (its job's name: found again as its word goes on) */
 
 /* the libraries a Forth has opened: each known to the scripts by its place here, from 1 (a number that is no
@@ -168,10 +173,103 @@ NOT_TYPE_CHECKED static Cell call_cells(const void *at, const Cell *a, int n) {
     }
 }
 
+/* The function at `at` called with doubles among its arguments (floats: a bit for each that is one, its bits in that
+ * cell of a), or giving a double back (dresult: into *dr). Where C puts a double depends on the system:
+ * - Linux (x86-64's System V, ARM64's AAPCS64): whole numbers and doubles go in two sets of registers, each filled in
+ *   its own order - so one call does for every mix: the cells in their order, then the doubles in theirs (the
+ *   function reads what it takes; the rest is nothing to it, the caller's to clear). Past the registers, the stack
+ *   holds the cells past the sixth (x86-64) in their order: the doubles, eight at most, are all in registers.
+ * - Windows x64: by place - each of the first four arguments in a whole number's register or a double's, as its type
+ *   is; the rest in 8 bytes of stack each, whatever it is. So a call for each mix of the first four (sixteen), the
+ *   rest given as their bits. */
+NOT_TYPE_CHECKED static Cell call_mixed(const void *at, const Cell *a, int n, unsigned floats, int dresult,
+                                        double *dr) {
+    void (*fn)(void);
+    Cell c[FOREIGN_ARGS_MAX] = {0};
+    double d[FOREIGN_ARGS_MAX] = {0};
+    int i;
+
+    memcpy(&fn, &at, sizeof(fn));
+#if defined(_WIN32)
+    for (i = 0; i < n; i++) {   /* (each place both ways: the call takes the one its type says) */
+        c[i] = a[i];
+        memcpy(&d[i], &a[i], sizeof(double));
+    }
+#define WIN_CALL(T0, T1, T2, T3, V0, V1, V2, V3)                                                                       \
+    if (dresult) {                                                                                                     \
+        *dr = ((double (*)(T0, T1, T2, T3, Cell, Cell, Cell, Cell))fn)(V0, V1, V2, V3, c[4], c[5], c[6], c[7]);        \
+        return 0;                                                                                                      \
+    }                                                                                                                  \
+    return ((Cell (*)(T0, T1, T2, T3, Cell, Cell, Cell, Cell))fn)(V0, V1, V2, V3, c[4], c[5], c[6], c[7])
+    switch (floats & 0xF) {
+    case 0: WIN_CALL(Cell, Cell, Cell, Cell, c[0], c[1], c[2], c[3]);
+    case 1: WIN_CALL(double, Cell, Cell, Cell, d[0], c[1], c[2], c[3]);
+    case 2: WIN_CALL(Cell, double, Cell, Cell, c[0], d[1], c[2], c[3]);
+    case 3: WIN_CALL(double, double, Cell, Cell, d[0], d[1], c[2], c[3]);
+    case 4: WIN_CALL(Cell, Cell, double, Cell, c[0], c[1], d[2], c[3]);
+    case 5: WIN_CALL(double, Cell, double, Cell, d[0], c[1], d[2], c[3]);
+    case 6: WIN_CALL(Cell, double, double, Cell, c[0], d[1], d[2], c[3]);
+    case 7: WIN_CALL(double, double, double, Cell, d[0], d[1], d[2], c[3]);
+    case 8: WIN_CALL(Cell, Cell, Cell, double, c[0], c[1], c[2], d[3]);
+    case 9: WIN_CALL(double, Cell, Cell, double, d[0], c[1], c[2], d[3]);
+    case 10: WIN_CALL(Cell, double, Cell, double, c[0], d[1], c[2], d[3]);
+    case 11: WIN_CALL(double, double, Cell, double, d[0], d[1], c[2], d[3]);
+    case 12: WIN_CALL(Cell, Cell, double, double, c[0], c[1], d[2], d[3]);
+    case 13: WIN_CALL(double, Cell, double, double, d[0], c[1], d[2], d[3]);
+    case 14: WIN_CALL(Cell, double, double, double, c[0], d[1], d[2], d[3]);
+    case 15: WIN_CALL(double, double, double, double, d[0], d[1], d[2], d[3]);
+    }
+#undef WIN_CALL
+    return 0;
+#else
+    {
+        int nc = 0, nd = 0;
+
+        for (i = 0; i < n; i++) {
+            if (floats >> i & 1) {
+                memcpy(&d[nd++], &a[i], sizeof(double));
+            } else {
+                c[nc++] = a[i];
+            }
+        }
+    }
+    if (dresult) {
+        *dr = ((double (*)(Cell, Cell, Cell, Cell, Cell, Cell, Cell, Cell, double, double, double, double, double,
+                           double, double, double))fn)(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], d[0], d[1],
+                                                       d[2], d[3], d[4], d[5], d[6], d[7]);
+        return 0;
+    }
+    return ((Cell (*)(Cell, Cell, Cell, Cell, Cell, Cell, Cell, Cell, double, double, double, double, double, double,
+                      double, double))fn)(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], d[0], d[1], d[2], d[3], d[4],
+                                          d[5], d[6], d[7]);
+#endif
+}
+
+/* the call: cells only as ever (call_cells), else with its doubles (call_mixed) - a double given back, its bits */
+static Cell call_c(const void *at, const Cell *a, int n, unsigned floats, int result) {
+    double r = 0;
+    Cell bits;
+
+    if (floats == 0 && result != RESULT_DOUBLE) {
+        return call_cells(at, a, n);
+    }
+    if (result != RESULT_DOUBLE) {
+        return call_mixed(at, a, n, floats, 0, &r);
+    }
+    call_mixed(at, a, n, floats, 1, &r);
+    memcpy(&bits, &r, sizeof(bits));
+    return bits;
+}
+
 /* what the function gave, as its word's comment says it: an int's 32 bits with their sign, a uint's without (the
- * rest of the register is whatever was there), a cell whole - or nothing kept */
+ * rest of the register is whatever was there), a cell whole, a double onto the float stack - or nothing kept */
 static void push_result(Forth *f, Cell r, Cell kind) {
-    if (kind == RESULT_INT) {
+    if (kind == RESULT_DOUBLE) {
+        Float x;
+
+        memcpy(&x, &r, sizeof(x));
+        forth_fpush(f, x);
+    } else if (kind == RESULT_INT) {
         forth_push(f, (Cell)(int32_t)(uint32_t)r);
     } else if (kind == RESULT_UINT) {
         forth_push(f, (Cell)(uint32_t)r);
@@ -180,10 +278,18 @@ static void push_result(Forth *f, Cell r, Cell kind) {
     }
 }
 
-static int take_args(Forth *f, const Word *w, Cell *args) {   /* (the last on top) */
+/* the arguments, from the stacks: a double's from the float stack (its bits in its cell), each stack the last on top */
+static int take_args(Forth *f, const Word *w, Cell *args) {
     int n = (int)w->body[BODY_ARGS], i;
+    unsigned floats = (unsigned)w->body[BODY_FLOATS];
 
     for (i = n - 1; i >= 0; i--) {
+        if (floats >> i & 1) {
+            Float x = forth_fpop(f);
+
+            memcpy(&args[i], &x, sizeof(x));
+            continue;
+        }
         args[i] = forth_pop(f);
         if (FORTH_IS_REF(args[i])) {   /* (a string, or bytes, by its reference: C is given where its bytes are - a
                                         *  string's with the 0 after them. Another object: an error, not a wild pointer) */
@@ -204,7 +310,8 @@ static void doforeign(Forth *f, Word *w) {
     Cell args[FOREIGN_ARGS_MAX] = {0}, r;
     int n = take_args(f, w, args);
 
-    r = call_cells((const void *)w->body[BODY_FUNCTION], args, n);
+    r = call_c((const void *)w->body[BODY_FUNCTION], args, n, (unsigned)w->body[BODY_FLOATS],
+               (int)w->body[BODY_RESULT]);
     push_result(f, r, w->body[BODY_RESULT]);
 }
 
@@ -215,19 +322,27 @@ static void doforeign(Forth *f, Word *w) {
  *
  * The job's data: its n argument cells (a string's or bytes' pointing into the copies further on), then each one's
  * object (0: a number) and length, then the copies, each with a 0 after it (C's text). */
-static void run_call(ForthJob *j) {   /* ctx: the function; data: as above; arg: n; result: what it gave */
+static void run_call(ForthJob *j) {   /* ctx: the function; data: as above; arg: the call (JOB_...); result: its answer */
     Cell args[FOREIGN_ARGS_MAX] = {0};
+    int n = JOB_COUNT(j->arg);
 
-    memcpy(args, j->data, (size_t)j->arg * sizeof(Cell));
-    j->result = (long long)call_cells(j->ctx, args, (int)j->arg);
+    memcpy(args, j->data, (size_t)n * sizeof(Cell));
+    j->result = (long long)call_c(j->ctx, args, n, JOB_FLOATS(j->arg), JOB_RESULT(j->arg));
 }
 static void slow_args(Forth *f, Word *w, ForthJob *j) {   /* (the arguments, from the stack, into the job's data) */
     Cell args[FOREIGN_ARGS_MAX] = {0}, refs[FOREIGN_ARGS_MAX] = {0};
     size_t lens[FOREIGN_ARGS_MAX] = {0}, total, at;
     int n = (int)w->body[BODY_ARGS], i;
+    unsigned floats = (unsigned)w->body[BODY_FLOATS];
     char *d;
 
     for (i = n - 1; i >= 0; i--) {
+        if (floats >> i & 1) {   /* (a double: its bits, from the float stack) */
+            Float x = forth_fpop(f);
+
+            memcpy(&args[i], &x, sizeof(x));
+            continue;
+        }
         args[i] = forth_pop(f);
         if (FORTH_IS_REF(args[i]) && forth_object_bytes(f, args[i], &lens[i]) == NULL) {
             forth_job_free(j);
@@ -260,10 +375,10 @@ static void slow_args(Forth *f, Word *w, ForthJob *j) {   /* (the arguments, fro
     memcpy(d + (size_t)n * 2 * sizeof(Cell), lens, (size_t)n * sizeof(size_t));
     j->data = d;
     j->data_n = total;
-    j->arg = n;
+    j->arg = (long long)n | (long long)floats << 8 | (long long)w->body[BODY_RESULT] << 16;
 }
 static void copy_back(Forth *f, const ForthJob *j) {   /* (what the function wrote into a bytes argument: the asker's) */
-    int n = (int)j->arg, i;
+    int n = JOB_COUNT(j->arg), i;
     const Cell *args = (const Cell *)j->data, *refs = args + n;
     const size_t *lens = (const size_t *)(refs + n);
 
@@ -297,12 +412,14 @@ static void doforeign_slow(Forth *f, Word *w) {
 /* ---- the defining words ---- */
 
 /* a word `name ( args -- result )` read from the source and made, calling the function `at` (NULL: the function of
- * that name in lib) - its arguments as many as the comment's items before --, its result what the item after says */
+ * that name in lib) - its arguments as many as the comment's items before -- (cells; doubles after an F:, cells again
+ * after an S:), its result what the item after says */
 static void define_function(Forth *f, void *lib, const void *at, Code code, const char *word) {
     size_t len, tl;
     const char *t = forth_parse_name(f, &len);
-    char name[WORD_NAME_MAX + 1], effect[4 * FOREIGN_ARGS_MAX + 16];
-    int nargs = 0, result = RESULT_NONE, results = 0, i;
+    char name[WORD_NAME_MAX + 1], effect[8 * FOREIGN_ARGS_MAX + 32];
+    int nargs = 0, ncells = 0, ndoubles = 0, result = RESULT_NONE, results = 0, doubles = 0, i;
+    unsigned floats = 0;
     size_t used;
     Word *w;
 
@@ -324,9 +441,16 @@ static void define_function(Forth *f, void *lib, const void *at, Code code, cons
         if (tl == 2 && t[0] == '-' && t[1] == '-') {
             break;
         }
+        if (tl == 2 && t[1] == ':' && (t[0] == 'F' || t[0] == 'f' || t[0] == 'S' || t[0] == 's')) {
+            doubles = t[0] == 'F' || t[0] == 'f';   /* (F: the doubles from here, S: cells again) */
+            continue;
+        }
+        if (doubles && nargs < FOREIGN_ARGS_MAX) {
+            floats |= 1u << nargs;
+        }
         nargs++;
     }
-    for (;;) {   /* its result: one, of a kind said */
+    for (;;) {   /* its result: one, of a kind said (an F: before it, as a stack comment may say it, is nothing) */
         t = forth_parse_name(f, &tl);
         if (tl == 0) {
             forth_error(f, "%s %s: the stack comment isn't closed", word, name);
@@ -334,11 +458,15 @@ static void define_function(Forth *f, void *lib, const void *at, Code code, cons
         if (tl == 1 && t[0] == ')') {
             break;
         }
+        if (tl == 2 && (t[0] == 'F' || t[0] == 'f') && t[1] == ':') {
+            continue;
+        }
         result = tl == 3 && memcmp(t, "int", 3) == 0 ? RESULT_INT : tl == 4 && memcmp(t, "uint", 4) == 0 ? RESULT_UINT
-               : tl == 4 && memcmp(t, "cell", 4) == 0 ? RESULT_CELL : RESULT_NONE;
+               : tl == 4 && memcmp(t, "cell", 4) == 0 ? RESULT_CELL
+               : tl == 6 && memcmp(t, "double", 6) == 0 ? RESULT_DOUBLE : RESULT_NONE;
         if (result == RESULT_NONE || ++results > 1) {
-            forth_error(f, "%s %s: its result is int, uint (32 bits), cell (64: a long, an address), or none", word,
-                        name);
+            forth_error(f, "%s %s: its result is int, uint (32 bits), cell (64: a long, an address), double, or none",
+                        word, name);
         }
     }
     if (nargs > FOREIGN_ARGS_MAX) {
@@ -351,11 +479,22 @@ static void define_function(Forth *f, void *lib, const void *at, Code code, cons
     forth_comma(f, (Cell)at);
     forth_comma(f, nargs);
     forth_comma(f, result);
-    used = (size_t)snprintf(effect, sizeof(effect), "(");   /* (what the checker reads: so many in, one out or none) */
+    forth_comma(f, (Cell)floats);
     for (i = 0; i < nargs; i++) {
+        ncells += !(floats >> i & 1);
+        ndoubles += floats >> i & 1;
+    }
+    /* (what the checker reads: so many cells in, so many doubles, one out - on its stack - or none) */
+    used = (size_t)snprintf(effect, sizeof(effect), "(");
+    for (i = 0; i < ncells; i++) {
         used += (size_t)snprintf(effect + used, sizeof(effect) - used, " x");
     }
-    snprintf(effect + used, sizeof(effect) - used, result != RESULT_NONE ? " -- x )" : " -- )");
+    used += (size_t)snprintf(effect + used, sizeof(effect) - used,
+                             result != RESULT_NONE && result != RESULT_DOUBLE ? " -- x ) ( F:" : " -- ) ( F:");
+    for (i = 0; i < ndoubles; i++) {
+        used += (size_t)snprintf(effect + used, sizeof(effect) - used, " r");
+    }
+    snprintf(effect + used, sizeof(effect) - used, result == RESULT_DOUBLE ? " -- r )" : " -- )");
     forth_set_effect(f, w, effect);
 }
 

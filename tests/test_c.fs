@@ -39,6 +39,26 @@ T{ s" hello" length-of  s" " length-of -> 5 0 }T
 T{ objects  greets?  swap objects = -> true true }T
 T{ 0 ' z>string catch nip  error-message s" null address" s= -> -1 true }T
 
+testing doubles: from the float stack after F:, cells again after S:, a double given back onto the float stack - in
+testing  every order with whole numbers, each in its own place
+lib FUNCTION: half ( F: x -- double )
+lib FUNCTION: weigh2 ( F: x y -- double )
+lib FUNCTION: mix4 ( a F: x S: b F: y -- double )
+lib FUNCTION: count_doubles ( F: a b c d e f g h -- cell )
+lib FUNCTION: mix8 ( F: a S: b F: c S: d F: e S: f F: g S: h -- double )
+lib FUNCTION: seven_then_one ( a b c d e f g F: x -- double )
+lib FUNCTION: scale3 ( v* F: k -- )
+T{ 5e half f>s  -3e half 1.5e f+ f>s -> 2 0 }T
+T{ 1e 2e weigh2 f>s -> 21 }T
+T{ 1 3 2e 4e mix4 f>s -> 4321 }T                                  \ (a=1 b=3 cells, x=2 y=4 doubles)
+T{ 1e 1e 1e 1e 1e 1e 1e 1e count_doubles  0e 0e 0e 0e 0e 0e 0e 1e count_doubles -> 36 8 }T
+T{ 1 2 3 4  1e 2e 3e 4e mix8 f>s -> 110 }T     \ (cells b d f h = 1 2 3 4, doubles a c e g = 1 2 3 4: a+2b+3c+...+8h)
+T{ 1 1 1 1 1 1 1  2e seven_then_one f>s -> 29 }T
+create v3 3 floats allot  1e v3 f!  2e v3 float+ f!  3e v3 2 floats + f!
+T{ v3 2e scale3  v3 f@ f>s  v3 float+ f@ f>s  v3 2 floats + f@ f>s -> 2 4 6 }T
+: in-a-def ( F: x -- F: y )  half 1e weigh2 ;                    \ (the checker has its effect: floats in and out)
+T{ 8e in-a-def f>s fdepth -> 14 0 }T
+
 testing memory C writes: a cell it is given the address of, bytes filled, a structure read
 lib FUNCTION: divide ( a b quotient* remainder* -- int )
 variable quotient   variable remainder
@@ -75,6 +95,7 @@ T{ s" 999 FUNCTION: add2 ( a b -- int )" ' evaluate catch nip nip  s" not a libr
 T{ s" add2" 0 ' c-symbol catch nip nip nip  s" not a library" says? -> -1 true }T
 T{ s" lib FUNCTION: add2 ( a b -- float )" ' evaluate catch nip nip  s" its result is int, uint" says? -> -1 true }T
 T{ s" lib FUNCTION: add2 ( a b -- int int )" ' evaluate catch nip nip  s" its result is int, uint" says? -> -1 true }T
+T{ s" lib FUNCTION: half ( F: x -- float )" ' evaluate catch nip nip  s" double, or none" says? -> -1 true }T
 T{ s" lib FUNCTION: sum8 ( a b c d e f g h i -- cell )" ' evaluate catch nip nip  s" 9 arguments (8 at most)" says? -> -1 true }T
 T{ s" lib FUNCTION: add2 a b" ' evaluate catch nip nip  s" its stack comment expected" says? -> -1 true }T
 T{ s" lib FUNCTION: add2 ( a b )" ' evaluate catch nip nip  s" needs -- and )" says? -> -1 true }T
@@ -96,6 +117,16 @@ w send work  deliver  p send ping  deliver
 T{ pinged @  busy-when-pinged @ with-threads? = -> true true }T
 settle
 T{ worked @  result @ -> true 42 }T
+
+testing SLOW-FUNCTION with doubles: at the prompt, and in a handler (on a worker thread: its double there and back)
+lib SLOW-FUNCTION: slow_half ( F: x -- double )
+T{ 9e slow_half f>s -> 4 }T
+message halve ( -- )
+variable halved
+behaviour halver  on halve ( -- )  21e slow_half f>s halved ! ;  end-behaviour
+halver -1 s" halver" spawn constant hv
+: settle-halved ( -- )  3000 0 do  deliver  halved @ if  leave  then  1 sleep-ms  loop ;
+T{ 0 halved !  hv send halve  settle-halved  halved @ -> 10 }T
 
 testing SLOW-FUNCTION's text and bytes: the job's own copy - the asker killed while it waits, its objects freed and
 testing  their memory another's, the function still reads what it was given; bytes it wrote, the asker's after

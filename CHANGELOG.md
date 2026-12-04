@@ -18,6 +18,10 @@ Changes not yet released are listed under **Unreleased**; a release renames that
   a program's actors spread over nodes vanished from it).
 - `to` stores a float into an `fvalue` (it stored a cell, at the prompt and in a definition alike - a stack underflow,
   or a warning); `+to` adds to a value, an fvalue, or a local (a float to a float's).
+- The c vocabulary passes doubles: after an `F:` in a `FUNCTION:`'s comment its arguments are doubles from the float
+  stack (`S:` cells again), and `double` is a result onto it - `m FUNCTION: hypot ( F: x y -- double )`. Mixed with
+  cells in any order, eight at most; `SLOW-FUNCTION:` too. (Linux: cells and doubles each in their own registers, in
+  order; Windows x64: by place - a call for each mix of the first four.)
 - The checker's "its code is ..." shows the float stack beside a comment that has one: `( 0 -- 1 F: 0 -- 0 )` says the
   1 is a cell where a float was said. "Too many locals" says the limit (32, all a definition's `{: :}` together).
 
