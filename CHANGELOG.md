@@ -9,6 +9,18 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- `every ( ms -- timer )` (net): `timer-fired` every ms by the clock, each due a period after the last was due - a
+  tick that set `after` again as it ended ran slower than asked (SignField: 140 ticks a second asked 160).
+- `add-root ( a n -- )`: a folder for `USING:` to look in, taken from the file being read's; and the `clankforth`
+  program reads `CLANKFORTH_PATH` (after each file's own folder). A test reaches the program's vocabularies with no
+  file named first to make its folder a root.
+- `node .handler-times-on`: another node's handler times, asked from a handler (`.handler-times` is this node's alone:
+  a program's actors spread over nodes vanished from it).
+- `to` stores a float into an `fvalue` (it stored a cell, at the prompt and in a definition alike - a stack underflow,
+  or a warning); `+to` adds to a value, an fvalue, or a local (a float to a float's).
+- The checker's "its code is ..." shows the float stack beside a comment that has one: `( 0 -- 1 F: 0 -- 0 )` says the
+  1 is a cell where a float was said. "Too many locals" says the limit (32, all a definition's `{: :}` together).
+
 ## 0.99.2 - 2026-12-04
 
 - **Devices on the loop: a serial port, the terminal, another program** (net's) - each a connection of the actor

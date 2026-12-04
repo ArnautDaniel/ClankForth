@@ -84,6 +84,11 @@ An actor that doesn't handle one of them doesn't hear it (they are the kernel's 
 - `after ( ms -- timer )`: `timer-fired` to this actor once ms have gone by;
   `cancel-timer ( timer -- )`. Timers fire the soonest first (two due together: the first set first); setting and
   cancelling one costs the same whether there are ten or a hundred thousand.
+- `every ( ms -- timer )`: `timer-fired` to this actor every ms, by the clock - each time due ms after the last was
+  due, however long its handler took. What ticks (a simulation's step, a poll, a heartbeat) uses it: `after` set
+  again as each tick ends runs slower than asked, the tick's work added to every wait (a tick doing 30 ms of work
+  each 50: `every` gives the 40 asked in 2 s, `after` set again 25). A node more than a period behind skips to its
+  next due time rather than firing a burst. Till `cancel-timer`, or its actor is gone.
 - `after-together ( ms step -- timer )`: as `after`, at the clock's next multiple of `step` ms once ms have gone by.
   Timers so set fire together: a thousand actors that each do a little every so often (a websocket's ping) wake the
   node once for all of them, not a thousand times.

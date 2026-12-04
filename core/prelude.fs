@@ -52,9 +52,19 @@ IN: forth
 : value      create , does> @ ;
 0 value (a-value)   \ (the checker's: how a value's word is known - its code after does>)
 : fvalue     create f, does> f@ ;
+0e fvalue (an-fvalue)   \ (how an fvalue's word is known - its code after does>: `to` and the checker)
 \ `to name` stores into a value (from the stack, or the float stack for an fvalue)
 : (to)  ( x addr -- ) ! ;
-: to    ' >body state @ if postpone literal postpone (to) else (to) then ; immediate
+: (fto)  ( addr -- ) ( F: x -- ) f! ;
+: to    ' dup (fvalue?) swap >body
+        state @ if  postpone literal  if postpone (fto) else postpone (to) then
+        else  swap if (fto) else (to) then  then ; immediate
+\ `n +to name` adds to a value (a float to an fvalue) - and, in a definition, to a local
+: (+to)  ( x addr -- ) +! ;
+: (f+to)  ( addr -- ) ( F: x -- ) dup f@ f+ f! ;
+: +to   ' dup (fvalue?) swap >body
+        state @ if  postpone literal  if postpone (f+to) else postpone (+to) then
+        else  swap if (f+to) else (+to) then  then ; immediate
 : fto   ' >body state @ if postpone literal postpone f! else f! then ; immediate
 \ deferred words: `defer name` (a stack comment right after the name: its callers checked with it), later `' word is name`; `action-of name` what it does now (a mod
 \ setting a hook keeps it, to call for the rest)

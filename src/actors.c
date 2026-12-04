@@ -95,6 +95,8 @@ typedef struct Actor {
     long handled;           /* messages it has handled */
     int dying;              /* its `killed` handler (its last words) is running */
     int placing;            /* (spawn-anywhere's) asked another node to make an actor: the answer to come */
+    Cell times_node;        /* (.handler-times-on) the node asked for its handler times, the answer to come; 0 none */
+    char *times_text;       /* ... and its answer, come */
     long long handler_us;   /* its handler's time on the node so far, its turns together (.handler-times) */
     struct { Behaviour *beh; int type, node; char name[FORTH_ACTOR_NAME_MAX + 1]; } place;   /* ... made here if it
                                                                                              * can't (node: asked) */
@@ -173,6 +175,7 @@ struct ForthActors {
     long long busy_us, load_at;   /* handlers' time since load_at (us), when the node's load was last worked out */
     struct HandlerTime { const Behaviour *beh; int kind; long runs; long long total_us, max_us; } times[HANDLER_TIMES_MAX];
     int ntimes;                   /* .handler-times: each behaviour's handler of a kind - its runs, time, longest */
+    int k_times;                  /* node-handler-times ( -- ): another node's handler times come (a->times_text) */
     int load;                     /* the node's: thousandths of its time its handlers ran (smoothed) */
     int handlers;           /* handlers running now (an actor's last words too): no frame, delivery or reset inside */
     int *doomed;            /* those linked to one gone, to be killed after it (a worklist: no recursion) */
@@ -776,6 +779,9 @@ static void handler_turn(Forth *f, int id) {
         set_busy(f, a, 1);
     } else {
         a->placing = 0;   /* (its handler over: no answer from another node is its any more) */
+        a->times_node = 0;
+        free(a->times_text);
+        a->times_text = NULL;
         handler_timed(f, a);
         forth_regions_unwind(f, a->task, 0);   /* (what the handler made, and didn't rescue: freed) */
         if (r != FORTH_TURN_FAILED) {
@@ -1326,6 +1332,8 @@ int forth_actors_declare(Forth *f, const char *name, int nargs) {
 
 int forth_actor_slot(int id) { return id >= 0 ? slot_of(id) : -1; }
 
+int forth_actor_alive(Forth *f, int id) { return K != NULL && id >= 0 && actor_at(f, id) != NULL; }
+
 int forth_actors_max(Forth *f) { return K != NULL ? K->max : 0; }
 
 void forth_set_actors_max(Forth *f, int n) {
@@ -1363,6 +1371,7 @@ static void forget(Forth *f, Actor *a) {   /* an actor's memory let go (its slot
     free(a->state);
     free(a->body);
     free(a->mail);
+    free(a->times_text);
     free(a->watchers.at);
     free(a->links.at);
     free(a->watching.at);
@@ -2033,6 +2042,8 @@ static int spawn_actor(Forth *f, Behaviour *b, int type, const char *name, size_
     a->type = type;
     a->awaiting = -1;
     a->placing = 0;
+    a->times_node = 0;
+    a->times_text = NULL;
     a->handler_us = 0;   /* (a slot one killed mid-handler held: none of its time is this one's) */
     a->region = forth_region_lasting(f);
     a->state = calloc(1, type >= 0 && K->types[type].size > 0 ? K->types[type].size : 8);
@@ -2753,13 +2764,22 @@ PRIM(p_slice_steps_q) { PUSH(f->slice); }                                       
  * program's own - deliver, then wait for what comes - delivers again at once rather than waiting */
 /* .handler-times ( -- ) each handler that has run: its behaviour and message, how often, its time on the node all told
  * and at most (a handler's turns together: waits not counted) - the most time first. handler-times-reset forgets them */
-PRIM(p_dot_handler_times) {
+#define TIMES_ROW_MAX 112   /* a row of .handler-times' table, at most */
+#define TIMES_WAIT_MS 2000  /* .handler-times-on: how long another node's answer is waited for */
+/* the table .handler-times prints, as text (malloc'd: the caller frees it; NULL, out of memory) */
+static char *handler_times_text(Forth *f) {
     char done[HANDLER_TIMES_MAX] = {0};
+    size_t cap = (size_t)(K->ntimes + 1) * TIMES_ROW_MAX + 1, at;
+    char *text = malloc(cap);
     int n, i;
 
-    forth_printf(f, "%-24s %-20s %8s %10s %9s %9s\n", "behaviour", "message", "runs", "total ms", "avg ms", "max ms");
-    for (n = 0; n < K->ntimes; n++) {
-        int best = -1;
+    if (text == NULL) {
+        return NULL;
+    }
+    at = (size_t)snprintf(text, cap, "%-24s %-20s %8s %10s %9s %9s\n", "behaviour", "message", "runs", "total ms",
+                          "avg ms", "max ms");
+    for (n = 0; n < K->ntimes && at < cap; n++) {
+        int best = -1, k;
 
         for (i = 0; i < K->ntimes; i++) {
             if (!done[i] && (best < 0 || K->times[i].total_us > K->times[best].total_us)) {
@@ -2767,10 +2787,64 @@ PRIM(p_dot_handler_times) {
             }
         }
         done[best] = 1;
-        forth_printf(f, "%-24s %-20s %8ld %10.1f %9.3f %9.1f\n", K->times[best].beh->name,
+        k = snprintf(text + at, cap - at, "%-24.24s %-20.20s %8ld %10.1f %9.3f %9.1f\n", K->times[best].beh->name,
                      K->kinds[K->times[best].kind].name, K->times[best].runs, K->times[best].total_us / 1e3,
                      K->times[best].total_us / 1e3 / (double)K->times[best].runs, K->times[best].max_us / 1e3);
+        at += k > 0 ? (size_t)k : 0;
     }
+    return text;
+}
+PRIM(p_dot_handler_times) {
+    char *text = handler_times_text(f);
+
+    if (text == NULL) {
+        forth_error(f, ".handler-times: out of memory");
+    }
+    forth_printf(f, "%s", text);
+    free(text);
+}
+/* .handler-times-on ( node -- ) another node's .handler-times, printed here - its drones' handlers, say, where this
+ * node's table has only its own. In a handler (it awaits the other node's answer, as spawn-on does); this node's
+ * number, this node's own table. */
+PRIM(p_dot_handler_times_on) {
+    Actor *a = actor_at(f, K->self);
+    Cell node, flag;
+
+    if (a != NULL && a->times_node != 0 && f->t == a->task) {   /* (threaded: again, the answer come - or not) */
+        goto answered;
+    }
+    node = POP();
+    if (node == forth_node_of(f)) {
+        p_dot_handler_times(f, w);
+        return;
+    }
+    if (a == NULL || f->t != a->task || f->depth != f->task_depth) {
+        forth_error(f, ".handler-times-on: only in a handler (it awaits the other node's answer)");
+    }
+    if (!forth_native_in_coroutine(f) && (f->t->ip == NULL || (const Word *)f->t->ip[-1] != w)) {
+        forth_error(f, ".handler-times-on: called directly, not through execute (threaded, it goes on there)");
+    }
+    if (node <= 0 || !forth_node_control(f, FORTH_NODE_TIMES, forth_node_address(f, K->self),
+                                         (Cell)((UCell)node << FORTH_NODE_SHIFT), 0, NULL, 0)) {
+        forth_error(f, ".handler-times-on: no node %ld (or it has ended)", (long)node);
+    }
+    a->times_node = node;
+    await_now(f, K->k_times, -1, forth_ms_after(wall_ms() + 1, TIMES_WAIT_MS));
+    if (f->yielded) {   /* (threaded: this primitive again, the answer on the stack) */
+        f->t->ip--;
+        return;
+    }
+answered:
+    node = a->times_node;
+    a->times_node = 0;
+    flag = POP();
+    if (flag && a->times_text != NULL) {
+        forth_printf(f, "node %ld:\n%s", (long)node, a->times_text);
+    } else {
+        forth_printf(f, "node %ld: no answer in %d ms\n", (long)node, TIMES_WAIT_MS);
+    }
+    free(a->times_text);
+    a->times_text = NULL;
 }
 PRIM(p_handler_times_reset) { K->ntimes = 0; }
 PRIM(p_actors_runnable) { PUSH(runnable(f, GO_ROUND) ? -1 : 0); }   /* (what `deliver` would run) */
@@ -3018,7 +3092,9 @@ void forth_actors(Forth *f, size_t body_bytes) {
         {"slow-handler-ms!", p_slow_ms, 0, "( ms -- )"},
         {"slice-steps!", p_slice_steps, 0, "( n -- )"}, {"slice-steps", p_slice_steps_q, 0, "( -- n )"},
         {"actors-runnable?", p_actors_runnable, 0, "( -- flag )"},
-        {".handler-times", p_dot_handler_times, 0, "( -- )"}, {"handler-times-reset", p_handler_times_reset, 0, "( -- )"},
+        {".handler-times", p_dot_handler_times, 0, "( -- )"},
+        {".handler-times-on", p_dot_handler_times_on, 0, "( node -- )"},
+        {"handler-times-reset", p_handler_times_reset, 0, "( -- )"},
         {"deliver", p_deliver, 0, "( -- )"}, {"actors-reset", p_reset, 0, "( -- )"},
         {"trace-on", p_trace_on, 0, "( -- )"}, {"trace-off", p_trace_off, 0, "( -- )"}, {"queued", p_queued, 0, "( -- n )"},
         {".actors", p_dot_actors, 0, "( -- )"},
@@ -3059,6 +3135,8 @@ void forth_actors(Forth *f, size_t body_bytes) {
         for (i = 0; i < FORTH_KERNEL_KINDS; i++) {
             kind_new(f, kernel_kinds[i], strlen(kernel_kinds[i]), kernel_nargs[i]);
         }
+        K->k_times = kind_new(f, "node-handler-times", 18, 0);
+        K->kinds[K->k_times].quiet = 1;   /* (one come after its asker stopped waiting: dropped, said nothing of) */
     }
     K->body_bytes = body_bytes;
     forth_set_current(f, v);   /* scripts say USING: actors ; */
@@ -3226,6 +3304,23 @@ void forth_actors_control(Forth *f, int what, Cell from, int to, Cell reason, co
         break;
     case FORTH_NODE_SPAWN:
         spawn_asked(f, from, extra, n);
+        break;
+    case FORTH_NODE_TIMES: {   /* (asked for this node's handler times: sent back as text) */
+        char *text = handler_times_text(f);
+
+        if (text != NULL) {
+            forth_node_control(f, FORTH_NODE_TIMES_TEXT, forth_node_address(f, 0), from, 0, text, strlen(text) + 1);
+            free(text);
+        }
+        break;
+    }
+    case FORTH_NODE_TIMES_TEXT:   /* (the answer, for one still awaiting it: kept, and it woken) */
+        if (a != NULL && a->times_node != 0 && a->times_text == NULL && n > 0
+            && (a->times_text = malloc(n)) != NULL) {
+            memcpy(a->times_text, extra, n);
+            a->times_text[n - 1] = 0;
+            enqueue(f, from, to, K->k_times, NULL, 0);
+        }
         break;
     case FORTH_NODE_DIED:
         if (a != NULL) {

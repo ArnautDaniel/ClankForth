@@ -32,7 +32,8 @@ OpenMizzurna are two.
 - **Floats** have their own stack (doubles). A number with a `.` or an exponent is a float:
   `1.5`, `2e`, `-0.25e3`. `f>s` (and `3f>s`) truncates toward zero; a float too large for a cell gives the largest
   cell (the smallest, if negative), not-a-number 0. In memory floats are 32-bit, as game data has them: `sf@ sf!` (and `f@ f!` for
-  a Forth `fvariable`, which holds a double).
+  a Forth `fvariable`, which holds a double). `1.5e fvalue speed` is a float's value: `2.5e to speed` stores into it,
+  `0.5e +to speed` adds to it (and `n +to name` to a value), at the prompt or in a definition.
 - **Unsigned and double-width**: `u/ umod u/mod`; `um* ( u1 u2 -- lo hi )`, `m* ( n1 n2 -- lo hi )` (the product
   twice a cell wide, its high cell on top), `um/mod ( lo hi u -- r q )` (a quotient past a cell is an error).
 - **Random numbers**: `random ( n -- u )` 0 .. n-1, each as likely; `random-cell ( -- x )`; `frandom ( F: -- r )` 0
@@ -219,7 +220,10 @@ USING: engine keys vectors ;
 - `USING: a b ;` loads each vocabulary that isn't loaded yet from its file - `a` is
   `a.fs` in a root (`forth_add_root`: the host's scripts' folder), `a.b` is `a/b.fs`, or `a/b/b.fs` (a folder of its
   own, as the library's are) - and makes its words visible here; failing a file, a vocabulary built into the library.
-  `USE: a` does one.
+  `USE: a` does one. The roots: each file's folder the `clankforth` program is given, then the folders in
+  `CLANKFORTH_PATH` (written as PATH is: `:` between them, `;` on Windows), then any `add-root ( a n -- )` gives -
+  a folder taken from the folder of the file being read (`s" ../src" add-root` in `tests/test_x.fs` reaches the
+  program's own vocabularies). At most 16.
 - The library's (built in, every host's), laid out as Factor's: `core/prelude.fs` (the language), and in `basis/` a
   folder for each library - `basis/http/http.fs` is `http`, `basis/http/websocket/websocket.fs` is `http.websocket`.
   `tester` (tests, below), `json`, `base64`, `checksums.sha1`, and on the `net` vocabulary `http` and its parts
@@ -303,12 +307,15 @@ Control: `if else then`, `begin until`, `begin while repeat`, `begin again`,
 Locals (Forth-2012's, with floats): `{: a b F: x | c F: y -- comment :}` inside a definition names
 its values - `a` and `b` taken from the stack (`b` from the top), `x` from the float stack (`F:`
 makes the names after it floats, until `|`), `c` and `y` starting at 0, the rest a comment. A name
-gives its value; `to name` stores into it. They last until the word returns (`exit` too), the
+gives its value; `to name` stores into it, `+to name` adds to it (a float to a float's). They last until the word
+returns (`exit` too), the
 return stack still free for `>r` and loops; a quotation has its own, and sees its word's (below). A definition may
 have several `{: :}`: each takes its values where it stands. The first makes the frame, so it can't be
 inside an `if` or a loop; later ones can (`... do  i thing {: t :}  ... loop`) - in a quotation any can. A
 quotation with locals (its own or its word's) can't `jump`. A local can't
-take the name of an immediate word (`to`, `if`, `loop` ...): it would stop meaning itself. Prefer them
+take the name of an immediate word (`to`, `if`, `loop` ...): it would stop meaning itself. A definition has at most
+32 locals, all its `{: :}` together: past that, it wants splitting into words - and a long run of float arithmetic
+(physics, geometry) is a word of C's, a host's or a library's (docs/c.md), the actor's Forth calling it. Prefer them
 to stack juggling (`2 pick`, `rot`, `>r` chains) and to scratch variables:
 `: centred ( addr len x y -- )  {: addr len x y :}  ... ;`.
 

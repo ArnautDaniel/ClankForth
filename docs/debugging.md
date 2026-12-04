@@ -58,6 +58,7 @@ see word                 \ a word's
 42 actor-bytes .         \ the bytes its objects take (.actors shows each one's in KB)
 trace-on  ...  trace-off \ every message printed as it is delivered
 .handler-times           \ each handler that has run: behaviour, message, runs, time on the node (total, avg, max)
+node .handler-times-on   \ ... another node's (in a handler: its answer awaited) - actors spread over nodes
 handler-times-reset      \ ... counted afresh from now (a load test's own)
 ' word timed             \ a word run: how long it took, and how many more objects are alive after it (a leak)
 .objects                 \ every kind of object: how many alive, how many made
@@ -81,7 +82,9 @@ objects freed, at most every two seconds); `trim-memory` does it at once. If `pr
 `trim-memory`, the memory is held, not free: `.objects`, `.actors` (each actor's KB) and `.actor-objects` say by whom.
 
 `.handler-times` is where to start when a page feels slow: the handler with the most time is first, and its max
-says whether one run held the node (a waiting handler's waits aren't counted - only its turns).
+says whether one run held the node (a waiting handler's waits aren't counted - only its turns). It is this node's
+own: a program whose actors are spread over nodes asks each (`node .handler-times-on`, from a handler - it waits for
+the other node's answer, two seconds at most, as `spawn-on` waits for its).
 
 **Which word, inside a handler.** A profiler sees the native backend's machine code as addresses with no names.
 `CLANKFORTH_CODE_MAP=file` in the environment lists each definition's code there as it is made - where (hex), how

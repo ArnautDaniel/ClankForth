@@ -195,6 +195,7 @@ typedef struct Timer {
     Cell id;            /* 0: free */
     int owner;
     long long due;      /* ms on the monotonic clock */
+    long long period;   /* every's: ms from one firing to the next (0: after's - it fires once) */
     int at;             /* where it is in the heap; a free one's: the next free slot, -1 none */
 } Timer;
 
@@ -1522,6 +1523,7 @@ static Cell timer_set(Forth *f, long long due, const char *word) {
     t->id = (Cell)(++N->next_timer << TIMER_SLOT_BITS | (UCell)slot);
     t->owner = me;
     t->due = due;
+    t->period = 0;
     N->heap[N->nheap] = slot;
     heap_up(N, N->nheap++);
     return t->id;
@@ -1547,6 +1549,23 @@ static void p_after_together(Forth *f, Word *w) {
         due = (due / step + 1) * step;
     }
     forth_push(f, timer_set(f, due, "after-together"));
+}
+
+/* every ( ms -- timer ) timer-fired ( timer -- ) to this actor every ms, by the clock: each time due ms after the
+ * last was due, however long its handler takes - a tick that sets `after` again as it ends runs slower than asked,
+ * its work added to each wait. A node more than a period behind skips to its next due time (no burst to catch up).
+ * Till cancel-timer, or its actor is gone. */
+static void p_every(Forth *f, Word *w) {
+    Cell ms = forth_pop(f);
+    Cell id;
+
+    (void)w;
+    if (ms <= 0) {
+        forth_error(f, "every: a period of at least 1 ms (%lld given)", (long long)ms);
+    }
+    id = timer_set(f, forth_ms_after(now_ms(), ms), "every");
+    N->timers[(int)((UCell)id & (TIMERS_MAX - 1))].period = ms;
+    forth_push(f, id);
 }
 
 static void p_cancel_timer(Forth *f, Word *w) {   /* cancel-timer ( timer -- ) (fired or cancelled already: nothing) */
@@ -2512,8 +2531,20 @@ int forth_net_poll(Forth *f, long ms) {
     while (N->nheap > 0 && N->timers[N->heap[0]].due <= now) {   /* (the timers due: the soonest first) */
         int slot = N->heap[0], owner = N->timers[slot].owner;
         Cell id = N->timers[slot].id;
+        Timer *t = &N->timers[slot];
 
-        timer_drop(N, slot);
+        if (t->period > 0 && forth_actor_alive(f, owner)) {   /* (every's: told, and due again a period on) */
+            t->due += t->period;
+            if (t->due <= now) {   /* (more than a period behind: on to the next due time, not a burst) */
+                t->due += ((now - t->due) / t->period + 1) * t->period;
+            }
+            heap_down(N, 0);
+        } else {
+            timer_drop(N, slot);   /* (after's, or every's whose actor is gone) */
+            if (t->period > 0) {
+                continue;
+            }
+        }
         tell(f, owner, N->k_timer, id, 0, 1);
         any = 1;
     }
@@ -2880,7 +2911,7 @@ void forth_net(Forth *f) {
         {"net-ended?", p_net_ended, "( conn -- flag )"}, {"net-gone?", p_net_gone, "( conn -- flag )"}, {"net-pending", p_net_pending, "( conn -- n )"},
         {"conn-peer", p_conn_peer, "( conn -- s len )"}, {"net-why", p_net_why, "( conn -- s len )"},
         {"net-input-max!", p_net_input_max, "( n conn -- )"}, {"net-output-max!", p_net_output_max, "( n conn -- )"}, {"after", p_after, "( ms -- timer )"}, {"net-waits", p_net_waits, "( -- s len )"},
-        {"after-together", p_after_together, "( ms step -- timer )"},
+        {"after-together", p_after_together, "( ms step -- timer )"}, {"every", p_every, "( ms -- timer )"},
         {"cancel-timer", p_cancel_timer, "( timer -- )"}, {"net-poll", p_net_poll, "( ms -- flag )"},
         {"serve", p_serve, "( -- )"},
         {"tls-listen", p_tls_listen, "( port cert n key n -- listener )"},

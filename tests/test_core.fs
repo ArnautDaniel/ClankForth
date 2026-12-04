@@ -126,6 +126,23 @@ create f32 4 allot  0.75e f32 sf!
 T{ f32 sf@ 0.75e f= -> true }T
 T{ fdepth -> 0 }T
 
+testing fvalues: to stores a float, at the prompt and in a definition; +to adds to a value and an fvalue
+1.5e fvalue fval
+T{ fval 1.5e f= -> true }T
+2.5e to fval
+T{ fval 2.5e f= -> true }T
+: set-fval ( F: x -- )  to fval ;
+T{ 3.5e set-fval fval 3.5e f= fdepth -> true 0 }T
+0.25e +to fval
+T{ fval 3.75e f= -> true }T
+: bump-fval ( -- )  0.25e +to fval ;
+T{ bump-fval fval 4e f= -> true }T
+10 value tens
+5 +to tens
+T{ tens -> 15 }T
+: bump-tens ( -- )  3 +to tens ;
+T{ bump-tens tens -> 18 }T
+
 testing strings
 : hi s" hello" ;
 T{ hi nip -> 5 }T
@@ -283,6 +300,14 @@ T{ 6 fl-acc f>s -> 3 }T
 : fl-order ( a -- a x c ) ( F: x -- )  {: a F: x | c :}  a  x f>s  c ;   \ (the cells and the floats each in their own order)
 T{ 1 9e fl-order -> 1 9 0 }T
 
+testing +to: a local added to - a cell's, a float's, its word's from inside a quotation
+: l-plus ( n -- sum )  {: n | sum :}  n 0 ?do  i +to sum  loop  sum ;
+T{ 5 l-plus -> 10 }T
+: fl-plus ( n -- ) ( F: -- sum )  {: n | F: sum :}  n 0 ?do  0.5e +to sum  loop  sum ;
+T{ 6 fl-plus f>s -> 3 }T
+: l-plus-quoted ( -- n )  {: | n :}  [: 7 +to n ;] execute  [: 2 +to n ;] execute  n ;
+T{ l-plus-quoted -> 9 }T
+
 testing several {: :} in one definition: each takes its values where it stands
 : l-two ( a -- n )  {: a :}  a 2 *  {: b :}  a b + ;
 T{ 3 l-two -> 9 }T
@@ -323,6 +348,12 @@ T{ 0 files s" intro.sfd" s= -> -1 }T
 T{ 1 files s" DIR\menu.sfd" s= -> -1 }T
 T{ 2 files nip  3 files nip  9 files nip  -1 files nip -> 0 0 0 0 }T
 T{ 4 files s" end.sfd" s= -> -1 }T
+
+testing add-root: a folder USING: looks in, taken from this file's; given again, nothing
+s" roots" add-root  s" roots" add-root
+USING: rooted ;
+T{ 21 rooted-twice -> 42 }T
+T{ s" " ' add-root catch nip nip -> -1 }T
 
 testing skip-file: the rest of the source being read skipped
 T{ s" 1 skip-file 2" evaluate -> 1 }T

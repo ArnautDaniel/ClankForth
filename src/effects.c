@@ -186,15 +186,18 @@ int forth_set_effect(Forth *f, Word *w, const char *comment) {
     return 0;
 }
 
-static void format_effect(const ForthEffect *e, char *buf, size_t n) {
+/* ( in -- out ), with F: fin -- fout after it when there are floats - or `floats`: shown beside an effect that has
+ * them, a code's ( 0 -- 1 F: 0 -- 0 ) says the 1 is a cell where a float was said */
+static void format_effect_floats(const ForthEffect *e, int floats, char *buf, size_t n) {
     int k = snprintf(buf, n, "( %d -- %d", e->in, e->out);
 
-    if (e->fin != 0 || e->fout != 0) {
+    if (floats || e->fin != 0 || e->fout != 0) {
         snprintf(buf + k, n - (size_t)k, " F: %d -- %d )", e->fin, e->fout);
     } else {
         snprintf(buf + k, n - (size_t)k, " )");
     }
 }
+static void format_effect(const ForthEffect *e, char *buf, size_t n) { format_effect_floats(e, 0, buf, n); }
 
 /* a word defined again (a reload, the prompt) with another effect than the one its callers were checked with */
 void forth_effect_changed(Forth *f, const Word *old, const Word *now, long callers) {
@@ -1145,8 +1148,12 @@ static void warn_misfit(Forth *f, const char *name, const Flow *found) {
     if (w == NULL) {
         return;
     }
-    format_effect(&found->misfit_has, has, sizeof(has));
-    format_effect(&found->misfit_wants, wants, sizeof(wants));
+    {   /* (floats in either: both shown with them) */
+        int fl = found->misfit_has.fin || found->misfit_has.fout || found->misfit_wants.fin || found->misfit_wants.fout;
+
+        format_effect_floats(&found->misfit_has, fl, has, sizeof(has));
+        format_effect_floats(&found->misfit_wants, fl, wants, sizeof(wants));
+    }
     stored = w->len > 0 ? w->name : "a quotation";
     if (forth_code_of(in) == CODE_DEFER) {
         forth_warn(f, "%s: %s %s is set to %s, which is %s", name, stored, has, in->name, wants);
@@ -1358,12 +1365,13 @@ static void shared_from(SharedWalk *sw, Cell *ip) {
             put_stored(&sw->note, cell);
         } else if ((w == f->w_fetch || w == f->w_cfetch) && before == BEFORE_VARIABLE) {
             put_fetched(&sw->note, cell);
-        } else if (w == f->w_to_store && before == BEFORE_LITERAL) {
+        } else if ((w == f->w_to_store || w == f->w_fto_store) && before == BEFORE_LITERAL) {
             put_stored(&sw->note, cell);
         } else if (forth_is_variable(w)) {
             x = (Cell)w->body;
             now = BEFORE_VARIABLE;
-        } else if (forth_code_of(w) == CODE_CONSTANT && w->does == f->value_does && f->value_does != NULL) {
+        } else if (forth_code_of(w) == CODE_CONSTANT && f->value_does != NULL
+                   && (w->does == f->value_does || w->does == f->fvalue_does)) {
             /* (a value's word: run as a constant's, its code after does> the prelude's `value`'s) */
             put_fetched(&sw->note, (Cell)w->body);
         } else {
@@ -1526,7 +1534,7 @@ void forth_check_definition(Forth *f, Word *w) {
     } else if (r == FLOW_OK && code.kind != EFFECT_ENDS) {
         char said[48];
 
-        format_effect(&code, said, sizeof(said));
+        format_effect_floats(&code, f->declared.fin != 0 || f->declared.fout != 0, said, sizeof(said));
         forth_hold_warning(f, "%s %s: its code is %s", name, f->declared_text, said);
     }
 }

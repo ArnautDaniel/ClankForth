@@ -59,6 +59,7 @@ int forth_actor_self(Forth *f);
  * over it, how many have had the slot before (so a stale id names nobody): a host's table with an entry for each
  * actor is indexed by the slot, never by the id - which is past FORTH_ACTOR_SLOTS_MAX once a slot is taken again */
 int forth_actor_slot(int id);
+int forth_actor_alive(Forth *f, int id);   /* (an actor of this node's has the id: alive?) */
 const char *forth_actor_name(Forth *f, int id);
 int forth_actor_kind(Forth *f, const char *name);
 
