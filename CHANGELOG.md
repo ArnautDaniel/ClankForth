@@ -9,6 +9,13 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **protobuf: Protocol Buffers' wire format, without a schema** - `pb-decode ( a n -- m )` a message's fields as a
+  map by number (the last of a field said again), `pb-repeated ( a n field -- l )` every value of one, `pb-packed (
+  a n -- l )` a packed run of varints, `pb-free`, `varint@ ( a n -- u len )`, `zigzag>` / `>zigzag`; written onto
+  bytes by `pb-varint`, `pb-sint`, `pb-fixed32`, `pb-fixed64`, `pb-bytes`, `b-varint`. A message not whole, or a
+  group, is an error. For a radio's frames (Meshtastic's) read without ~30 fields of a loop's scratch. Docs:
+  docs/protobuf.md. Test: tests/test_protobuf.fs (the spec's examples both ways, round trips, malformed input).
+
 ## 0.99.1 - 2026-12-01
 
 Atlas's round 29:
