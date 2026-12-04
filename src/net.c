@@ -174,6 +174,9 @@ typedef struct Conn {
     int tls_want_write; /* OpenSSL waits to write (the poll asks for room to) */
     int tls_client;     /* tls-connect's: net-connected told once the handshake is done */
     size_t record_max;  /* tls-record-max!: a TLS record's bytes at most (0: OpenSSL's own, 16 KB) */
+    int plain;          /* a device's descriptor, read and written - no socket (Linux's serial port, terminal) */
+    int terminal;       /* terminal-open's: the terminal put back as it is let go */
+    ForthProgram *program;   /* program-open's: ended as the connection is let go (if it hasn't) */
 } Conn;
 
 static void ended(Forth *f, Conn *c, int slot);   /* (the other end gone, or an error: net-closed told) */
@@ -229,7 +232,17 @@ struct ForthNet {
 #endif
     SSL_CTX *client_ctx;   /* tls-connect's (made as first wanted; tls-ca! makes it again) */
     char ca_file[HOST_BYTES * 4];   /* tls-ca!'s: the certificates trusted ("" the system's) */
+    struct Started *started;   /* the programs started (program-open), each till its end is told */
+    int nstarted, started_cap;
+    int k_program_ended, k_resized;
+    Cell terminal;      /* terminal-open's connection (told as the terminal's size changes), -1 none */
 };
+
+typedef struct Started {   /* a program started: its end told to the actor its connection is - as it was at the end */
+    ForthProgram *p;
+    Cell conn;
+    int owner;
+} Started;
 
 #define N (f->net)
 #define NOBODY_HERE (-1)   /* no actor: a repl's listener and sessions have none */
@@ -476,6 +489,8 @@ static int conn_new(Forth *f, Sock s, int state, int owner) {
     c->ctx = NULL;
     c->tls_ready = c->tls_want_write = c->tls_client = 0;
     c->record_max = 0;
+    c->plain = c->terminal = 0;
+    c->program = NULL;
     return slot;
 }
 
@@ -513,7 +528,22 @@ static void conn_free(Forth *f, Conn *c) {
         SSL_CTX_free(c->ctx);
         c->ctx = NULL;
     }
+    if (c->program != NULL) {   /* (its own hold let go: the loop's - N->started - kept till its end is told) */
+        forth_program_kill(c->program);
+        forth_program_drop(c->program);
+        c->program = NULL;
+    }
+    if (c->terminal) {
+        forth_terminal_closed();
+        c->terminal = 0;
+        N->terminal = -1;
+    }
     if (c->sock != BAD_SOCK) {
+#ifndef _WIN32
+        if (c->plain) {
+            close(c->sock);
+        } else
+#endif
         sock_close(c->sock);
     }
     if (c->addrs != NULL) {
@@ -1032,6 +1062,160 @@ static void p_connect(Forth *f, Word *w) {
     forth_push(f, conn_handle(N, connect_to(f, a, n, port, "connect", host)));
 }
 
+/* ---- devices: a serial port, the terminal, another program - each a connection of the actor that opens it, its
+ * bytes told (net-received, net-input, net-consume), written (net-write), its end told (net-closed). devices.c opens
+ * them: a descriptor or a socket the loop watches as it watches the others. ---- */
+
+static int device_conn(Forth *f, intptr_t h, int plain, int owner, const char *peer) {   /* its slot */
+    int slot = conn_new(f, (Sock)h, CONN_OPEN, owner);
+    Conn *c = &N->conns[slot];
+
+    c->plain = plain;
+    snprintf(c->peer, sizeof(c->peer), "%.*s", (int)sizeof(c->peer) - 1, peer);
+    return slot;
+}
+
+/* serial-open ( path n baud -- conn ) a serial port (Windows: COM3), raw at that speed - eight bits, no parity, one
+ * stop bit, no flow control - this actor's as a connection is */
+static void p_serial_open(Forth *f, Word *w) {
+    Cell baud = forth_pop(f);
+    int me = self_actor(f, "serial-open"), plain;
+    size_t len;
+    const char *path = forth_pop_text(f, &len, "serial-open");
+    char name[HOST_BYTES], why[FORTH_DEVICE_WHY];
+    intptr_t h;
+
+    (void)w;
+    if (len == 0 || len >= sizeof(name)) {
+        forth_error(f, "serial-open: a path of %zu bytes", len);
+    }
+    memcpy(name, path, len);
+    name[len] = 0;
+    if (baud <= 0 || baud > INT32_MAX || (h = forth_serial_open(name, (long)baud, &plain, why)) < 0) {
+        forth_error(f, "serial-open: %s at %ld baud: %s", name, (long)baud, baud <= 0 ? "no such speed" : why);
+    }
+    forth_push(f, conn_handle(N, device_conn(f, h, plain, me, name)));
+}
+
+static void wake_loop(void *ctx);   /* (wake_up, by whatever the platform's) */
+
+/* terminal-open ( -- conn ) the program's terminal, raw - each key's bytes as they come (an arrow's: ESC [ A), what
+ * is written shown - this actor's; put back as it is closed, its actor ends, or the program does. One at a time. */
+static void p_terminal_open(Forth *f, Word *w) {
+    int me = self_actor(f, "terminal-open"), plain, slot;
+    char why[FORTH_DEVICE_WHY];
+    intptr_t h = forth_terminal_open(&plain, wake_loop, N, why);
+
+    (void)w;
+    if (h < 0) {
+        forth_error(f, "terminal-open: %s", why);
+    }
+    slot = device_conn(f, h, plain, me, "terminal");
+    N->conns[slot].terminal = 1;
+    N->terminal = conn_handle(N, slot);
+    forth_push(f, N->terminal);
+}
+
+static void p_terminal_size(Forth *f, Word *w) {   /* terminal-size ( -- rows cols ) 0 0: no terminal */
+    int rows = 0, cols = 0;
+
+    (void)w;
+    forth_terminal_size(&rows, &cols);
+    forth_push(f, rows);
+    forth_push(f, cols);
+}
+
+static void p_terminal_p(Forth *f, Word *w) {   /* terminal? ( -- flag ) has the program a terminal to open? */
+    (void)w;
+    forth_push(f, forth_terminal_present() ? -1 : 0);
+}
+
+/* program-open ( command n -- conn ) the command run by the system's shell, another program: what it writes - its
+ * output and its errors - this actor's to read as a connection's, what is written its input (net-shut: its input
+ * ends). Its output's end is net-closed; its own end, program-ended ( conn status -- ). The connection let go
+ * (net-close, its actor's end): the program ended too, if it hasn't. */
+static void p_program_open(Forth *f, Word *w) {
+    int me = self_actor(f, "program-open"), plain, slot;
+    size_t len;
+    const char *text = forth_pop_text(f, &len, "program-open");
+    char *command, why[FORTH_DEVICE_WHY];
+    ForthProgram *p;
+    intptr_t h;
+    Started *more;
+
+    (void)w;
+    if (N->nstarted == N->started_cap) {
+        int cap = N->started_cap ? N->started_cap * 2 : 8;
+
+        if ((more = realloc(N->started, (size_t)cap * sizeof(Started))) == NULL) {
+            forth_error(f, "program-open: out of memory");
+        }
+        N->started = more;
+        N->started_cap = cap;
+    }
+    if ((command = malloc(len + 1)) == NULL) {
+        forth_error(f, "program-open: out of memory");
+    }
+    memcpy(command, text, len);
+    command[len] = 0;
+    h = forth_program_open(command, &p, wake_loop, N, &plain, why);
+    if (h < 0) {
+        free(command);
+        forth_error(f, "program-open: %s", why);
+    }
+    slot = device_conn(f, h, plain, me, command);
+    free(command);
+    N->conns[slot].program = p;
+    forth_program_keep(p);   /* (the connection's hold, beside the loop's: either may go first) */
+    N->started[N->nstarted].p = p;
+    N->started[N->nstarted].conn = conn_handle(N, slot);
+    N->started[N->nstarted].owner = me;
+    N->nstarted++;
+    forth_push(f, conn_handle(N, slot));
+}
+
+/* program-kill ( conn -- ) program-open's program ended now (Linux: SIGTERM, to it and what it started; Windows: its
+ * job ended) - its end told as any is */
+static void p_program_kill(Forth *f, Word *w) {
+    Conn *c = conn_arg(f, forth_pop(f), "program-kill");
+
+    (void)w;
+    if (c->program == NULL) {
+        forth_error(f, "program-kill: connection %ld is no program's", (long)conn_handle(N, (int)(c - N->conns)));
+    }
+    forth_program_kill(c->program);
+}
+
+/* (each poll's) the programs ended told to their actors (program-ended), the terminal's new size to its (terminal-
+ * resized): anything told? */
+static int devices_tell(Forth *f) {
+    int i, kept = 0, any = 0, status;
+
+    for (i = 0; i < N->nstarted; i++) {
+        Started *s = &N->started[i];
+
+        if (forth_program_ended(s->p, &status)) {
+            Conn *c = conn_at(f, s->conn);
+
+            tell(f, c != NULL ? c->owner : s->owner, N->k_program_ended, s->conn, status, 2);
+            forth_program_let_go(s->p);
+            any = 1;
+        } else {
+            N->started[kept++] = *s;
+        }
+    }
+    N->nstarted = kept;
+    if (forth_terminal_resized() && N->terminal >= 0) {
+        Conn *c = conn_at(f, N->terminal);
+
+        if (c != NULL) {
+            tell(f, c->owner, N->k_resized, N->terminal, 0, 1);
+            any = 1;
+        }
+    }
+    return any;
+}
+
 /* net-write ( a n conn -- ) the bytes to go (kept till they can: the loop sends them) */
 static void p_net_write(Forth *f, Word *w) {
     Conn *c = conn_arg(f, forth_pop(f), "net-write");
@@ -1139,7 +1323,7 @@ static void p_net_consume(Forth *f, Word *w) {   /* net-consume ( n conn -- ) th
  * till the other end closes too - closed at once with bytes unread, the system would send a reset, and the other end
  * could lose the answer before it (a 413 sent before the body, a 503 before the request) */
 static void conn_linger(Forth *f, Conn *c) {
-    if (c->state != CONN_OPEN || c->ended || c->lingering || c->sock == BAD_SOCK || c->repl != REPL_NONE) {
+    if (c->state != CONN_OPEN || c->ended || c->lingering || c->sock == BAD_SOCK || c->repl != REPL_NONE || c->plain) {
         conn_free(f, c);
         return;
     }
@@ -1645,6 +1829,11 @@ static long conn_recv(Conn *c, uint8_t *buf, size_t n) {
         c->tls_want_write = 0;
         return tls_result(c, SSL_read(c->ssl, buf, n > INT32_MAX ? INT32_MAX : (int)n));
     }
+#ifndef _WIN32
+    if (c->plain) {   /* (a device's: read, as a file's) */
+        got = (long)read(c->sock, buf, n > INT32_MAX ? INT32_MAX : n);
+    } else
+#endif
     got = (long)recv(c->sock, (char *)buf, (int)(n > INT32_MAX ? INT32_MAX : n), 0);
     if (got >= 0) {
         return got;
@@ -1665,6 +1854,11 @@ static long conn_send(Conn *c, const uint8_t *buf, size_t n) {
         r = tls_result(c, SSL_write(c->ssl, buf, n > INT32_MAX ? INT32_MAX : (int)n));
         return r == 0 ? IO_FAILED : r;
     }
+#ifndef _WIN32
+    if (c->plain) {
+        sent = (long)write(c->sock, buf, n > INT32_MAX ? INT32_MAX : n);
+    } else
+#endif
     sent = (long)send(c->sock, (const char *)buf, (int)(n > INT32_MAX ? INT32_MAX : n), SEND_FLAGS);
     if (sent > 0) {
         return sent;
@@ -2323,6 +2517,7 @@ int forth_net_poll(Forth *f, long ms) {
         tell(f, owner, N->k_timer, id, 0, 1);
         any = 1;
     }
+    any |= devices_tell(f);
     if (f->t == f->main) {   /* (the repl sessions' lines: from the interpreter's loop, never inside a handler) */
         any |= repl_lines(f);
     }
@@ -2338,6 +2533,7 @@ int forth_net_poll(Forth *f, long ms) {
 }
 
 static int event_wait(Forth *f, long ms) { return forth_net_poll(f, ms); }
+static void wake_loop(void *ctx) { wake_up(ctx); }
 
 static void p_net_poll(Forth *f, Word *w) {   /* net-poll ( ms -- flag ) one round of the loop (no delivery) */
     Cell ms = forth_pop(f);
@@ -2619,6 +2815,10 @@ void forth_net_free(Forth *f) {
             conn_free(f, &N->conns[i]);
         }
     }
+    for (i = 0; i < N->nstarted; i++) {   /* (each ended by its connection's close: its end told to nobody now) */
+        forth_program_let_go(N->started[i].p);
+    }
+    free(N->started);
 #ifdef _WIN32   /* (a completion port) */
     if (N->edge_wait != NULL) {
         UnregisterWaitEx(N->edge_wait, INVALID_HANDLE_VALUE);   /* (waits out a telling under way: none after) */
@@ -2688,6 +2888,9 @@ void forth_net(Forth *f) {
         {"tls-connect", p_tls_connect, "( host n port -- conn )"}, {"tls-ca!", p_tls_ca, "( path n -- )"},
         {"tls-connect-as", p_tls_connect_as, "( host n port name n alpn n -- conn )"},
         {"tls-record-max!", p_tls_record_max, "( n conn -- )"},
+        {"serial-open", p_serial_open, "( path n baud -- conn )"}, {"terminal-open", p_terminal_open, "( -- conn )"},
+        {"terminal-size", p_terminal_size, "( -- rows cols )"}, {"terminal?", p_terminal_p, "( -- flag )"},
+        {"program-open", p_program_open, "( command n -- conn )"}, {"program-kill", p_program_kill, "( conn -- )"},
     };
     Vocab *was = forth_current(f), *v;
 
@@ -2710,6 +2913,7 @@ void forth_net(Forth *f) {
         forth_error(f, "forth_net: out of memory");
     }
     N->free_conn = N->free_timer = -1;
+    N->terminal = -1;
 #ifndef _WIN32   /* (epoll) */
     N->epoll = -1;
     N->spare = open("/dev/null", O_RDONLY | O_CLOEXEC);
@@ -2758,6 +2962,8 @@ void forth_net(Forth *f) {
     N->k_closed = forth_actors_declare(f, "net-closed", 1);
     N->k_connected = forth_actors_declare(f, "net-connected", 1);
     N->k_timer = forth_actors_declare(f, "timer-fired", 1);
+    N->k_program_ended = forth_actors_declare(f, "program-ended", 2);
+    N->k_resized = forth_actors_declare(f, "terminal-resized", 1);
     f->event_wait = event_wait;
     forth_node_set_wake(f, wake_up, N);   /* (another node's message wakes the loop as a socket does) */
     v = forth_vocab(f, "net");

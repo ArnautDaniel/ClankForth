@@ -35,7 +35,7 @@ clankforth_embed("${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c" "${CMAKE_CURRENT_
 if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
     message(FATAL_ERROR "ClankForth builds on Linux and Windows")
 endif()
-add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/foreign.c src/crypto.c src/compress.c src/sqlite.c src/tool.c
+add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/devices.c src/foreign.c src/crypto.c src/compress.c src/sqlite.c src/tool.c
             "${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c")
 target_include_directories(clankforth PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 find_package(OpenSSL REQUIRED)
@@ -133,6 +133,11 @@ if(CLANKFORTH_TESTS)
     if(UNIX)   # out of descriptors (a limit of 64): a listener's waiting connections closed, the loop not spinning
         add_test(NAME net_out_of_descriptors COMMAND sh -c "ulimit -n 64 && exec \"$1\" \"$2\"" sh
                  $<TARGET_FILE:clankforth-tool> "${CMAKE_CURRENT_SOURCE_DIR}/tests/net_out_of_descriptors.fs")
+    endif()
+    find_program(CLANKFORTH_PYTHON3 python3)
+    if(UNIX AND CLANKFORTH_PYTHON3)   # terminal-open under a pty: raw, its keys, its size, put back
+        add_test(NAME terminal_check COMMAND ${CLANKFORTH_PYTHON3} "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminal/check.py"
+                 $<TARGET_FILE:clankforth-tool> "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminal/terminal.fs")
     endif()
     add_test(NAME bye_mid_file COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/bye_mid_file.fs")
     set_tests_properties(bye_mid_file PROPERTIES PASS_REGULAR_EXPRESSION "bye next" FAIL_REGULAR_EXPRESSION "after bye")

@@ -145,6 +145,56 @@ static int the_actors(Forth *f) {
     return failed;
 }
 
+/* a host's words, and what they take and give: text from the stack (a string's reference, an address), text given
+ * back, the scripts' memory, bytes a message from C carries (the receiver's own, freed as its handler ends) */
+static void p_shout(Forth *f, Word *w) {   /* shout ( a n -- s len ) the text in capitals, a new string */
+    size_t n, i;
+    const char *s = forth_pop_text(f, &n, "shout");
+    char b[64];
+
+    (void)w;
+    for (i = 0; i < n && i < sizeof(b); i++) {
+        b[i] = (char)(s[i] >= 'a' && s[i] <= 'z' ? s[i] - 'a' + 'A' : s[i]);
+    }
+    forth_push_text(f, b, i);
+}
+static void p_zero(Forth *f, Word *w) {   /* zero ( addr n -- ) n bytes of the scripts' memory zeroed */
+    Cell n = forth_pop(f), a = forth_pop(f);
+
+    (void)w;
+    memset(forth_memory(f, a, (size_t)n), 0, (size_t)n);
+}
+static int the_host_words(Forth *f) {
+    static const ForthHostWord words[] = {
+        {"shout", p_shout, "( a n -- s len )"},
+        {"zero", p_zero, "( addr n -- )"},
+    };
+    static const unsigned char bytes[] = {0x94, 0xC3, 0x00, 0x02};
+    Cell args[1];
+    int failed = 0, kind, id;
+
+    forth_host_words(f, "host-words", words, sizeof(words) / sizeof(words[0]));
+    failed += check(eval(f, "USING: host-words ;  s\" quiet\" shout  over >r  s\" QUIET\" s=  r> dispose") == 0 &&
+                        forth_pop(f) == -1, "forth_host_words, forth_pop_text: an address's text; forth_push_text");
+    failed += check(eval(f, "\" loud\" string shout  over >r  s\" LOUD\" s=  r> dispose") == 0 && forth_pop(f) == -1,
+                    "forth_pop_text: a string's reference");
+    failed += check(eval(f, "1 2 shout") != 0, "forth_pop_text: what is no text, an error");
+    failed += check(eval(f, "create pad3 3 allot  -1 pad3 !  pad3 3 zero  pad3 c@  pad3 2 + c@ +") == 0 &&
+                        forth_pop(f) == 0, "forth_memory: the scripts' memory");
+    failed += check(eval(f, "variable heard-b  objects constant before-b\n"
+                            "message heard ( b -- )\n"
+                            "behaviour hearer  on heard ( b -- )  b-data  over c@ $94 =  swap 4 = and  heard-b ! ;\n"
+                            "end-behaviour\n"
+                            "hearer -1 s\" hearer\" spawn") == 0, "forth_message_bytes: its words");
+    id = (int)forth_pop(f);
+    kind = forth_actor_kind(f, "heard");
+    args[0] = forth_message_bytes(f, bytes, sizeof(bytes));
+    forth_actor_send(f, -1, id, kind, args, 1);
+    failed += check(eval(f, "deliver deliver  heard-b @  objects before-b -") == 0 && forth_pop(f) == 0 &&
+                        forth_pop(f) == -1, "forth_message_bytes: the receiver's, freed as its handler ends");
+    return failed;
+}
+
 /* a word defined again in text the host evaluates: what was compiled for the old one runs the new */
 static int the_prompt(Forth *f) {
     int failed = 0;
@@ -226,6 +276,7 @@ int main(void) {
     failed += check(!failed, "a word's frame lost to a failing hook");
     failed += the_actors(f);
     failed += the_drivers(f);
+    failed += the_host_words(f);
     failed += the_system(f);
     failed += the_prompt(f);
     failed += the_attached(f);

@@ -1884,6 +1884,16 @@ static const char *string_arg(Forth *f, Cell a, Cell n, const char *word, size_t
 const char *forth_string_arg(Forth *f, Cell a, Cell n, const char *word, size_t *len) {
     return string_arg(f, a, n, word, len);
 }
+const char *forth_pop_text(Forth *f, size_t *len, const char *word) {
+    Cell n = POP(), a = POP();
+
+    return string_arg(f, a, n, word, len);
+}
+void *forth_memory(Forth *f, Cell addr, size_t n) { return addr_n(f, addr, n); }
+void forth_push_text(Forth *f, const char *s, size_t len) {
+    PUSH(forth_new_string(f, s, len));
+    PUSH((Cell)len);
+}
 /* (cells anywhere: an address needn't be aligned - a structure's field, a byte table's) */
 PRIM(p_fetch) { Cell a = POP(), x; memcpy(&x, addr_n(f, a, sizeof(x)), sizeof(x)); PUSH(x); }
 PRIM(p_store) { Cell a = POP(), x = POP(); memcpy(addr_n(f, a, sizeof(x)), &x, sizeof(x)); }
@@ -5722,6 +5732,21 @@ void forth_define_prims(Forth *f, const ForthPrim *prims, size_t n) {
             forth_set_effect(f, w, prims[i].effect);
         }
     }
+}
+void forth_host_words(Forth *f, const char *vocab, const ForthHostWord *words, size_t n) {
+    Vocab *was = forth_current(f), *v = forth_vocab(f, vocab);
+    size_t i;
+
+    forth_set_current(f, v);
+    v->state = VOCAB_LOADED;   /* (its words are these: no file of it to look for) */
+    for (i = 0; i < n; i++) {
+        Word *w = forth_prim(f, words[i].name, words[i].code);
+
+        if (words[i].effect != NULL) {
+            forth_set_effect(f, w, words[i].effect);
+        }
+    }
+    forth_set_current(f, was);
 }
 Word *forth_prim_word(Forth *f, const char *name, Code code, int flags, int operands) {
     return prim_word(f, name, code, flags, operands);

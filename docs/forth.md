@@ -627,7 +627,8 @@ a worker thread while the handler waits (docs/actors.md, Work that blocks).
   name n -- s len true | false )`, `read-line ( -- s len true | false )` (the input's next line, false at its end),
   `exit-with ( n -- )`.
 - other programs: `shell ( command n -- status )`, `shell-output ( command n -- s len status )` (its output, a new
-  string).
+  string) - each waited for till it ends. One that runs beside the program - its output read as it comes, its input
+  written, its end heard - is net's `program-open` (docs/net.md, Devices).
 - the clock: `ms-now ( -- ms )`, `us-now ( -- us )` (from any start, never going back: for durations), `time-now ( --
   s )` (seconds since 1970), `sleep-ms ( ms -- )` (in a handler or a task the loop runs, it waits and the others go
   on; at the prompt the thread sleeps).

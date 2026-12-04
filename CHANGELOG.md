@@ -9,6 +9,27 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- **Devices on the loop: a serial port, the terminal, another program** (net's) - each a connection of the actor
+  that opens it, its bytes `net-received`, written by `net-write`, its end `net-closed`. `serial-open ( path n baud
+  -- conn )` (raw, 8N1; Windows: `COM3`); `terminal-open ( -- conn )` the terminal raw - keys as they come, put back as
+  it closes, as its actor ends or the program does - `terminal-resized ( conn -- )` as its size changes,
+  `terminal-size ( -- rows cols )`, `terminal? ( -- flag )`; `program-open ( command n -- conn )` a command run by
+  the shell, its output and errors read, its input written (`net-shut` ends it), its end `program-ended ( conn
+  status -- )`, ended as its connection is let go (or by `program-kill`) with what it started (Linux: its process
+  group; Windows: a job object). On Linux the loop watches the descriptors themselves (a program's: a socket pair);
+  on Windows a pump's threads join each to a loopback socket. What a host did in C beside the loop (OmniCom's serial
+  and terminal) is a script for the `clankforth` tool now. Docs: docs/net.md (Devices). Tests:
+  tests/test_devices.fs (programs; a serial port, a pty's other end), tests/terminal/check.py (the terminal under a
+  pty: raw, keys, its size, put back).
+- **forth.h: a host's own words, text in and out, bytes in messages** - `forth_host_words` (a vocabulary of the
+  host's, its words and their stack effects, marked loaded), `forth_pop_text` (a primitive's text: a string's
+  reference or memory's address, checked), `forth_memory`, `forth_push_text`, `forth_message_bytes` (bytes a message
+  from C carries: the receiver's own - a host that sent its own buffer's address had it filled again while a handler,
+  preempted, still read it). docs/hosts.md says how a host adapts (nothing it must). Test: tests/host_call.c.
+- **docs/host-notes.md**: notes for a program built on ClankForth, to carry in its own repository (its CLAUDE.md or
+  AGENTS.md) - whether it needs a host at all, rounds not frames, locals not state fields as scratch, no plain
+  `variable` in a handler, text by `build`/`format` and sequences (no `c@` loops), bytes sent, not a buffer's
+  address. **examples/serial-console.fs**: a serial port (or a program) and a terminal screen, in 90 lines.
 - **protobuf: Protocol Buffers' wire format, without a schema** - `pb-decode ( a n -- m )` a message's fields as a
   map by number (the last of a field said again), `pb-repeated ( a n field -- l )` every value of one, `pb-packed (
   a n -- l )` a packed run of varints, `pb-free`, `varint@ ( a n -- u len )`, `zigzag>` / `>zigzag`; written onto

@@ -28,6 +28,8 @@ and goes. The `http` vocabulary (docs/http.md) is the whole of one: requests rea
 | `net-closed ( conn -- )` | the other end closed, or an error ended it (after a last `net-received`); its handle names nothing after this handler - but for a clean end of input (the other end shut its sending): what is written to it before then, or a `net-close` then, still goes out first |
 | `net-connected ( conn -- )` | `connect`'s connection is made (one that can't be: `net-closed`) |
 | `timer-fired ( timer -- )` | `after`'s time has come |
+| `program-ended ( conn status -- )` | `program-open`'s program has ended, with that status (below) |
+| `terminal-resized ( conn -- )` | the terminal `terminal-open` opened has a new size (`terminal-size`) |
 
 An actor that doesn't handle one of them doesn't hear it (they are the kernel's kind: no "doesn't handle" said).
 
@@ -130,6 +132,47 @@ come.
   - Debian, Ubuntu, Gentoo, Arch - `/etc/pki/tls/certs/ca-bundle.crt` - Fedora, RHEL - and the others Go reads).
 
 TLS 1.2 at least. `SIGPIPE` is ignored once a TLS context is made (OpenSSL writes to the socket itself).
+
+## Devices: a serial port, the terminal, another program
+
+Each is opened as a connection of the actor that opens it: what comes is `net-received` (`net-input`, `net-view`,
+`net-consume`), what is written goes (`net-write`), its end is `net-closed`, `net-close` lets it go, and its actor's
+end does too. Nothing blocks, and nothing of the host's is needed - a program that speaks to a radio over USB, shows
+a screen in a terminal and runs the tools it supervises is a script for `clankforth`, its loop `serve`.
+
+```forth
+behaviour radio
+  on spawned ( -- )  s" /dev/ttyACM0" 115200 serial-open drop ;
+  on net-received ( conn -- )  {: c :}  c net-view frame-bytes  c net-input nip c net-consume ;
+  on net-closed ( conn -- )  drop  ." unplugged" cr ;
+end-behaviour
+```
+
+- `serial-open ( path n baud -- conn )`: a serial port - `/dev/ttyUSB0`, `/dev/ttyACM0`; on Windows `COM3` - raw at
+  that speed: eight bits, no parity, one stop bit, no flow control; what came before it was opened let go. A speed
+  the system hasn't (Linux: 1200 to 4000000, the usual ones), a path that is no serial port: an error saying so. A
+  port unplugged is `net-closed`.
+- `terminal-open ( -- conn )`: the program's terminal (Linux: `/dev/tty`; Windows: the console), raw - each key's
+  bytes as they come, no echo, no line kept, Ctrl-C a byte (3) like any other; an arrow's are its escape sequence
+  (`ESC [ A`). What is written to it is shown, a new line written as one (`\n`: no `\r` needed); ANSI's sequences
+  move and colour (Windows: the console asked to read them). `terminal-resized ( conn -- )` comes as its size changes.
+  Put back as it was when the connection is let go, its actor ends, or the program does (`bye`, an error at the
+  top). One terminal open at a time: a second is an error; none (a service, a pipe) is an error too.
+- `terminal-size ( -- rows cols )`: the terminal's size now; `0 0` with none. `terminal? ( -- flag )`: is there one
+  to open?
+- `program-open ( command n -- conn )`: the command run by the system's shell (`/bin/sh -c`; Windows: `cmd /c`), in
+  a process of its own: what it writes - its output and its errors, as they come - is this connection's input, what
+  is written to the connection its input; `net-shut` ends its input (a program that reads to the end of it then
+  goes on). The end of its output is `net-closed`; its own end `program-ended ( conn status -- )`: its status (as
+  `shell` gives it: -1 for a program a signal ended), told to the actor the connection is or was. The connection
+  let go - `net-close` (once what was written has gone), its actor's end - ends the program too, if it hasn't.
+  `conn-peer` gives the command.
+- `program-kill ( conn -- )`: ended now, with what it started (Linux: SIGTERM, to its process group; Windows: its
+  job object ended), its end told as any is.
+
+Supervising a tool is these words: started, its output read (a log, a protocol), its end heard - and started again,
+or not, as the actor decides. A program started by a program that crashes goes with it on Windows (its job object);
+on Linux it is told by its input's end.
 
 ## Nodes and hosts
 
