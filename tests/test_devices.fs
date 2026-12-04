@@ -6,7 +6,9 @@ USING: tester actors net system ;
 
 objects constant objects-before
 : windows? ( -- flag )  s" OS" getenv if  s" Windows_NT" s=  else  false  then ;
-: cat-command ( -- a n )  windows? if  s\" findstr \"^\""  else  s" cat"  then ;
+\ its input echoed, then - a moment after that input's end - one line more
+: cat-command ( -- a n )
+    windows? if  s\" findstr \"^\" & ping -n 2 127.0.0.1 >nul & echo after"  else  s" cat; sleep 1; echo after"  then ;
 : long-command ( -- a n )  windows? if  s" ping -n 30 127.0.0.1"  else  s" sleep 30"  then ;
 : killed-status ( -- n )  windows? if  1  else  -1  then ;
 
@@ -35,10 +37,10 @@ T{ closed @  ended @  status @ -> 1 true 0 }T
 testing its status, as the shell gives it
 s" exit 3" start
 T{ ended pump  ended @ status @ -> true 3 }T
-testing what is written its input; net-shut its input's end (cat ends with it)
+testing what is written its input; net-shut its input's end (cat ends with it) - its output read on after
 cat-command start
 running enter  s" ping" conn @ net-write  conn @ net-shut  leave-actor
-T{ ended pump  s" ping" heard?  ended @ -> true true }T
+T{ ended pump  s" ping" heard?  s" after" heard?  ended @ -> true true true }T
 testing program-kill: a program that would run on ended now (a signal: status -1; Windows: its job's code, 1)
 long-command start
 running enter  conn @ program-kill  leave-actor

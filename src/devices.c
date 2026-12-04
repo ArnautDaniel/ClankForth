@@ -305,10 +305,12 @@ static DWORD WINAPI pump_writer(LPVOID arg) {   /* what the loop's end sends, wr
             got -= (int)put;
         }
     }
-    InterlockedExchange(&p->stop, 1);
-    if (p->kind == PUMP_PIPE) {   /* (the program's input ends: it reads its end) */
+    if (p->kind == PUMP_PIPE) {   /* (the program's input ends: it reads its end - its output read on till its own
+                                   * end, or its kill as the connection is let go: net-shut ends only its input) */
         CloseHandle(p->out);
         p->out = INVALID_HANDLE_VALUE;
+    } else {
+        InterlockedExchange(&p->stop, 1);   /* (a port's, the console's: the reader stops at its next look) */
     }
     pump_release(p);
     return 0;
