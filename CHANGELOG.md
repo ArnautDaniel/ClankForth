@@ -9,6 +9,8 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+## 0.99.2 - 2026-12-04
+
 - **Devices on the loop: a serial port, the terminal, another program** (net's) - each a connection of the actor
   that opens it, its bytes `net-received`, written by `net-write`, its end `net-closed`. `serial-open ( path n baud
   -- conn )` (raw, 8N1; Windows: `COM3`); `terminal-open ( -- conn )` the terminal raw - keys as they come, put back as
