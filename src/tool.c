@@ -55,9 +55,32 @@ static size_t dictionary_bytes(void) {
     return (size_t)mb << 20;
 }
 
+/* CLANKFORTH_PATH: folders for USING: to look in after the program's own, written as PATH is (`:` between them,
+ * `;` on Windows) */
+static void path_roots(Forth *f) {
+    const char *path = getenv("CLANKFORTH_PATH");
+#ifdef _WIN32
+    const char sep = ';';
+#else
+    const char sep = ':';
+#endif
+
+    while (path != NULL && *path != 0) {
+        const char *end = strchr(path, sep);
+        size_t n = end != NULL ? (size_t)(end - path) : strlen(path);
+        char root[PATH_MAX_BYTES];
+
+        if (n > 0 && n < sizeof(root)) {
+            snprintf(root, sizeof(root), "%.*s", (int)n, path);
+            forth_add_root(f, root);
+        }
+        path = end != NULL ? end + 1 : NULL;
+    }
+}
+
 int forth_tool_main(int argc, char **argv, void (*bind)(Forth *f)) {
     Forth *f;
-    int i, interactive = argc == 1, failed = 0;
+    int i, interactive = argc == 1, failed = 0, pathed = 0;
 
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         printf("clankforth %s\n", forth_version());
@@ -95,12 +118,19 @@ int forth_tool_main(int argc, char **argv, void (*bind)(Forth *f)) {
                 *slash = 0;
                 forth_add_root(f, root);
             }
+            if (!pathed) {   /* (CLANKFORTH_PATH's after the first file's folder) */
+                path_roots(f);
+                pathed = 1;
+            }
             if (forth_include(f, argv[i]) != 0) {
                 failed = 1;
             }
         }
     }
     if (interactive) {
+        if (!pathed) {
+            path_roots(f);
+        }
         repl(f);
     }
     forth_free(f);

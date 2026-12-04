@@ -93,6 +93,8 @@ struct Forth {
     int nmeant_shared, meant_shared_cap;
     Cell *value_does;   /* a value's code after does> (every value's: the prelude's `value`) */
     Word *w_to_store;   /* (to): what `to name` compiles after the value's address */
+    Cell *fvalue_does;  /* an fvalue's code after does> (the prelude's `fvalue`): `to` stores a float in one */
+    Word *w_fto_store;  /* (fto): what `to name` compiles after an fvalue's address */
     Word *w_task_var;   /* (task-var): a task-variable's does> code, run in C (p_does) */
     Word *w_cfetch, *w_cstore;   /* (c@ c!: the checker's - a byte kept in a variable is work kept there too) */
     Word *w_fetch, *w_store, *w_dup, *w_qdup, *w_swap, *w_over;
@@ -602,8 +604,10 @@ enum {
     FORTH_NODE_GONE,          /* a node of another process has ended (reason: its number): what this node's actors
                                * watched of it, or were linked to, is gone */
     FORTH_NODE_JOINED,        /* ... or joined (reason: its number): this node's names said to it */
-    FORTH_NODE_SPAWN          /* an actor made on to's node (extra: its behaviour, state type and name), from told
+    FORTH_NODE_SPAWN,         /* an actor made on to's node (extra: its behaviour, state type and name), from told
                                * `placed` with its address - or nobody */
+    FORTH_NODE_TIMES,         /* to's node's .handler-times asked: from sent them (FORTH_NODE_TIMES_TEXT) */
+    FORTH_NODE_TIMES_TEXT     /* ... and here they are (extra: the table's text) for to, awaiting them */
 };
 /* sent to to's node (extra: bytes it carries - a failure's record); 0 if that node has ended */
 int forth_node_control(Forth *f, int what, Cell from, Cell to, Cell reason, const void *extra, size_t n);

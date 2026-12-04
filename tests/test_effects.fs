@@ -17,6 +17,11 @@ T{ s" : choose ( n -- m ) case 1 of 10 endof 2 of 20 endof 0 swap endcase ;" war
 T{ s" : with-locals ( a b -- c ) {: a b :} a b + ;" warns -> 0 }T
 T{ s" : under ( a b -- a b a ) 1 pick ;" warns -> 0 }T
 T{ s" : floats-too ( F: a b -- c ) f+ ;" warns -> 0 }T
+1e fvalue an-fval   0 value a-val
+T{ s" : fval-set ( F: x -- ) to an-fval ;" warns -> 0 }T          \ (to stored a cell in it, and was warned of)
+T{ s" : fval-add ( F: x -- ) +to an-fval ;" warns -> 0 }T
+T{ s" : val-add ( x -- ) +to a-val ;" warns -> 0 }T
+T{ s" : flocal-add ( F: x -- F: y ) {: | F: y :} +to y y ;" warns -> 0 }T
 T{ s" : both ( n -- flag ) ( F: x -- ) s>f f< ;" warns -> 0 }T
 T{ warnings  : named ( "name" -- ) create ;  warnings swap - -> 0 }T
 T{ s" : tail-call ( a -- b ) ['] 1+ jump ;" warns -> 0 }T

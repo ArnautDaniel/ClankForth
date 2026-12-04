@@ -29,6 +29,16 @@ testing a message there, the answer back to its sender's address
 T{ 0 got !  me enter  41 echo send ping  leave-actor  42 settle  got @ -> 42 }T
 T{ 0 got !  me enter  1 echo send ping  2 echo send ping  leave-actor  5 settle  got @ -> 5 }T   \ (2 + 3)
 
+testing .handler-times-on: another node's table, asked from a handler here (printed: the echo's ping there), the
+testing  handler going on once it has come
+message ask-times ( node -- )
+behaviour times-asker
+  on ask-times ( node -- )  .handler-times-on  -1 got ! ;
+end-behaviour
+times-asker -1 s" times-asker" spawn constant times-me
+T{ 0 got !  worker times-me send ask-times  -1 settle  got @ -> -1 }T
+T{ times-me enter  9999 ' .handler-times-on catch nip  leave-actor -> -1 }T   \ (no such node: an error)
+
 testing a receipt asked of an actor on another node: the kernel there answers it, naming that actor's address
 T{ 0 got !  me enter  echo send ask-receipt  leave-actor  echo settle  got @ echo = -> true }T
 

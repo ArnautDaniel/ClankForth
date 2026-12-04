@@ -2261,6 +2261,8 @@ void forth_compile_literal(Forth *f, Cell x) {
 
 /* a local's fetch (or store) laid down: one of this definition's, or - in a quotation - of the word (or quotation)
  * around it, k out, which makes the quotation (and those between) closures. 0 if the name isn't a local's. */
+/* a local's fetch (or, store, its store) compiled, if s names one - its own, or its word's in a quotation: 1 for a
+ * cell's, 2 for a float's; 0 if it names none */
 static int compile_local(Forth *f, const char *s, size_t n, int store) {
     struct ForthLocals *l = &f->locals;
     int k = local_index(f, s, n), level, j;
@@ -2269,7 +2271,7 @@ static int compile_local(Forth *f, const char *s, size_t n, int store) {
         comma(f, (Cell)(l->is_float[k] ? (store ? f->w_flocal_store : f->w_flocal_fetch)
                                        : (store ? f->w_local_store : f->w_local_fetch)));
         comma(f, l->at[k]);
-        return 1;
+        return l->is_float[k] ? 2 : 1;
     }
     for (level = f->nlocals_saved - 1; level >= 0; level--) {
         struct ForthLocals *outer = &f->locals_saved[level];
@@ -2283,7 +2285,7 @@ static int compile_local(Forth *f, const char *s, size_t n, int store) {
                                                : (store ? f->w_outer_store : f->w_outer_fetch)));
             comma(f, f->nlocals_saved - level);
             comma(f, outer->at[k]);
-            return 1;
+            return outer->is_float[k] ? 2 : 1;
         }
     }
     return 0;
@@ -2408,6 +2410,19 @@ static void interpret(Forth *f, int bye_before) {   /* (bye_before: `bye` said b
                 continue;
             }
             src->pos = pos;   /* (a value's `to`) */
+        }
+        if (f->compiling && n == 3 && strncasecmp(s, "+to", 3) == 0) {   /* `+to` a local: fetched, added to, stored */
+            Source *src = source(f);
+            size_t pos = src->pos, m;
+            const char *t = parse_word(f, &m);
+            int kind = compile_local(f, t, m, 0);
+
+            if (kind) {
+                comma(f, (Cell)forth_find(f, kind == 2 ? "f+" : "+", kind == 2 ? 2 : 1));
+                compile_local(f, t, m, 1);
+                continue;
+            }
+            src->pos = pos;   /* (a value's `+to`) */
         }
         w = forth_find(f, s, n);
         if (w != NULL) {
@@ -2660,6 +2675,9 @@ int forth_prelude(Forth *f) {
         Word *v = in_vocab(f->core, "(a-value)", 9);
 
         f->value_does = v != NULL ? v->does : NULL;
+        v = in_vocab(f->core, "(an-fvalue)", 11);
+        f->fvalue_does = v != NULL ? v->does : NULL;
+        f->w_fto_store = in_vocab(f->core, "(fto)", 5);
     }
     forth_native_bind(f);   /* (the prelude's words the native backend writes in line: within, true, 0>= ...) */
     if (f->w_with_scratch != NULL) {
@@ -3006,8 +3024,12 @@ PRIM(p_locals_begin) {
             is_float = 1;
             continue;
         }
-        if (f->locals.n == FORTH_LOCALS || n > WORD_NAME_MAX) {
-            forth_error(f, "{: too many locals, or a name too long");
+        if (f->locals.n == FORTH_LOCALS) {
+            forth_error(f, "{: too many locals: a definition has at most %d, all its {: :} together - split it into "
+                        "words", FORTH_LOCALS);
+        }
+        if (n > WORD_NAME_MAX) {
+            forth_error(f, "{: a local's name too long (at most %d characters)", WORD_NAME_MAX);
         }
         if (n == 4 && strncasecmp(s, "exit", 4) == 0) {   /* (it would hide EXIT: `exit` would push it) */
             forth_error(f, "{: a local can't be called exit");
@@ -3352,6 +3374,12 @@ PRIM(p_docompile) {   /* does> */
 }
 /* >body ( xt -- addr ) a word's data: a created word's (a variable's, a value's, a deferred word's ...) - not a
  * primitive's, which has none (its address would be the next word's header), nor a colon definition's code */
+/* (fvalue?) ( xt -- flag ) the word is an fvalue (made by the prelude's `fvalue`): `to` stores a float in it */
+PRIM(p_fvalue_q) {
+    Word *x = forth_xt_arg(f, POP(), "to");
+
+    PUSH(f->fvalue_does != NULL && x->does == f->fvalue_does ? -1 : 0);
+}
 PRIM(p_tobody) {
     Word *x = forth_xt_arg(f, POP(), ">body");
 
@@ -3633,6 +3661,41 @@ PRIM(p_included) {
     const char *s = string_arg(f, a, n, "included", &len);
 
     include_file(f, s, len);
+}
+/* add-root ( a n -- ) a folder where USING: looks for vocabularies' files, after those already given - a test in
+ * tests/ reaching the program's own in ../src, say. A relative one is taken from the folder of the file being read
+ * (from the working folder at the prompt). Given already: nothing. */
+PRIM(p_add_root) {
+    Cell n = POP(), a = POP();
+    size_t len, cut = 0;
+    const char *s = string_arg(f, a, n, "add-root", &len), *from = source(f)->name, *p;
+    char dir[sizeof(f->roots[0])];
+    int i;
+
+    if (len == 0) {
+        forth_error(f, "add-root: a folder expected");
+    }
+    for (p = from; from != NULL && *p != 0; p++) {   /* (the file's folder: up to its last separator) */
+        if (*p == '/' || *p == '\\') {
+            cut = (size_t)(p - from) + 1;
+        }
+    }
+    if (s[0] == '/' || s[0] == '\\' || (len > 1 && s[1] == ':') || cut == 0) {   /* (absolute, or no file's folder) */
+        cut = 0;
+    }
+    if (cut + len + 1 > sizeof(dir)) {
+        forth_error(f, "add-root: the folder's name is too long (%d characters at most)", (int)sizeof(dir) - 1);
+    }
+    snprintf(dir, sizeof(dir), "%.*s%.*s", (int)cut, cut ? from : "", (int)len, s);
+    for (i = 0; i < f->nroots; i++) {
+        if (strcmp(f->roots[i], dir) == 0) {
+            return;
+        }
+    }
+    if (f->nroots == (int)(sizeof(f->roots) / sizeof(f->roots[0]))) {
+        forth_error(f, "add-root: %d roots given already, the most there may be", f->nroots);
+    }
+    forth_add_root(f, dir);
 }
 PRIM(p_evaluate) {
     Cell n = POP(), a = POP();
@@ -5844,10 +5907,12 @@ static void define_core(Forth *f) {
         {"(orig?)", p_check_orig, "( orig -- orig )"}, {"(dest?)", p_check_dest, "( dest -- dest )"},
         {"(do?)", p_check_do, "( slot start -- slot start )"},
         {"'", p_tick, "( \"name\" -- xt )"}, {"create", p_create, "( \"name\" -- )"},
-        {">body", p_tobody, "( xt -- addr )"}, {"latest", p_latest, "( -- xt )"},
+        {">body", p_tobody, "( xt -- addr )"}, {"(fvalue?)", p_fvalue_q, "( xt -- flag )"},
+        {"latest", p_latest, "( -- xt )"},
         {"find", p_find, "( addr len -- xt|0 )"}, {"parse-name", p_parse_name, "( \"name\" -- addr len )"},
         {"parse-line", p_parse_line, "( -- addr len )"}, {"char", p_char, "( \"c\" -- c )"},
-        {"include", p_include, NULL}, {"included", p_included, NULL}, {"evaluate", p_evaluate, NULL},
+        {"include", p_include, NULL}, {"included", p_included, NULL}, {"add-root", p_add_root, "( a n -- )"},
+        {"evaluate", p_evaluate, NULL},
         {"skip-file", p_skip_file, "( -- )"}, {"source-dir", p_source_dir, "( -- s len )"},
         {"execute", p_execute, NULL}, {"jump", p_jump, NULL},
         {"defer", p_defer, "( \"name\" -- )"}, {"(abort\")", p_abort_q, "( flag addr len -- )"},

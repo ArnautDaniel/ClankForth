@@ -1,6 +1,6 @@
 \ the net vocabulary (the tool has it): sockets and timers, each an actor's, what happens told as messages
 IN: test-net
-USING: tester actors net ;
+USING: tester actors net system ;
 
 variable port   variable got   variable closed-seen   variable fired
 create reply 64 allot   variable reply-n
@@ -56,6 +56,14 @@ testing a timer: timer-fired after its time, not before; one cancelled never fir
 T{ 0 net-poll drop deliver  fired @ -> 0 }T
 T{ fired pump  fired @ -> 1 }T
 T{ late cancel-timer  0 fired !  50 net-poll drop  deliver  fired @ -> 0 }T
+testing every: timer-fired again and again, a period apart by the clock; cancelled, no more
+: pump-ms ( ms -- )  ms-now + {: done :}  begin  5 net-poll drop  deliver  ms-now done >= until ;
+0 fired !  client enter  20 every  leave-actor  constant ticker
+T{ 0 net-poll drop deliver  fired @ -> 0 }T                       \ (not at once: a period first)
+110 pump-ms
+T{ fired @ 3 9 within -> true }T          \ (some 5 in 110 ms: a loaded machine's give either way)
+T{ ticker cancel-timer  0 fired !  60 pump-ms  fired @ -> 0 }T
+T{ client enter  0 ' every catch nip  leave-actor -> -1 }T         \ (a period of 0: an error)
 testing listen and connect outside an actor: an error (what happens is told to an actor)
 T{ 0 ' listen catch nip -> -1 }T
 testing a connection whose actor is gone is closed

@@ -25,11 +25,23 @@ with `forth_c(f)` only to scripts it trusts with its whole process (docs/hosts.m
   it) and makes `name` its number. An error if it can't be opened, said as the loader says it.
 - `lib FUNCTION: symbol ( args -- result )` makes a word `symbol` calling the library's function of that name -
   looked up now: an error if the library has none. The comment is read:
-  - each item before `--` is one argument, a cell: a whole number or an address. Eight at most. Their names are
-    yours.
+  - each item before `--` is one argument, in the order C takes them: a cell (a whole number or an address) - or,
+    after an `F:`, a `double`, taken from the float stack; `S:` makes the items after it cells again
+    (`( count F: scale S: buffer* -- )`). Eight at most, of both. Their names are yours.
   - the item after `--` is what the function returns: `int` (32 bits, with their sign), `uint` (32 bits, without),
-    `cell` (64 bits: a `long`, a `size_t`, a pointer) - or nothing, for a `void` function or a result not wanted.
-    A function returning `int` declared `cell` gives 32 bits of sense and 32 of whatever was in the register.
+    `cell` (64 bits: a `long`, a `size_t`, a pointer), `double` (onto the float stack) - or nothing, for a `void`
+    function or a result not wanted. A function returning `int` declared `cell` gives 32 bits of sense and 32 of
+    whatever was in the register.
+
+```forth
+LIBRARY: m libm.so.6
+m FUNCTION: hypot ( F: x y -- double )
+m FUNCTION: ldexp ( F: x S: e -- double )
+3e 4e hypot f.                                  \ 5
+```
+
+  Math that runs long - vectors, physics, geometry: a run of float arithmetic with many locals - is better a C
+  function an actor calls than a Forth word (docs/forth.md, Locals).
 - `lib SLOW-FUNCTION: symbol ( args -- result )` the same, for a call that takes a while (a query, a file, a
   compression): in an actor's handler it is made on a worker thread while the handler waits and its node's other
   actors go on, as `read-file` is (docs/actors.md, "Work that blocks"); at the prompt, where it stands. What its
@@ -59,7 +71,7 @@ with `forth_c(f)` only to scripts it trusts with its whole process (docs/hosts.m
 
 ## What it doesn't do (a first version)
 
-- floats and doubles, as arguments or results;
+- C's `float` (32 bits), as an argument or a result - a `double` only (a wrapper of your own converts);
 - a structure passed or returned whole; a function with a variable count of arguments (`printf`);
 - C calling back into Forth (a function pointer for a callback);
 - closing a library: one opened stays for the program's life.
