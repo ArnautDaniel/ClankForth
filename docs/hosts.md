@@ -15,7 +15,7 @@ host at all.
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
-## Unreleased: a host's own words - text in and out, bytes in messages (nothing to do; a choice); devices on the loop (nothing to do)
+## 0.99.2: a host's own words - text in and out, bytes in messages (nothing to do; a choice); devices on the loop (nothing to do)
 
 - **`forth_host_words(f, "name", words, n)`** (forth.h, new): a table of `ForthHostWord { name, code, effect }` defined
   in a vocabulary of the host's, marked loaded - its scripts say `USING: name ;`. It does what a host did by hand
