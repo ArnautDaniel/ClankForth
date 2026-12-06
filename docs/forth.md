@@ -16,7 +16,7 @@ OpenMizzurna are two.
   the largest cell `1+` is the smallest, as Forth has it; so does the smallest `-1 /`. `*/` multiplies to twice a
   cell's bits before it divides. A shift by a cell's width or more (or a negative count) shifts every bit out:
   `lshift` and `rshift` give 0, `arshift` 0 or -1 by the sign. A literal may be any cell's bits (`$ffffffffffffffff`
-  is -1); one larger is an error. Cells are 64 bits: ClankForth builds only for 64-bit machines.
+  is -1); one larger is an error. Cells are 64 bits on every machine, one of 32-bit pointers too.
 - **Mistakes are errors, not crashes**: a number used as an address (below 64 KiB, or negative) - fetched, stored,
   typed, compared, or executed - is an error, and so are a negative length (`type`, `compare`, `evaluate`,
   `included`, `find-word`) and a reach past the dictionary's end. An execution token (`execute`, `catch`, `jump`,

@@ -385,9 +385,9 @@ static inline const char *text_at(Forth *f, Cell a, Cell n, const char *word, si
 
     /* (text in the dictionary - every s" ...'s - is all there: what the check of an address would find, with no
      *  call. A reference is past every address, so none is taken for one here) */
-    if ((const uint8_t *)a >= f->mem && (const uint8_t *)a < f->end && (UCell)n <= (UCell)(f->end - (const uint8_t *)a)) {
+    if ((const uint8_t *)(uintptr_t)a >= f->mem && (const uint8_t *)(uintptr_t)a < f->end && (UCell)n <= (UCell)(f->end - (const uint8_t *)(uintptr_t)a)) {
         *len = (size_t)n;
-        return (const char *)a;
+        return (const char *)(uintptr_t)a;
     }
     sl = object_of(f, a);
     if (sl != NULL && sl->kind == OBJ_STRING && (UCell)n <= sl->size) {
@@ -1770,7 +1770,7 @@ PRIM(p_digits_to_number) {
     for (i = from; i < to; i++) {
         int c = bytes[i], d = c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : base;
 
-        if (d >= base || u > ((UCell)INTPTR_MAX - (UCell)d) / (UCell)base) {
+        if (d >= base || u > ((UCell)INT64_MAX - (UCell)d) / (UCell)base) {
             PUSH(0);
             return;
         }
@@ -2084,15 +2084,15 @@ static void walk_found(Forth *f, Cell *walk, const ObjectSlot *sl) {   /* where 
     if (sl->kind == OBJ_LIST) {
         List *l = sl->at;
 
-        walk[WALK_DATA] = (Cell)&l->items;
-        walk[WALK_COUNT] = (Cell)&l->n;
+        walk[WALK_DATA] = (Cell)(uintptr_t)&l->items;
+        walk[WALK_COUNT] = (Cell)(uintptr_t)&l->n;
     } else if (sl->kind == OBJ_BYTES) {
         Bytes *b = sl->at;
 
-        walk[WALK_DATA] = (Cell)&b->p;
-        walk[WALK_COUNT] = (Cell)&b->n;
+        walk[WALK_DATA] = (Cell)(uintptr_t)&b->p;
+        walk[WALK_COUNT] = (Cell)(uintptr_t)&b->n;
     } else {
-        walk[WALK_DATA] = (Cell)seq_bytes(sl);
+        walk[WALK_DATA] = (Cell)(uintptr_t)seq_bytes(sl);
         walk[WALK_COUNT] = 0;
     }
 }
@@ -2118,11 +2118,11 @@ static inline Cell walk_item(Forth *f, Cell *walk, Cell i) {
     if (walk[WALK_STAMP] == f->objects_let_go && i >= 0) {   /* (no object let go since: it is where it was) */
         if (walk[WALK_KIND] == WALK_STRING) {
             if (i < walk[WALK_LENGTH]) {   /* (a string keeps its length) */
-                return ((const uint8_t *)walk[WALK_DATA])[i];
+                return ((const uint8_t *)(uintptr_t)walk[WALK_DATA])[i];
             }
-        } else if (i < *(const Cell *)walk[WALK_COUNT]) {
-            return walk[WALK_KIND] == WALK_LIST ? (*(Cell *const *)walk[WALK_DATA])[i]
-                                                : (*(uint8_t *const *)walk[WALK_DATA])[i];
+        } else if (i < *(const Cell *)(uintptr_t)walk[WALK_COUNT]) {
+            return walk[WALK_KIND] == WALK_LIST ? (*(Cell *const *)(uintptr_t)walk[WALK_DATA])[i]
+                                                : (*(uint8_t *const *)(uintptr_t)walk[WALK_DATA])[i];
         }
     }
     return walk_item_found(f, walk, i);
@@ -2149,7 +2149,7 @@ PRIM(p_each_next) {   /* (each-next) out ( -- x ), or - no more - to out; the in
         IP++;
     } else {
         walk[WALK_INDEX] = walk[WALK_LENGTH] + 1;
-        IP = (Cell *)*IP;
+        IP = (Cell *)(uintptr_t)*IP;
     }
 }
 PRIM(p_each_item) {   /* (each-item) ( -- x ) the item (each-next) gave last */
@@ -2166,15 +2166,15 @@ PRIM(p_each_keep) {   /* (each-keep) ( x -- ) onto what is gathered under the wa
                                                                   *  with no call - it is the walk's own, let go by none) */
         List *l = sl->at;
 
-        walk[WALK_KEEP_DATA] = (Cell)&l->items;
-        walk[WALK_KEEP_COUNT] = (Cell)&l->n;
-        walk[WALK_KEEP_ROOM] = (Cell)&l->cap;
+        walk[WALK_KEEP_DATA] = (Cell)(uintptr_t)&l->items;
+        walk[WALK_KEEP_COUNT] = (Cell)(uintptr_t)&l->n;
+        walk[WALK_KEEP_ROOM] = (Cell)(uintptr_t)&l->cap;
     } else if (sl->kind == OBJ_BYTES && walk[WALK_KIND] != WALK_LIST) {
         Bytes *b = sl->at;
 
-        walk[WALK_KEEP_DATA] = (Cell)&b->p;
-        walk[WALK_KEEP_COUNT] = (Cell)&b->n;
-        walk[WALK_KEEP_ROOM] = (Cell)&b->cap;
+        walk[WALK_KEEP_DATA] = (Cell)(uintptr_t)&b->p;
+        walk[WALK_KEEP_COUNT] = (Cell)(uintptr_t)&b->n;
+        walk[WALK_KEEP_ROOM] = (Cell)(uintptr_t)&b->cap;
     }
 }
 PRIM(p_each_end) {
@@ -2284,13 +2284,13 @@ static TupleClass *class_arg(Forth *f, Cell x, const char *word) {
     struct ForthTuples *t = tuples(f);
     TupleClass *c;
 
-    if ((TupleClass *)x == &t->object) {
+    if ((TupleClass *)(uintptr_t)x == &t->object) {
         return &t->object;
     }
-    if ((Cell)t->checked == x) {   /* (asked of one class over and over - instance? in a walk: found once) */
+    if ((Cell)(uintptr_t)t->checked == x) {   /* (asked of one class over and over - instance? in a walk: found once) */
         return t->checked;
     }
-    for (c = t->classes; c != NULL && (Cell)c != x; c = c->next) {
+    for (c = t->classes; c != NULL && (Cell)(uintptr_t)c != x; c = c->next) {
     }
     if (c == NULL) {
         forth_error(f, "%s: not a tuple class", word);
@@ -2303,7 +2303,7 @@ static Cell *tuple_arg(Forth *f, Cell x, const char *word) { return object_arg(f
 
 /* a tuple made permanent, noted in its class's list (out of memory: not noted - packed whole, as another tuple) */
 static void note_permanent_tuple(Forth *f, ObjectSlot *sl) {
-    TupleClass *c = (TupleClass *)((Cell *)sl->at)[0];
+    TupleClass *c = (TupleClass *)(uintptr_t)((Cell *)sl->at)[0];
 
     (void)f;
     if (c->nperm == c->permcap) {
@@ -2373,17 +2373,17 @@ static int slot_name(Forth *f, const char *s, size_t n, int is_float) {
  * accessor's work. (A class is never freed while its Forth lives: a pointer kept is no other class's.) */
 static Cell *tuple_slot(Forth *f, Word *w, Cell obj) {
     Cell *t = tuple_arg(f, obj, w->name);
-    TupleClass *c = (TupleClass *)t[0];
+    TupleClass *c = (TupleClass *)(uintptr_t)t[0];
     int at;
 
-    if ((TupleClass *)w->body[1] == c) {
+    if ((TupleClass *)(uintptr_t)w->body[1] == c) {
         return &t[w->body[2]];
     }
     at = slot_at(c, (int)w->body[0]);
     if (at < 0) {
         forth_error(f, "%s: %s has no slot %s", w->name, c->name, f->tuples->names[w->body[0]].name);
     }
-    w->body[1] = (Cell)c;
+    w->body[1] = (Cell)(uintptr_t)c;
     w->body[2] = at;
     return &t[at];
 }
@@ -2433,7 +2433,7 @@ static void dochanger(Forth *f, Word *w) {   /* change-x ( obj xt -- obj ): its 
     }
 }
 static void doconstructor(Forth *f, Word *w) {   /* <point> ( slots -- obj ): its slots in order, floats' from F: */
-    TupleClass *c = (TupleClass *)w->body[0];
+    TupleClass *c = (TupleClass *)(uintptr_t)w->body[0];
     Cell *t;
     int i, cells = 0, floats = 0;
 
@@ -2447,7 +2447,7 @@ static void doconstructor(Forth *f, Word *w) {   /* <point> ( slots -- obj ): it
         forth_error(f, "float stack underflow");
     }
     t = object_new(f, OBJ_TUPLE, (size_t)(c->nslots + 1) * sizeof(Cell));
-    t[0] = (Cell)c;
+    t[0] = (Cell)(uintptr_t)c;
     for (i = c->nslots - 1; i >= 0; i--) {   /* (the last on top) */
         if (f->tuples->names[c->slot[i]].is_float) {
             Float x = FPOP();
@@ -2462,7 +2462,7 @@ static void doconstructor(Forth *f, Word *w) {   /* <point> ( slots -- obj ): it
 static void dopredicate(Forth *f, Word *w) {   /* point? ( x -- flag ) */
     ObjectSlot *sl = object_of(f, POP());
 
-    PUSH(sl != NULL && sl->kind == OBJ_TUPLE && is_a((TupleClass *)((Cell *)sl->at)[0], (TupleClass *)w->body[0]) ? -1
+    PUSH(sl != NULL && sl->kind == OBJ_TUPLE && is_a((TupleClass *)(uintptr_t)((Cell *)sl->at)[0], (TupleClass *)(uintptr_t)w->body[0]) ? -1
                                                                                                                   : 0);
 }
 
@@ -2566,7 +2566,7 @@ PRIM(p_tuple) {
     }
     {   /* defined again in its vocabulary as it was (a reload): the same class - its tuples, its methods kept */
         Word *old = forth_in_vocab(current, c->name, strlen(c->name));
-        TupleClass *was = old != NULL && forth_code_of(old) == CODE_CONSTANT ? (TupleClass *)old->body[0] : NULL;
+        TupleClass *was = old != NULL && forth_code_of(old) == CODE_CONSTANT ? (TupleClass *)(uintptr_t)old->body[0] : NULL;
         TupleClass *k2;
 
         for (k2 = t->classes; was != NULL && k2 != NULL && k2 != was; k2 = k2->next) {
@@ -2583,7 +2583,7 @@ PRIM(p_tuple) {
             t->classes = c;
         }
     }
-    forth_constant(f, c->name, (Cell)c);   /* the class */
+    forth_constant(f, c->name, (Cell)(uintptr_t)c);   /* the class */
     effect[0] = feffect[0] = 0;
     for (i = 0; i < c->nslots; i++) {   /* the constructor's effect: its slots in, each on its stack */
         char *e = t->names[c->slot[i]].is_float ? feffect : effect;
@@ -2596,7 +2596,7 @@ PRIM(p_tuple) {
     }
     snprintf(buf, sizeof(buf), "<%s>", c->name);
     made = forth_new_word(f, buf, strlen(buf), doconstructor);
-    forth_comma(f, (Cell)c);
+    forth_comma(f, (Cell)(uintptr_t)c);
     {
         char full[2 * CONSTRUCTOR_EFFECT_BYTES + 32];
 
@@ -2606,17 +2606,17 @@ PRIM(p_tuple) {
     (void)din;
     snprintf(buf, sizeof(buf), "%s?", c->name);
     made = forth_new_word(f, buf, strlen(buf), dopredicate);
-    forth_comma(f, (Cell)c);
+    forth_comma(f, (Cell)(uintptr_t)c);
     forth_set_effect(f, made, "( x -- flag )");
 }
 
 static void dogeneric(Forth *f, Word *w) {   /* the method for the class of the tuple on top (or its parents') */
-    Generic *g = (Generic *)w->body[0];
+    Generic *g = (Generic *)(uintptr_t)w->body[0];
     Cell *t = tuple_arg(f, *top(f, 1), g->name);
     TupleClass *c;
     Method *m;
 
-    for (c = (TupleClass *)t[0]; c != NULL; c = c->parent) {
+    for (c = (TupleClass *)(uintptr_t)t[0]; c != NULL; c = c->parent) {
         for (m = g->methods; m != NULL; m = m->next) {
             if (m->cls == c) {
                 m->xt->code(f, m->xt);   /* (in its place, as a deferred word runs its word) */
@@ -2624,7 +2624,7 @@ static void dogeneric(Forth *f, Word *w) {   /* the method for the class of the 
             }
         }
     }
-    forth_error(f, "%s: no method for %s", g->name, ((TupleClass *)t[0])->name);
+    forth_error(f, "%s: no method for %s", g->name, ((TupleClass *)(uintptr_t)t[0])->name);
 }
 
 /* GENERIC: name ( stack comment ) - a word whose method is the class's of the tuple on top */
@@ -2638,7 +2638,7 @@ static Generic *generic_again(Forth *f, const char *name, size_t len) {
     if (old == NULL || old->code != dogeneric) {
         return NULL;
     }
-    g = (Generic *)old->body[0];
+    g = (Generic *)(uintptr_t)old->body[0];
     for (m = &g->methods; *m != NULL;) {
         Vocab *v = (*m)->xt->vocab;
 
@@ -2688,7 +2688,7 @@ PRIM(p_generic) {
         g = generic_new(f, name, len);
     }
     made = forth_new_word(f, name, len, dogeneric);
-    forth_comma(f, (Cell)g);
+    forth_comma(f, (Cell)(uintptr_t)g);
     {   /* its stack comment, if one follows: its effect, and its methods' */
         Source *src = forth_source(f);
         size_t pos = src->pos;
@@ -2724,9 +2724,9 @@ PRIM(p_method) {
     if (gw->code != dogeneric) {
         forth_error(f, "M: %s: not a generic word", gw->name);
     }
-    g = (Generic *)gw->body[0];
+    g = (Generic *)(uintptr_t)gw->body[0];
     forth_execute(f, forth_in_vocab(f->core, ":noname", 7));
-    def = (Word *)POP();
+    def = (Word *)(uintptr_t)POP();
     f->top_sp = f->t->sp;
     snprintf(name, sizeof(name), "%s:%s", c->name, g->name);   /* (its name, for the call chain: not findable) */
     memcpy(def->name, name, WORD_NAME_MAX);
@@ -2755,7 +2755,7 @@ PRIM(p_instance) {   /* ( x class -- flag ) a tuple of that class, or of one of 
 
     /* (the tuple's own class chain first: one met there is a class, no walk of every class to prove it - jsondb's
      *  `number?` asks this of each value it sorts. Only a miss is checked: not a class there is an error) */
-    if (sl != NULL && sl->kind == OBJ_TUPLE && is_a((TupleClass *)((Cell *)sl->at)[0], (const TupleClass *)cls)) {
+    if (sl != NULL && sl->kind == OBJ_TUPLE && is_a((TupleClass *)(uintptr_t)((Cell *)sl->at)[0], (const TupleClass *)(uintptr_t)cls)) {
         PUSH(-1);
         return;
     }
@@ -2764,7 +2764,7 @@ PRIM(p_instance) {   /* ( x class -- flag ) a tuple of that class, or of one of 
 }
 PRIM(p_dot_tuple) {   /* ( obj -- ) its class and each slot */
     Cell *t = tuple_arg(f, POP(), ".tuple");
-    TupleClass *c = (TupleClass *)t[0];
+    TupleClass *c = (TupleClass *)(uintptr_t)t[0];
     int i;
 
     forth_printf(f, "%s", c->name);
@@ -2855,7 +2855,7 @@ PRIM(p_s_bytes) {
     size_t len;
     const char *s = text_at(f, a, n, "s-bytes", &len);
 
-    PUSH(len > 0 || FORTH_IS_REF(a) ? (Cell)s : a);
+    PUSH(len > 0 || FORTH_IS_REF(a) ? (Cell)(uintptr_t)s : a);
     PUSH(n);
 }
 static void push_kind_q(Forth *f, int kind) {   /* ( x -- flag ) an object of that kind */
@@ -3034,7 +3034,7 @@ PRIM(p_s_slice) {   /* s-slice ( a n i len -- a' n' ) its len bytes from i (kept
     if (FORTH_IS_REF(a)) {   /* (a string by its reference: the slice is of its bytes, by their address) */
         size_t len;
 
-        a = (Cell)text_at(f, a, n, "s-slice", &len);
+        a = (Cell)(uintptr_t)text_at(f, a, n, "s-slice", &len);
     }
     i = i < 0 ? 0 : i > n ? n : i;
     k = k < 0 ? 0 : k > n - i ? n - i : k;
@@ -3053,7 +3053,7 @@ PRIM(p_s_trim) {   /* s-trim ( a n -- a' n' ) without the spaces at its ends: no
     while (len > 0 && isspace((unsigned char)s[len - 1])) {
         len--;
     }
-    PUSH(len > 0 || FORTH_IS_REF(a) ? (Cell)s : a);   /* (by its address: a piece of a string is no string) */
+    PUSH(len > 0 || FORTH_IS_REF(a) ? (Cell)(uintptr_t)s : a);   /* (by its address: a piece of a string is no string) */
     PUSH(len);
 }
 static int ends_with(Forth *f, int at_start, const char *word) {   /* s-starts? s-ends? ( a n a2 n2 -- flag ) */
@@ -3201,7 +3201,7 @@ static void object_contents(Forth *f, const ObjectSlot *sl, void (*each)(Forth *
         }
     } else if (sl->kind == OBJ_TUPLE) {
         const Cell *t = sl->at;
-        const TupleClass *cls = (const TupleClass *)t[0];
+        const TupleClass *cls = (const TupleClass *)(uintptr_t)t[0];
         int i;
 
         for (i = 0; i < cls->nslots; i++) {
@@ -3447,8 +3447,8 @@ int forth_object_describe(Forth *f, Cell x, char *buf, size_t n) {
         snprintf(buf, n, "bytes(%ld)", (long)((const Bytes *)sl->at)->n);
         break;
     default:
-        snprintf(buf, n, "%s{%d}", ((const TupleClass *)((const Cell *)sl->at)[0])->name,
-                 ((const TupleClass *)((const Cell *)sl->at)[0])->nslots);
+        snprintf(buf, n, "%s{%d}", ((const TupleClass *)(uintptr_t)((const Cell *)sl->at)[0])->name,
+                 ((const TupleClass *)(uintptr_t)((const Cell *)sl->at)[0])->nslots);
     }
     return 1;
 }
@@ -3669,7 +3669,7 @@ static void pack_object(Forth *f, ForthBytes *b, const ObjectSlot *sl, int depth
         }
     } else {
         const Cell *t = sl->at;
-        const TupleClass *c = (const TupleClass *)t[0];
+        const TupleClass *c = (const TupleClass *)(uintptr_t)t[0];
         uint8_t len = (uint8_t)strlen(c->name), vlen = (uint8_t)strlen(c->vocab);
         int i, k = -1;
 
@@ -3768,7 +3768,7 @@ static int unpack_value(Forth *f, Unpacking *u, int make, Cell *out) {
         }
         if (make) {
             t = object_new(f, OBJ_TUPLE, (size_t)(c->nslots + 1) * sizeof(Cell));
-            t[0] = (Cell)c;
+            t[0] = (Cell)(uintptr_t)c;
         }
         for (i = 0; i < n; i++) {
             Cell x = 0;
@@ -4766,7 +4766,7 @@ PRIM(p_b_data) {   /* b-data ( b -- addr len ) */
     if (b->p == NULL) {   /* (an address even with none: a 0-length string's) */
         bytes_room(f, b, 1);
     }
-    PUSH((Cell)b->p);
+    PUSH((Cell)(uintptr_t)b->p);
     PUSH(b->n);
 }
 PRIM(p_b_to_string) {   /* b>string ( b -- s len ) a new string of its bytes */
@@ -4940,7 +4940,7 @@ static Cell object_copy(Forth *f, Copying *c, Cell x, int depth) {
         memcpy(t, sl->at, sl->size);
         copy = REF(t);
         copying_note(f, c, x, copy);
-        cls = (const TupleClass *)t[0];
+        cls = (const TupleClass *)(uintptr_t)t[0];
         for (i = 0; i < cls->nslots; i++) {
             if (!f->tuples->names[cls->slot[i]].is_float) {
                 t[i + 1] = copy_held(f, c, t[i + 1], depth);
@@ -5222,7 +5222,7 @@ PRIM(p_utf8_next) {   /* utf8-next ( a n -- c a' n' ) its first character, and t
     }
     c = utf8_decode(s, len, &used);
     PUSH(c);
-    PUSH((Cell)(s + used));
+    PUSH((Cell)(uintptr_t)(s + used));
     PUSH((Cell)(len - used));
 }
 PRIM(p_utf8_valid) {   /* utf8-valid? ( a n -- flag ) no byte out of place */
@@ -5865,7 +5865,7 @@ static void json_out_value(JsonOut *j, Cell v, int depth) {
     } else {   /* (a tuple) */
         const Cell *t = sl->at;
 
-        if (!is_a((const TupleClass *)t[0], j->float_class)) {
+        if (!is_a((const TupleClass *)(uintptr_t)t[0], j->float_class)) {
             json_out_fail(j, "a tuple that isn't JSON's");
         }
         json_out_float(j, t);
@@ -5937,7 +5937,7 @@ PRIM(p_utf8_slice) {   /* utf8-slice ( a n i len -- a' n' ) its len characters f
         (void)utf8_decode(s + at, len - at, &used);
     }
     forth_worked(f, at, WORK_BYTES);   /* (the bytes walked: a long text's characters counted against the slice) */
-    PUSH((Cell)(s + from));
+    PUSH((Cell)(uintptr_t)(s + from));
     PUSH((Cell)(at - from));
 }
 static int char_bytes(Forth *f, Cell c, uint8_t *out, const char *word) {
@@ -6230,7 +6230,7 @@ int forth_tuple_slot1(Forth *f, Cell x, Cell class_, Cell *slot) {
         return 0;
     }
     t = sl->at;
-    if (!is_a((const TupleClass *)t[0], class_arg(f, class_, "tuple"))) {
+    if (!is_a((const TupleClass *)(uintptr_t)t[0], class_arg(f, class_, "tuple"))) {
         return 0;
     }
     *slot = t[1];
@@ -6336,7 +6336,7 @@ void forth_objects_words(Forth *f) {
     forth_set_effect(f, f->w_each_end, "( -- )");
     forth_set_effect(f, f->w_each_found, "( -- x true | false )");
     forth_define_prims(f, prims, sizeof(prims) / sizeof(prims[0]));
-    forth_constant(f, "object", (Cell)&tuples(f)->object);   /* (the root class: `M: object g` is every tuple's) */
+    forth_constant(f, "object", (Cell)(uintptr_t)&tuples(f)->object);   /* (the root class: `M: object g` is every tuple's) */
     forth_vocab(f, "accessors")->state = VOCAB_LOADED;   /* (the tuples' accessors: there before any TUPLE: makes one) */
 }
 
@@ -6374,7 +6374,7 @@ void forth_objects_cells(Forth *f, void (*see)(Cell x, void *ctx), void *ctx) {
             } else if (sl->kind == OBJ_TUPLE) {
                 const Cell *t = sl->at;
 
-                for (j = 1; j <= ((const TupleClass *)t[0])->nslots; j++) {
+                for (j = 1; j <= ((const TupleClass *)(uintptr_t)t[0])->nslots; j++) {
                     see(t[j], ctx);
                 }
             } else if (sl->kind == OBJ_MAP) {

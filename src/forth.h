@@ -2,8 +2,8 @@
  *
  * - Indirect threaded. A word is a Word struct in the dictionary: its `code` is the C function
  *   that runs it. A colon definition's code is docol and its body is a list of Word pointers.
- * - Cells are intptr_t, and addresses are real pointers, so Forth can read and write C structs
- *   directly (with the field-offset words the bindings define). 64-bit only: a float fits a cell.
+ * - Cells are 64 bits, and addresses are real pointers, so Forth can read and write C structs
+ *   directly (with the field-offset words the bindings define). A float fits a cell.
  * - Floats live on their own stack (doubles); memory floats are 32-bit (sf@ sf!), as game data has them.
  * - Every running piece of Forth is a Task with its own stacks. The interpreter is one task;
  *   game scripts spawn more, which run a little each frame and give way with `yield` or `wait`.
@@ -35,8 +35,12 @@
 #define CLANKFORTH_VERSION_NUMBER                                                                                     \
     (CLANKFORTH_VERSION_MAJOR * 10000 + CLANKFORTH_VERSION_MINOR * 100 + CLANKFORTH_VERSION_PATCH)
 
-typedef intptr_t Cell;
-typedef uintptr_t UCell;
+/* A cell is 64 bits on every machine - one of 32-bit pointers too (an ESP32): the language is the same there, its
+ * numbers, its references, an actor's address. A pointer in a cell is its address with zeros above
+ * ((Cell)(uintptr_t)p, and back (T *)(uintptr_t)x): a cast straight between the two is the compiler's warning where
+ * pointers are 32 bits, and gcc's own widening would carry the top bit up. */
+typedef int64_t Cell;
+typedef uint64_t UCell;
 typedef double Float;
 
 typedef struct Forth Forth;

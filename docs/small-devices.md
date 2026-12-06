@@ -1,8 +1,9 @@
 # Small devices: a Raspberry Pi and the like
 
 ClankForth runs on 64-bit Linux - so on a Raspberry Pi 3, 4, 5 or Zero 2 W with **64-bit Raspberry Pi OS** - and
-CI runs its whole test suite on ARM64 for every change. A 32-bit system is refused as it builds: an actor's address
-holds its node's number over 32 bits, so a cell must be 64.
+CI runs its whole test suite on ARM64 for every change. A 32-bit system builds too - a cell is 64 bits there all the
+same - and CI runs the suite as a 32-bit x86 program; a 32-bit ARM system is not one CI has, so the 64-bit OS is
+still the one to choose on a Pi.
 
 ## Building on the Pi
 

@@ -266,10 +266,10 @@ _Noreturn void forth_error(Forth *f, const char *fmt, ...) {
 /* ---- the dictionary ---- */
 
 static void align_here(Forth *f) {
-    UCell a = (UCell)f->here;
+    UCell a = (UCell)(uintptr_t)f->here;
 
     a = (a + sizeof(Cell) - 1) & ~(UCell)(sizeof(Cell) - 1);
-    f->here = (uint8_t *)a;
+    f->here = (uint8_t *)(uintptr_t)a;
 }
 
 static void *allot(Forth *f, size_t n) {
@@ -308,7 +308,7 @@ static void mark_word(Forth *f, const Word *w) {
     f->word_map[k / CHAR_BIT] |= (uint8_t)(1u << (k % CHAR_BIT));
 }
 static int is_word(const Forth *f, Cell x) {
-    const uint8_t *p = (const uint8_t *)x;
+    const uint8_t *p = (const uint8_t *)(uintptr_t)x;
     size_t k;
 
     if (p < f->mem || p >= f->here || (UCell)x % sizeof(Cell) != 0) {
@@ -361,7 +361,7 @@ static void here_back(Forth *f, uint8_t *p) {
         forth_shared_pruned(f);
     }
     for (k = 0, end = 0; k < (size_t)f->nmeant_shared; k++) {
-        if ((const uint8_t *)f->meant_shared[k] < p) {
+        if ((const uint8_t *)(uintptr_t)f->meant_shared[k] < p) {
             f->meant_shared[end++] = f->meant_shared[k];
         }
     }
@@ -464,8 +464,8 @@ static const Cell *body_end(const Forth *f, const Word *w) {
     const Cell *p = w->body;
 
     while ((const uint8_t *)p < f->here) {
-        if (is_word(f, (Cell)p)) {
-            const Cell *target = p - 2 >= w->body && (Word *)p[-2] == f->w_branch ? (const Cell *)p[-1] : NULL;
+        if (is_word(f, (Cell)(uintptr_t)p)) {
+            const Cell *target = p - 2 >= w->body && (Word *)(uintptr_t)p[-2] == f->w_branch ? (const Cell *)(uintptr_t)p[-1] : NULL;
 
             if (target == NULL || target <= p || (const uint8_t *)target > f->here) {
                 break;
@@ -482,7 +482,7 @@ static int calls(const Forth *f, const Word *w, const Word *x) {   /* does colon
     const Cell *p, *end = body_end(f, w);
 
     for (p = w->body; p < end; p++) {
-        if (*p == (Cell)x) {
+        if (*p == (Cell)(uintptr_t)x) {
             return 1;
         }
     }
@@ -495,14 +495,14 @@ static long callers_of(const Forth *f, const Word *x) {   /* the calls of x comp
     int colon = 0;
 
     while (p < f->here) {
-        if (is_word(f, (Cell)p)) {
+        if (is_word(f, (Cell)(uintptr_t)p)) {
             const Word *w = (const Word *)p;
 
             colon = is_colon(w) || w->code == doforward;
             p = (const uint8_t *)w->body;
             continue;
         }
-        if (colon && *(const Cell *)p == (Cell)x) {
+        if (colon && *(const Cell *)p == (Cell)(uintptr_t)x) {
             n++;
         }
         p += sizeof(Cell);
@@ -528,8 +528,8 @@ static void forward(Forth *f, Word *old, Word *to) {
             target->code = docol;
             target->vocab = to->vocab;
             snprintf(target->name, sizeof(target->name), "%s", to->name);   /* (its length 0: found by no one) */
-            comma(f, (Cell)to);
-            comma(f, (Cell)f->w_exit);
+            comma(f, (Cell)(uintptr_t)to);
+            comma(f, (Cell)(uintptr_t)f->w_exit);
             forth_native_compile(f, target, (const Cell *)f->here);
         }
         if (!forth_native_forward(f, old, target)) {
@@ -883,7 +883,7 @@ static int code_address(Forth *f, const Cell *p) {
     if ((const uint8_t *)p <= f->mem || (const uint8_t *)p >= f->here || ((uintptr_t)p % sizeof(Cell)) != 0) {
         return 0;
     }
-    w = (const Word *)p[-1];
+    w = (const Word *)(uintptr_t)p[-1];
     return (const uint8_t *)w >= f->mem && (const uint8_t *)w < f->here && ((uintptr_t)w % sizeof(Cell)) == 0 &&
            w->code != NULL;
 }
@@ -953,7 +953,7 @@ size_t forth_backtrace(Forth *f, char *buf, size_t n) {
 
         chain_add(f, &c, ip);
         for (i = top - 1; i >= bottom && i < RSTACK_CELLS; i--) {
-            chain_add(f, &c, (const Cell *)t->rs[i]);
+            chain_add(f, &c, (const Cell *)(uintptr_t)t->rs[i]);
         }
         if (at == NULL || at->t == NULL) {
             break;
@@ -969,7 +969,7 @@ PRIM(p_backtrace) {   /* ( -- addr len ) the words running: this one's caller fi
     static _Thread_local char chain[BACKTRACE_BYTES];
     size_t n = forth_backtrace(f, chain, sizeof(chain));
 
-    PUSH(chain);
+    PUSH_PTR(chain);
     PUSH(n);
 }
 
@@ -1049,7 +1049,7 @@ int forth_task_may_wait(Forth *f, const Word *w) {
     }
     /* (threaded, the primitive runs again as the task goes on - from the cell before where it goes on: so only if
      * that cell is it, called directly, not through execute) */
-    return forth_native_in_coroutine(f) || (f->t->ip != NULL && (const Word *)f->t->ip[-1] == w);
+    return forth_native_in_coroutine(f) || (f->t->ip != NULL && (const Word *)(uintptr_t)f->t->ip[-1] == w);
 }
 /* the clock's time `ms` from `now` (none before now); a time past the last there can be is the last - a wait of
  * "for ever" asked as the largest number is a long wait, not a sum that wrapped to the past */
@@ -1196,7 +1196,7 @@ static void run(Forth *f) {
         if (f->budget >= 0 && --f->budget < 0 && forth_slice_over(f)) {
             break;   /* (it gave way before this word: the next turn runs it) */
         }
-        w = (Word *)*IP++;
+        w = (Word *)(uintptr_t)*IP++;
         w->code(f, w);
     }
 }
@@ -1214,7 +1214,7 @@ void forth_run_to(Forth *f, Cell *stop) {
         if (f->budget >= 0 && --f->budget < 0) {
             forth_slice_over(f);   /* (with machine code under it: a way given returns here, as it goes on) */
         }
-        w = (Word *)*IP++;
+        w = (Word *)(uintptr_t)*IP++;
         w->code(f, w);
         if (f->t->rp < floor) {   /* (it took the place its caller goes on from - `r> drop` - and went on there) */
             forth_error(f, "%s: went back past its caller, which is machine code (it can't follow: a word that "
@@ -1227,8 +1227,8 @@ void forth_execute(Forth *f, Word *w) {
     Cell *saved = IP;
     Cell code[2];
 
-    code[0] = (Cell)w;
-    code[1] = (Cell)f->w_halt;
+    code[0] = (Cell)(uintptr_t)w;
+    code[1] = (Cell)(uintptr_t)f->w_halt;
     if (f->depth < NESTING_MAX) {   /* (for the call chain: whose words called this) */
         f->nesting[f->depth] = (Nesting){f->t, saved, f->t->rp};
     }
@@ -1250,7 +1250,7 @@ void forth_execute(Forth *f, Word *w) {
 /* code fields */
 
 static void docol(Forth *f, Word *w) {   /* a colon definition: run its body */
-    rpush(f, (Cell)IP);
+    rpush(f, (Cell)(uintptr_t)IP);
     IP = w->body;
 }
 
@@ -1266,7 +1266,7 @@ static void doforward(Forth *f, Word *w) {
 }
 
 static void dovar(Forth *f, Word *w) {   /* CREATE: the body's address */
-    PUSH(w->body);
+    PUSH_PTR(w->body);
 }
 
 static void docon(Forth *f, Word *w) {
@@ -1281,8 +1281,8 @@ static void dofcon(Forth *f, Word *w) {
 }
 
 static void dodoes(Forth *f, Word *w) {   /* made by CREATE ... DOES>: body address, then the DOES> code */
-    PUSH(w->body);
-    rpush(f, (Cell)IP);
+    PUSH_PTR(w->body);
+    rpush(f, (Cell)(uintptr_t)IP);
     IP = w->does;
 }
 
@@ -1325,11 +1325,11 @@ PRIM(p_flit) {
 PRIM(p_litstring) {   /* ( -- addr len ): the length, then the bytes */
     Cell n = *IP++;
 
-    PUSH(IP);
+    PUSH_PTR(IP);
     PUSH(n);
     IP += CELLS_FOR((size_t)n);
 }
-PRIM(p_exit) { IP = (Cell *)rpop(f); }
+PRIM(p_exit) { IP = (Cell *)(uintptr_t)rpop(f); }
 
 /* ---- locals ({: a b F: x -- :}): a frame on the return stack, made at the first {: and dropped
  * as the word leaves; the names compile to fetches from it, `to name` to a store. Each {: takes
@@ -1435,33 +1435,33 @@ static void doclosure(Forth *f, Word *w) {
     if (!live_closure(f, w)) {
         forth_error(f, "a quotation using its word's locals runs only while that word does (not kept, nor spawned)");
     }
-    t->closure_lp = (int)(Cell)w->does + 1;
+    t->closure_lp = (int)(Cell)(uintptr_t)w->does + 1;
     if (((Word *)w->link)->code == forth_donative) {   /* (its quotation's machine code, run in its place) */
         forth_donative(f, (Word *)w->link);
         return;
     }
-    rpush(f, (Cell)IP);
+    rpush(f, (Cell)(uintptr_t)IP);
     IP = ((Word *)w->link)->body;
 }
 PRIM(p_closure) {   /* (closure) slot q: a closure of q made in this frame, left */
     Cell slot = *IP++;
-    Word *q = (Word *)*IP++, *c = (Word *)&f->t->rs[f->t->lp + slot];
+    Word *q = (Word *)(uintptr_t)*IP++, *c = (Word *)&f->t->rs[f->t->lp + slot];
 
     memset(c, 0, CLOSURE_CELLS * sizeof(Cell));
     c->code = doclosure;
     c->link = q;
-    c->does = (Cell *)(Cell)f->t->lp;
-    PUSH(c);
+    c->does = (Cell *)(uintptr_t)(Cell)f->t->lp;
+    PUSH_PTR(c);
 }
 PRIM(p_closure_call) {   /* (closure-call) q: q run with this frame's locals (a combinator compiled inline) */
-    Word *q = (Word *)*IP++;
+    Word *q = (Word *)(uintptr_t)*IP++;
 
     f->t->closure_lp = f->t->lp + 1;
     if (q->code == forth_donative) {
         forth_donative(f, q);
         return;
     }
-    rpush(f, (Cell)IP);
+    rpush(f, (Cell)(uintptr_t)IP);
     IP = q->body;
 }
 
@@ -1478,10 +1478,10 @@ static int local_in(const struct ForthLocals *l, const char *s, size_t n) {
 }
 static int local_index(Forth *f, const char *s, size_t n) { return local_in(&f->locals, s, n); }
 PRIM(p_halt) { IP = NULL; }
-PRIM(p_branch) { IP = (Cell *)*IP; }
+PRIM(p_branch) { IP = (Cell *)(uintptr_t)*IP; }
 PRIM(p_0branch) {
     if (POP() == 0) {
-        IP = (Cell *)*IP;
+        IP = (Cell *)(uintptr_t)*IP;
     } else {
         IP++;
     }
@@ -1495,13 +1495,13 @@ PRIM(p_does) {
 
     made->code = dodoes;
     made->does = IP;
-    if ((Word *)IP[0] == f->w_fetch && (Word *)IP[1] == f->w_exit) {
+    if ((Word *)(uintptr_t)IP[0] == f->w_fetch && (Word *)(uintptr_t)IP[1] == f->w_exit) {
         made->code = docon;   /* (its body's cell: a value's `to` writes it there, read each time) */
-    } else if ((Word *)IP[0] == f->w_fetch && (Word *)IP[1] == f->w_task_var && (Word *)IP[2] == f->w_exit) {
+    } else if ((Word *)(uintptr_t)IP[0] == f->w_fetch && (Word *)(uintptr_t)IP[1] == f->w_task_var && (Word *)(uintptr_t)IP[2] == f->w_exit) {
         made->code = dotaskvar;
     }
     forth_native_redefined(f, made);   /* (machine code with its address written in - compiled before this - made again) */
-    IP = (Cell *)rpop(f);
+    IP = (Cell *)(uintptr_t)rpop(f);
 }
 static int live_closure(Forth *f, const Word *w);
 /* an execution token from the stack: a number there (a value fetched again), or an address no word begins at, is an
@@ -1514,23 +1514,23 @@ static Word *xt_arg(Forth *f, Cell x, const char *word) {
     if ((UCell)x < LOWEST_ADDRESS || x < 0 || (UCell)x % sizeof(Cell) != 0) {   /* (every word is cell-aligned) */
         forth_error(f, "%s: not a word: %ld", word, (long)x);
     }
-    if ((const uint8_t *)x >= f->mem && (const uint8_t *)x < f->end) {
+    if ((const uint8_t *)(uintptr_t)x >= f->mem && (const uint8_t *)(uintptr_t)x < f->end) {
         if (!is_word(f, x)) {
             forth_error(f, "%s: not a word: no word begins at that address in the dictionary", word);
         }
-    } else if (!live_closure(f, (const Word *)x)) {
+    } else if (!live_closure(f, (const Word *)(uintptr_t)x)) {
         forth_error(f, "%s: not a word (a quotation using its word's locals, after that word returned?)", word);
     }
-    if (((const Word *)x)->flags & WORD_COMPILED_ONLY) {   /* (it reads the cells after it where it is compiled) */
-        forth_error(f, "%s: %s is the compiler's word, only in compiled code", word, ((const Word *)x)->name);
+    if (((const Word *)(uintptr_t)x)->flags & WORD_COMPILED_ONLY) {   /* (it reads the cells after it where it is compiled) */
+        forth_error(f, "%s: %s is the compiler's word, only in compiled code", word, ((const Word *)(uintptr_t)x)->name);
     }
-    if ((const Word *)x == f->w_exit || (const Word *)x == f->w_leave) {   /* (they end the definition, or the loop,
+    if ((const Word *)(uintptr_t)x == f->w_exit || (const Word *)(uintptr_t)x == f->w_leave) {   /* (they end the definition, or the loop,
                                         * they are compiled in: run by another word, they ended that one's - or, the
                                         * definition machine code, went where nothing was) */
         forth_error(f, "%s: %s ends the definition or the loop it is written in, not one it is run from", word,
-                    ((const Word *)x)->name);
+                    ((const Word *)(uintptr_t)x)->name);
     }
-    return (Word *)x;
+    return (Word *)(uintptr_t)x;
 }
 PRIM(p_execute) {   /* not nested: jump into the word as the inner interpreter would */
     Word *x = xt_arg(f, POP(), "execute");
@@ -1543,7 +1543,7 @@ PRIM(p_jump) {   /* ( xt -- ) leave the running word for xt: a tail call (the ev
                   * locals (an error as it compiles) or a loop open: their frames stay. */
     Word *x = xt_arg(f, POP(), "jump");
 
-    IP = (Cell *)rpop(f);
+    IP = (Cell *)(uintptr_t)rpop(f);
     x->code(f, x);
 }
 
@@ -1570,7 +1570,7 @@ PRIM(p_qdo) {
     Cell exit = *IP++, start = POP(), limit = POP();
 
     if (start == limit) {
-        IP = (Cell *)exit;
+        IP = (Cell *)(uintptr_t)exit;
         return;
     }
     rpush(f, exit);
@@ -1592,7 +1592,7 @@ static void loop_step(Forth *f, Cell n) {
         t->rp -= 3;
         IP++;
     } else {
-        IP = (Cell *)*IP;
+        IP = (Cell *)(uintptr_t)*IP;
     }
 }
 PRIM(p_loop) { loop_step(f, 1); }
@@ -1615,7 +1615,7 @@ PRIM(p_leave) {
     if (f->t->rp < 3) {
         forth_error(f, "leave: not in a do loop");
     }
-    to = (Cell *)f->t->rs[f->t->rp - 3];
+    to = (Cell *)(uintptr_t)f->t->rs[f->t->rp - 3];
     /* (where the loop ends, as `do` wrote it: code. With no loop open it is whatever cells are there - a number, and
      *  the next step was fetched from it) */
     if ((uint8_t *)to < f->mem || (uint8_t *)to >= f->here || (uintptr_t)to % sizeof(Cell) != 0) {
@@ -1727,12 +1727,62 @@ static void floored(Forth *f, Cell a, Cell b, Cell *q, Cell *r) {
 PRIM(p_div) { Cell b = POP(), a = POP(), q, r; floored(f, a, b, &q, &r); PUSH(q); }
 PRIM(p_mod) { Cell b = POP(), a = POP(), q, r; floored(f, a, b, &q, &r); PUSH(r); }
 PRIM(p_divmod) { Cell b = POP(), a = POP(), q, r; floored(f, a, b, &q, &r); PUSH(r); PUSH(q); }
-PRIM(p_muldiv) {   /* a * b / c with a wide intermediate */
-    Cell c = POP(), b = POP(), a = POP();
-    __int128 p = (__int128)a * b;   /* (twice a cell's bits: the product can't overflow) */
+/* Twice a cell wide (a double: its low cell, its high cell over it): two cells' product, and that divided by a cell.
+ * The compiler's 128-bit number where it has one; where it has none (a 32-bit machine) by halves, and a bit at a time. */
+typedef struct Wide {
+    UCell lo, hi;
+} Wide;
+#ifdef __SIZEOF_INT128__
+static Wide wide_mul(UCell a, UCell b) {
+    unsigned __int128 p = (unsigned __int128)a * b;
+    Wide w = {(UCell)p, (UCell)(p >> CELL_BITS)};
 
-    divisor(f, c);
-    PUSH((Cell)(UCell)(unsigned __int128)(p / c));   /* (a quotient too large for a cell wraps) */
+    return w;
+}
+static UCell wide_div(Wide d, UCell u, UCell *rem) {   /* d / u, d.hi < u: the quotient fits a cell */
+    unsigned __int128 n = (unsigned __int128)d.hi << CELL_BITS | d.lo;
+
+    *rem = (UCell)(n % u);
+    return (UCell)(n / u);
+}
+#else
+#define HALF_BITS (CELL_BITS / 2)
+#define HALF_MASK (((UCell)1 << HALF_BITS) - 1)
+static Wide wide_mul(UCell a, UCell b) {   /* (by halves: four products, the two middle ones' carries kept) */
+    UCell al = a & HALF_MASK, ah = a >> HALF_BITS, bl = b & HALF_MASK, bh = b >> HALF_BITS;
+    UCell ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
+    UCell mid = (ll >> HALF_BITS) + (lh & HALF_MASK) + (hl & HALF_MASK);
+    Wide w = {(ll & HALF_MASK) | mid << HALF_BITS, hh + (lh >> HALF_BITS) + (hl >> HALF_BITS) + (mid >> HALF_BITS)};
+
+    return w;
+}
+static UCell wide_div(Wide d, UCell u, UCell *rem) {   /* d / u, d.hi < u (a bit of the quotient at a time) */
+    UCell r = d.hi, q = 0;
+    int i;
+
+    for (i = (int)CELL_BITS - 1; i >= 0; i--) {
+        UCell over = r >> (CELL_BITS - 1);   /* (the bit shifted out: r is then past u whatever is left) */
+
+        r = r << 1 | ((d.lo >> i) & 1);
+        if (over || r >= u) {
+            r -= u;
+            q |= (UCell)1 << i;
+        }
+    }
+    *rem = r;
+    return q;
+}
+#endif
+static UCell magnitude(Cell x) { return x < 0 ? 0 - (UCell)x : (UCell)x; }
+
+PRIM(p_muldiv) {   /* a * b / c with a wide intermediate (the product can't overflow), toward zero as C's / */
+    Cell c = POP(), b = POP(), a = POP();
+    UCell u = magnitude(divisor(f, c)), q, rem;
+    Wide p = wide_mul(magnitude(a), magnitude(b));
+
+    p.hi %= u;   /* (a quotient too large for a cell wraps: its low cell is all that is asked) */
+    q = wide_div(p, u, &rem);
+    PUSH((Cell)(((a < 0) != (b < 0)) != (c < 0) ? 0 - q : q));
 }
 /* unsigned, and twice a cell wide (a double: its low cell, its high cell over it - Forth's order) */
 PRIM(p_udiv) { UCell b = (UCell)divisor(f, POP()), a = (UCell)POP(); PUSH((Cell)(a / b)); }   /* u/ ( u1 u2 -- q ) */
@@ -1743,29 +1793,35 @@ PRIM(p_udivmod) {   /* u/mod ( u1 u2 -- r q ) */
     PUSH((Cell)(a % b));
     PUSH((Cell)(a / b));
 }
-static void push_double(Forth *f, unsigned __int128 d) {
-    PUSH((Cell)(UCell)d);
-    PUSH((Cell)(UCell)(d >> CELL_BITS));
+static void push_double(Forth *f, Wide d) {
+    PUSH((Cell)d.lo);
+    PUSH((Cell)d.hi);
 }
 PRIM(p_umstar) {   /* um* ( u1 u2 -- lo hi ) */
     UCell b = (UCell)POP(), a = (UCell)POP();
 
-    push_double(f, (unsigned __int128)a * b);
+    push_double(f, wide_mul(a, b));
 }
 PRIM(p_mstar) {   /* m* ( n1 n2 -- lo hi ) */
     Cell b = POP(), a = POP();
+    Wide p = wide_mul((UCell)a, (UCell)b);
 
-    push_double(f, (unsigned __int128)((__int128)a * b));
+    /* (the unsigned product of the two's complements: a negative one counted 2^64 too many of the other) */
+    p.hi -= (a < 0 ? (UCell)b : 0) + (b < 0 ? (UCell)a : 0);
+    push_double(f, p);
 }
 PRIM(p_umdivmod) {   /* um/mod ( lo hi u -- r q ) a quotient past a cell is an error */
-    UCell u = (UCell)divisor(f, POP()), hi = (UCell)POP(), lo = (UCell)POP();
-    unsigned __int128 d = (unsigned __int128)hi << CELL_BITS | lo;
+    UCell u = (UCell)divisor(f, POP()), q, rem;
+    Wide d;
 
-    if (hi >= u) {
+    d.hi = (UCell)POP();
+    d.lo = (UCell)POP();
+    if (d.hi >= u) {
         forth_error(f, "um/mod: the quotient doesn't fit a cell");
     }
-    PUSH((Cell)(UCell)(d % u));
-    PUSH((Cell)(UCell)(d / u));
+    q = wide_div(d, u, &rem);
+    PUSH((Cell)rem);
+    PUSH((Cell)q);
 }
 PRIM(p_negate) { Cell *s = top(f, 1); *s = (Cell)(0 - (UCell)*s); }
 PRIM(p_abs) { Cell *s = top(f, 1); if (*s < 0) *s = (Cell)(0 - (UCell)*s); }
@@ -1803,7 +1859,7 @@ void forth_guard(Forth *f, const void *start, size_t n, size_t span, const char 
 
 #ifndef NDEBUG
 static void guard_check(Forth *f, Cell a, size_t size) {
-    const uint8_t *p = (const uint8_t *)a;
+    const uint8_t *p = (const uint8_t *)(uintptr_t)a;
     int lo = 0, hi = f->nguards - 1, at = -1;
 
     if (f->nguards == 0 || (p >= f->mem && p < f->end)) {   /* (the dictionary's: variables, the most) */
@@ -1840,7 +1896,7 @@ static void *addr(Forth *f, Cell a) {
     if (FORTH_IS_REF(a)) {
         forth_error(f, "an object where an address belongs (`string` gives a string's address, `b-data` a buffer's)");
     }
-    return (void *)a;
+    return (void *)(uintptr_t)a;
 }
 /* an address the scripts reach size bytes at */
 static void *addr_n(Forth *f, Cell a, size_t size) {
@@ -1935,7 +1991,7 @@ PRIM(p_fill) {   /* ( addr n byte -- ) */
 }
 PRIM(p_cells) { Cell *s = top(f, 1); *s = (Cell)((UCell)*s * sizeof(Cell)); }   /* (wrapping, as `*` does) */
 PRIM(p_floats) { Cell *s = top(f, 1); *s = (Cell)((UCell)*s * sizeof(Float)); }
-PRIM(p_here) { align_here(f); PUSH(f->here); }
+PRIM(p_here) { align_here(f); PUSH_PTR(f->here); }
 PRIM(p_allot) {   /* ( n -- ) a negative n gives space back, down to the dictionary's start */
     Cell n = POP();
 
@@ -2004,8 +2060,8 @@ PRIM(p_3stof) {   /* ( x y z -- ) ( F: -- x y z ) a point to the float stack */
 }
 /* a float as a cell: truncated toward zero; one too large for a cell is the largest (the smallest), not-a-number 0
  * (C defines none of these: done here) */
-#define CELL_MAX INTPTR_MAX
-#define CELL_MIN INTPTR_MIN
+#define CELL_MAX INT64_MAX
+#define CELL_MIN INT64_MIN
 #define CELL_RANGE 0x1p63   /* the first float past the largest cell: -CELL_RANGE is the smallest cell itself */
 _Static_assert(sizeof(Cell) * CHAR_BIT == 64, "CELL_RANGE is a 64-bit cell's");
 static Cell float_to_cell(Float x) {
@@ -2089,8 +2145,8 @@ PRIM(p_type) {
 PRIM(p_cr) { forth_type(f, "\n", 1); }
 PRIM(p_space) { forth_type(f, " ", 1); }
 PRIM(p_spaces) { Cell n = POP(); while (n-- > 0) forth_type(f, " ", 1); }
-PRIM(p_base) { PUSH(&task_sys(f, f->t)->base); }   /* (each task's own: another's `hex` changes none of its numbers) */
-PRIM(p_state) { PUSH(&f->compiling); }
+PRIM(p_base) { PUSH_PTR(&task_sys(f, f->t)->base); }   /* (each task's own: another's `hex` changes none of its numbers) */
+PRIM(p_state) { PUSH_PTR(&f->compiling); }
 
 /* ---- the outer interpreter: parsing ---- */
 
@@ -2202,7 +2258,7 @@ static int parse_int(Forth *f, const char *s, size_t n, Cell *out) {
         if (d >= base) {
             return 0;
         }
-        if (v > (UINTPTR_MAX - (UCell)d) / (UCell)base) {
+        if (v > (UINT64_MAX - (UCell)d) / (UCell)base) {
             overflow = 1;
         }
         v = v * (UCell)base + (UCell)d;
@@ -2249,11 +2305,11 @@ const char *forth_parse_name(Forth *f, size_t *len) {
 }
 
 void forth_compile_word(Forth *f, Word *w) {
-    comma(f, (Cell)w);
+    comma(f, (Cell)(uintptr_t)w);
 }
 
 void forth_compile_literal(Forth *f, Cell x) {
-    comma(f, (Cell)f->w_lit);
+    comma(f, (Cell)(uintptr_t)f->w_lit);
     comma(f, x);
 }
 
@@ -2268,7 +2324,7 @@ static int compile_local(Forth *f, const char *s, size_t n, int store) {
     int k = local_index(f, s, n), level, j;
 
     if (k >= 0) {
-        comma(f, (Cell)(l->is_float[k] ? (store ? f->w_flocal_store : f->w_flocal_fetch)
+        comma(f, (Cell)(uintptr_t)(l->is_float[k] ? (store ? f->w_flocal_store : f->w_flocal_fetch)
                                        : (store ? f->w_local_store : f->w_local_fetch)));
         comma(f, l->at[k]);
         return l->is_float[k] ? 2 : 1;
@@ -2281,7 +2337,7 @@ static int compile_local(Forth *f, const char *s, size_t n, int store) {
             for (j = level + 1; j < f->nlocals_saved; j++) {
                 f->locals_saved[j].captures = 1;
             }
-            comma(f, (Cell)(outer->is_float[k] ? (store ? f->w_fouter_store : f->w_fouter_fetch)
+            comma(f, (Cell)(uintptr_t)(outer->is_float[k] ? (store ? f->w_fouter_store : f->w_fouter_fetch)
                                                : (store ? f->w_outer_store : f->w_outer_fetch)));
             comma(f, f->nlocals_saved - level);
             comma(f, outer->at[k]);
@@ -2302,9 +2358,9 @@ static void leave_frame(Forth *f) {
         }
         align_here(f);
         l->exits[l->nexits++] = (Cell *)f->here;
-        comma(f, (Cell)f->w_unqframe);
+        comma(f, (Cell)(uintptr_t)f->w_unqframe);
     } else if (l->frame_size != NULL) {
-        comma(f, (Cell)f->w_unlocals);
+        comma(f, (Cell)(uintptr_t)f->w_unlocals);
     }
 }
 
@@ -2320,7 +2376,7 @@ static void quotation_made(Forth *f) {
     Word *q = f->unmade;
 
     f->unmade = NULL;
-    if (q != NULL && (const uint8_t *)f->unmade_end <= f->here && is_word(f, (Cell)q)) {   /* (still there) */
+    if (q != NULL && (const uint8_t *)f->unmade_end <= f->here && is_word(f, (Cell)(uintptr_t)q)) {   /* (still there) */
         forth_native_compile(f, q, f->unmade_end);
     }
 }
@@ -2418,7 +2474,7 @@ static void interpret(Forth *f, int bye_before) {   /* (bye_before: `bye` said b
             int kind = compile_local(f, t, m, 0);
 
             if (kind) {
-                comma(f, (Cell)forth_find(f, kind == 2 ? "f+" : "+", kind == 2 ? 2 : 1));
+                comma(f, (Cell)(uintptr_t)forth_find(f, kind == 2 ? "f+" : "+", kind == 2 ? 2 : 1));
                 compile_local(f, t, m, 1);
                 continue;
             }
@@ -2436,9 +2492,9 @@ static void interpret(Forth *f, int bye_before) {   /* (bye_before: `bye` said b
                     if (l->n > 0) {
                         forth_error(f, "jump: not from a word with locals");
                     }
-                    comma(f, (Cell)f->w_unlocals);   /* (a frame no {: made - a quotation's, run where it lies: left) */
+                    comma(f, (Cell)(uintptr_t)f->w_unlocals);   /* (a frame no {: made - a quotation's, run where it lies: left) */
                 } else if (l->quotation && l->cells > 0 && l->n == 0 && !l->captures) {
-                    comma(f, (Cell)f->w_unqframe);   /* (likewise: `;]` keeps the frame, for its cells) */
+                    comma(f, (Cell)(uintptr_t)f->w_unqframe);   /* (likewise: `;]` keeps the frame, for its cells) */
                 } else {
                     l->jumps = 1;
                 }
@@ -2469,7 +2525,7 @@ static void interpret(Forth *f, int bye_before) {   /* (bye_before: `bye` said b
                                    "(`postpone` it, then `,` them)", (int)n, s);
                 }
                 if (!compile_inline(f, w)) {
-                    comma(f, (Cell)w);
+                    comma(f, (Cell)(uintptr_t)w);
                 }
             } else {
                 if (w->flags & WORD_COMPILED_ONLY) {   /* (it would read the cells after it: there are none) */
@@ -2485,14 +2541,14 @@ static void interpret(Forth *f, int bye_before) {   /* (bye_before: `bye` said b
             }
         } else if (parse_int(f, s, n, &x)) {
             if (f->compiling) {
-                comma(f, (Cell)f->w_lit);
+                comma(f, (Cell)(uintptr_t)f->w_lit);
                 comma(f, x);
             } else {
                 PUSH(x);
             }
         } else if (parse_float(s, n, &fx)) {
             if (f->compiling) {
-                comma(f, (Cell)f->w_flit);
+                comma(f, (Cell)(uintptr_t)f->w_flit);
                 comma_float(f, fx);
             } else {
                 FPUSH(fx);
@@ -3098,13 +3154,13 @@ PRIM(p_locals_begin) {
         taken = l->n;
     }
     if (l->frame_size == NULL) {   /* the frame: its size patched as later {:s (and closures) add to it */
-        comma(f, (Cell)f->w_locals);
+        comma(f, (Cell)(uintptr_t)f->w_locals);
         l->frame_size = (Cell *)f->here;
         comma(f, 0);
     }
     *l->frame_size = l->cells;
     for (i = taken - 1; i >= first; i--) {   /* (the last named is on top) */
-        comma(f, (Cell)(l->is_float[i] ? f->w_flocal_store : f->w_local_store));
+        comma(f, (Cell)(uintptr_t)(l->is_float[i] ? f->w_flocal_store : f->w_local_store));
         comma(f, l->at[i]);
     }
 }
@@ -3113,11 +3169,11 @@ PRIM(p_semicolon) {
         forth_error(f, "; : %s not ended", f->nlocals_saved > 0 ? "a [:" : "an if, a begin or a do");
     }
     if (f->locals.frame_size != NULL) {
-        comma(f, (Cell)f->w_unlocals);
+        comma(f, (Cell)(uintptr_t)f->w_unlocals);
     }
     memset(&f->locals, 0, sizeof(f->locals));
     f->nquoted = 0;
-    comma(f, (Cell)f->w_exit);
+    comma(f, (Cell)(uintptr_t)f->w_exit);
     if (f->defining != NULL) {
         forth_check_definition(f, f->defining);
         if (f->defining->code == docol) {
@@ -3138,7 +3194,7 @@ PRIM(p_noname) {   /* :noname ( -- xt ) a definition without a name */
     f->declared.kind = EFFECT_UNKNOWN;
     f->declared_text[0] = 0;
     f->declared_given = 0;
-    PUSH(def);
+    PUSH_PTR(def);
     f->compiling = -1;
     memset(&f->locals, 0, sizeof(f->locals));
     f->nlocals_saved = 0;
@@ -3167,17 +3223,21 @@ PRIM(p_inside_definition) {
 static int in_code(Forth *f, Cell a) {   /* a cell of the code being compiled, before here */
     const uint8_t *lo = f->defining != NULL ? (const uint8_t *)f->defining->body : f->mem;
 
-    return (const uint8_t *)a >= lo && (const uint8_t *)a <= f->here && (UCell)a % sizeof(Cell) == 0;
+    return (const uint8_t *)(uintptr_t)a >= lo && (const uint8_t *)(uintptr_t)a <= f->here && (UCell)a % sizeof(Cell) == 0;
 }
 static _Noreturn void control_mismatch(Forth *f, const char *word) {
     forth_error(f, "%s: not after the word that begins it (an if, begin, do or of not ended, or ended by another's word)",
                 word);
 }
+/* the word laid down in the cell before the one at a (a branch's slot: the branch itself) */
+static const Word *word_before(Cell a) { return (const Word *)(uintptr_t)((const Cell *)(uintptr_t)a)[-1]; }
 PRIM(p_check_orig) {   /* (orig?) ( orig -- orig ) a forward branch's slot, not yet patched: then's */
     Cell a = *top(f, 1);
 
-    if (!in_code(f, a) || (const uint8_t *)a + sizeof(Cell) > f->here || (const uint8_t *)a < f->mem + sizeof(Cell) ||
-        *(Cell *)a != 0 || (((Word **)a)[-1] != f->w_branch && ((Word **)a)[-1] != f->w_0branch)) {
+    const uint8_t *at = (const uint8_t *)(uintptr_t)a;
+
+    if (!in_code(f, a) || at + sizeof(Cell) > f->here || at < f->mem + sizeof(Cell) || *(const Cell *)at != 0 ||
+        (word_before(a) != f->w_branch && word_before(a) != f->w_0branch)) {
         control_mismatch(f, "then");
     }
 }
@@ -3185,7 +3245,7 @@ PRIM(p_check_dest) {   /* (dest?) ( dest -- dest ) a place in the code being com
                         * instruction there (begin's), not a forward branch's slot, still 0 (if's, do's) */
     Cell a = *top(f, 1);
 
-    if (!in_code(f, a) || ((const uint8_t *)a < f->here && *(Cell *)a == 0)) {
+    if (!in_code(f, a) || ((const uint8_t *)(uintptr_t)a < f->here && *(Cell *)(uintptr_t)a == 0)) {
         control_mismatch(f, "again");
     }
 }
@@ -3193,36 +3253,36 @@ PRIM(p_check_do) {   /* (do?) ( slot start -- slot start ) a do's: loop's */
     Cell *t = top(f, 2), start = t[0], a = t[-1];
 
     if (!in_code(f, a) || start != (Cell)((UCell)a + sizeof(Cell)) || !in_code(f, start) ||
-        (const uint8_t *)a < f->mem + sizeof(Cell) || *(Cell *)a != 0 ||
-        (((Word **)a)[-1] != f->w_do && ((Word **)a)[-1] != f->w_qdo)) {
+        (const uint8_t *)(uintptr_t)a < f->mem + sizeof(Cell) || *(Cell *)(uintptr_t)a != 0 ||
+        (word_before(a) != f->w_do && word_before(a) != f->w_qdo)) {
         control_mismatch(f, "loop");
     }
 }
-PRIM(p_tick) { PUSH(parse_find(f, "'")); }
+PRIM(p_tick) { PUSH_PTR(parse_find(f, "'")); }
 PRIM(p_brackettick) {
-    comma(f, (Cell)f->w_lit);
-    comma(f, (Cell)parse_find(f, "[']"));
+    comma(f, (Cell)(uintptr_t)f->w_lit);
+    comma(f, (Cell)(uintptr_t)parse_find(f, "[']"));
 }
 PRIM(p_literal) {
-    comma(f, (Cell)f->w_lit);
+    comma(f, (Cell)(uintptr_t)f->w_lit);
     comma(f, POP());
 }
 PRIM(p_fliteral) {
-    comma(f, (Cell)f->w_flit);
+    comma(f, (Cell)(uintptr_t)f->w_flit);
     comma_float(f, FPOP());
 }
 PRIM(p_postpone) {   /* compile the next word's compile-time behaviour */
     Word *x = parse_find(f, "postpone");
 
     if (x->flags & WORD_IMMEDIATE) {
-        comma(f, (Cell)x);
+        comma(f, (Cell)(uintptr_t)x);
     } else {
-        comma(f, (Cell)f->w_lit);
-        comma(f, (Cell)x);
-        comma(f, (Cell)f->w_comma);
+        comma(f, (Cell)(uintptr_t)f->w_lit);
+        comma(f, (Cell)(uintptr_t)x);
+        comma(f, (Cell)(uintptr_t)f->w_comma);
     }
 }
-PRIM(p_recurse) { comma(f, (Cell)f->latest); }
+PRIM(p_recurse) { comma(f, (Cell)(uintptr_t)f->latest); }
 /* defer name: a word that runs another, chosen later (`' word is name`); body[0] its xt. It runs it as
  * `execute` does, not nested, so a call through it costs no frame (and a `jump` through it is a tail call). */
 #define DEFER_HOPS_MAX 64   /* deferred words set to deferred words, at most (more: set to each other, round and round) */
@@ -3246,7 +3306,7 @@ PRIM(p_defer) {
     const char *name = parse_name(f, &len, "defer");
 
     new_word(f, name, len, dodefer);
-    comma(f, (Cell)in_vocab(f->core, "noop", 4));
+    comma(f, (Cell)(uintptr_t)in_vocab(f->core, "noop", 4));
     f->deferred = f->latest;
     f->deferred_in = source(f);
     f->deferred_at = source(f)->pos;
@@ -3267,14 +3327,14 @@ static void doenum_name(Forth *f, Word *w) {
 
     for (i = 0; i < n; i++) {
         if (w->body[1 + 2 * i] == v) {
-            Word *c = (Word *)w->body[2 + 2 * i];
+            Word *c = (Word *)(uintptr_t)w->body[2 + 2 * i];
 
-            PUSH(c->name);
+            PUSH_PTR(c->name);
             PUSH(c->len);
             return;
         }
     }
-    PUSH("?");
+    PUSH_PTR("?");
     PUSH(1);
 }
 PRIM(p_enum) {
@@ -3323,7 +3383,7 @@ PRIM(p_enum) {
     comma(f, n);
     for (i = 0; i < n; i++) {
         comma(f, values[i]);
-        comma(f, (Cell)consts[i]);
+        comma(f, (Cell)(uintptr_t)consts[i]);
     }
 }
 /* strings: files  intro.sfd  menu.sfd  8 ending.sfd ;   a list of words as strings: `files ( i --
@@ -3334,7 +3394,7 @@ static void dostrings(Forth *f, Word *w) {
     Cell n = w->body[0], i = POP();
 
     if (i < 0 || i >= n || w->body[1 + 2 * i] == 0) {
-        PUSH("");
+        PUSH_PTR("");
         PUSH(0);
         return;
     }
@@ -3395,7 +3455,7 @@ PRIM(p_strings) {
             memcpy(dst, ss[i], lens[i]);
             dst[lens[i]] = 0;
         }
-        body[2 * i] = (Cell)dst;
+        body[2 * i] = (Cell)(uintptr_t)dst;
         body[2 * i + 1] = (Cell)lens[i];
     }
 }
@@ -3403,9 +3463,9 @@ PRIM(p_docompile) {   /* does> */
     if (f->locals.frame_size != NULL && !f->locals.quotation) {
         /* (the defining part's frame left: (does>) returns from it by what is on the return stack - with the frame
          *  there, a cell of it. The part after does> is code of its own: its locals its own.) */
-        comma(f, (Cell)f->w_unlocals);
+        comma(f, (Cell)(uintptr_t)f->w_unlocals);
     }
-    comma(f, (Cell)f->w_does);
+    comma(f, (Cell)(uintptr_t)f->w_does);
     if (!f->locals.quotation) {
         memset(&f->locals, 0, sizeof(f->locals));
         f->nquoted = 0;
@@ -3426,35 +3486,35 @@ PRIM(p_tobody) {
         forth_error(f, ">body: %s has no data (a primitive, or a colon definition): `to` and `is` take a value's, a "
                     "deferred word's", x->name);
     }
-    PUSH(x->body);
+    PUSH_PTR(x->body);
 }
-PRIM(p_latest) { PUSH(f->latest); }
+PRIM(p_latest) { PUSH_PTR(f->latest); }
 PRIM(p_find) {   /* ( addr len -- xt | 0 ) */
     Cell n = POP(), a = POP();
     size_t len;
     const char *s = string_arg(f, a, n, "find", &len);
 
-    PUSH(forth_find(f, s, len));
+    PUSH_PTR(forth_find(f, s, len));
 }
 PRIM(p_parse_line) {   /* ( "rest of the line" -- addr len ) */
     size_t len;
     const char *s = parse_until(f, '\n', &len);
 
     source(f)->line++;
-    PUSH(s);
+    PUSH_PTR(s);
     PUSH(len);
 }
 PRIM(p_parse_name) {   /* ( "name" -- addr len ) */
     size_t len;
     const char *s = parse_word(f, &len);
 
-    PUSH(s);
+    PUSH_PTR(s);
     PUSH(len);
 }
 
 /* strings and comments */
 static void compile_string(Forth *f, const char *s, size_t len) {
-    comma(f, (Cell)f->w_litstring);
+    comma(f, (Cell)(uintptr_t)f->w_litstring);
     comma(f, (Cell)len);
     memcpy(allot(f, len), s, len);
     align_here(f);
@@ -3469,7 +3529,7 @@ static void prompt_string(Forth *f, const char *word, const char *s, size_t len)
     }
     memcpy(buf, s, len);
     buf[len] = 0;
-    PUSH(buf);
+    PUSH_PTR(buf);
     PUSH(len);
 }
 PRIM(p_squote) {   /* s" text" ( -- addr len ) */
@@ -3552,9 +3612,9 @@ PRIM(p_quote) {
     size_t len = parse_escaped(f, buf, sizeof(buf), "\"");
 
     if (f->compiling) {
-        comma(f, (Cell)f->w_lit);
+        comma(f, (Cell)(uintptr_t)f->w_lit);
         comma(f, (Cell)forth_new_string_kept(f, buf, len));
-        comma(f, (Cell)f->w_string_copy);
+        comma(f, (Cell)(uintptr_t)f->w_string_copy);
     } else {
         PUSH(forth_new_string(f, buf, len));
     }
@@ -3565,7 +3625,7 @@ PRIM(p_dotquote) {   /* ." text" */
 
     if (f->compiling) {
         compile_string(f, s, len);
-        comma(f, (Cell)f->w_type);
+        comma(f, (Cell)(uintptr_t)f->w_type);
     } else {
         forth_type(f, s, len);
     }
@@ -3685,7 +3745,7 @@ PRIM(p_bracketchar) {
     size_t len;
     const char *s = parse_name(f, &len, "[char]");
 
-    comma(f, (Cell)f->w_lit);
+    comma(f, (Cell)(uintptr_t)f->w_lit);
     comma(f, (unsigned char)s[0]);
 }
 PRIM(p_include) {
@@ -4188,7 +4248,7 @@ static Word *as_word(Forth *f, Cell x) {
 
     for (v = f->vocabs; v != NULL; v = v->next) {
         for (w = v->latest; w != NULL; w = w->link) {
-            if ((Cell)w == x) {
+            if ((Cell)(uintptr_t)w == x) {
                 return w;
             }
         }
@@ -4228,24 +4288,24 @@ static const char *see_inline(Forth *f, Cell *p, Cell *end, Word **qs, int n, si
             } else if (c[0] == 'Q' && len == 2) {   /* a quotation's call (a closure's: (closure-call) q) */
                 Word *want = qs[n - inlined[i].quotations + (c[1] - '0')];
 
-                if ((Word *)*q == f->w_closure_call) {
+                if ((Word *)(uintptr_t)*q == f->w_closure_call) {
                     q++;
                 }
-                ok = q < end && (Word *)*q == want;
+                ok = q < end && (Word *)(uintptr_t)*q == want;
                 q++;
             } else if (c[0] == '@' && len == 1) {   /* a branch's target: patched to past the code */
                 patch = q++;
             } else if (c[0] == '^' && len == 1) {   /* (one within the code: a walk's next turn, its end) */
                 q++;
             } else {
-                Word *x = (Word *)*q++;
+                Word *x = (Word *)(uintptr_t)*q++;
 
-                ok = is_word(f, (Cell)x) && x->len == len && memcmp(x->name, c, len) == 0;
+                ok = is_word(f, (Cell)(uintptr_t)x) && x->len == len && memcmp(x->name, c, len) == 0;
             }
             c += len;
             c += *c == ' ';
         }
-        if (ok && (patch == NULL || (Cell *)*patch == q)) {
+        if (ok && (patch == NULL || (Cell *)(uintptr_t)*patch == q)) {
             *cells = (size_t)(q - p);
             return inlined[i].name;
         }
@@ -4284,10 +4344,10 @@ static void see_code(Forth *f, Cell *p, Cell *end, int newline) {
     int nq = 0;
 
     while (p < end) {
-        Word *x = (Word *)*p++;
+        Word *x = (Word *)(uintptr_t)*p++;
 
-        if (!is_word(f, (Cell)x)) {   /* (a cell laid down by hand: shown as it was) */
-            forth_printf(f, "[ %s , ] ", format_number(f, (Cell)x, 0));
+        if (!is_word(f, (Cell)(uintptr_t)x)) {   /* (a cell laid down by hand: shown as it was) */
+            forth_printf(f, "[ %s , ] ", format_number(f, (Cell)(uintptr_t)x, 0));
             continue;
         }
         if (x == f->w_lit) {
@@ -4297,7 +4357,7 @@ static void see_code(Forth *f, Cell *p, Cell *end, int newline) {
 
             if (lw != NULL) {
                 forth_printf(f, "['] %s ", lw->name);
-            } else if (str != NULL && p + 1 < end && (Word *)p[1] == f->w_string_copy) {   /* (`" text"`'s) */
+            } else if (str != NULL && p + 1 < end && (Word *)(uintptr_t)p[1] == f->w_string_copy) {   /* (`" text"`'s) */
                 see_string(f, str, slen);
                 p++;
             } else {
@@ -4319,31 +4379,31 @@ static void see_code(Forth *f, Cell *p, Cell *end, int newline) {
             if (newline) {
                 forth_type(f, ";", 1);
             }
-        } else if (x->operands == 1 && x->len == 6 && memcmp(x->name, "branch", 6) == 0 && (Cell *)*p > p &&
+        } else if (x->operands == 1 && x->len == 6 && memcmp(x->name, "branch", 6) == 0 && (Cell *)(uintptr_t)*p > p &&
                    is_colon((Word *)(p + 1)) && ((Word *)(p + 1))->len == 0) {
             /* a quotation: a branch over a headless word, then the word as a literal (a closure's: 3 cells) - or,
              * a combinator compiled inline, its call where it stands */
             Word *q = (Word *)(p + 1);
-            Cell *after = (Cell *)*p;
+            Cell *after = (Cell *)(uintptr_t)*p;
             const char *inl;
             size_t cells;
 
             forth_type(f, "[: ", 3);
-            if (after + IN_PLACE_OPERANDS < end && (Word *)*after == f->w_in_place) {
+            if (after + IN_PLACE_OPERANDS < end && (Word *)(uintptr_t)*after == f->w_in_place) {
                 /* (a combinator laid round its code - lay_in_place: the code, the combinator, on past it all) */
-                see_code(f, q->body + 2, (Cell *)after[1], 0);
-                forth_printf(f, ";] %s ", ((Word *)after[2])->name);
-                p = (Cell *)after[3];
+                see_code(f, q->body + 2, (Cell *)(uintptr_t)after[1], 0);
+                forth_printf(f, ";] %s ", ((Word *)(uintptr_t)after[2])->name);
+                p = (Cell *)(uintptr_t)after[3];
                 nq = 0;
                 continue;
             }
             see_code(f, q->body + 2, after - 1, 0);   /* (its body after its frame, up to its exit) */
             forth_type(f, ";] ", 3);
             p = after;
-            if ((Word *)*p == f->w_lit && (Word *)p[1] == q) {
+            if ((Word *)(uintptr_t)*p == f->w_lit && (Word *)(uintptr_t)p[1] == q) {
                 p += 2;
                 nq = 0;
-            } else if ((Word *)*p == f->w_closure && (Word *)p[2] == q) {
+            } else if ((Word *)(uintptr_t)*p == f->w_closure && (Word *)(uintptr_t)p[2] == q) {
                 p += 3;
                 nq = 0;
             } else {   /* (no literal: a combinator compiled inline after it, or another quotation for it) */
@@ -4359,7 +4419,7 @@ static void see_code(Forth *f, Cell *p, Cell *end, int newline) {
                 }
             }
             continue;
-        } else if (x == f->w_unqframe && p < end && (Word *)*p == f->w_exit && p + 1 == end) {
+        } else if (x == f->w_unqframe && p < end && (Word *)(uintptr_t)*p == f->w_exit && p + 1 == end) {
             p++;   /* (a quotation's last exit) */
         } else if (x == f->w_unqframe || x == f->w_unlocals) {
             /* (a frame left as it exits: the exit says) */
@@ -4377,7 +4437,7 @@ static void see_code(Forth *f, Cell *p, Cell *end, int newline) {
             }
             p += 2;
         } else if (x->operands == 1) {
-            forth_printf(f, "%s(%+ld) ", x->name, (long)(((Cell *)*p - p) * (Cell)sizeof(Cell)));
+            forth_printf(f, "%s(%+ld) ", x->name, (long)(((Cell *)(uintptr_t)*p - p) * (Cell)sizeof(Cell)));
             p++;
         } else {
             forth_printf(f, "%s ", x->len > 0 ? x->name : "?");
@@ -4481,7 +4541,7 @@ PRIM(p_quote_begin) {
     Word *q;
 
     if (f->compiling) {
-        comma(f, (Cell)f->w_branch);   /* (the compiler's own: a word of the program's named branch was laid here) */
+        comma(f, (Cell)(uintptr_t)f->w_branch);   /* (the compiler's own: a word of the program's named branch was laid here) */
         comma(f, 0);
         slot = (Cell *)(f->here - sizeof(Cell));
     } else if (f->defining != NULL) {   /* (`[ [: ... ;] ]`: its header would land in the middle of the
@@ -4495,21 +4555,21 @@ PRIM(p_quote_begin) {
     mark_word(f, q);
     q->code = docol;
     q->vocab = f->m.current;
-    PUSH(slot);
-    PUSH(q);
+    PUSH_PTR(slot);
+    PUSH_PTR(q);
     f->compiling = -1;
     if (f->nlocals_saved == 4) {
         forth_error(f, "[: nested too deep");
     }
-    f->quote_saved[f->nlocals_saved][0] = (Cell)slot;
-    f->quote_saved[f->nlocals_saved][1] = (Cell)q;
+    f->quote_saved[f->nlocals_saved][0] = (Cell)(uintptr_t)slot;
+    f->quote_saved[f->nlocals_saved][1] = (Cell)(uintptr_t)q;
     f->top_sp_saved[f->nlocals_saved] = f->top_sp;
     f->locals_saved[f->nlocals_saved++] = f->locals;   /* (the word's locals aren't the quotation's) */
     memset(&f->locals, 0, sizeof(f->locals));
     f->locals.quotation = 1;
     f->nquoted = 0;
     f->top_sp = f->t->sp;
-    comma(f, (Cell)f->w_qframe);   /* (its frame: (nop1) at `;]` if it needs none) */
+    comma(f, (Cell)(uintptr_t)f->w_qframe);   /* (its frame: (nop1) at `;]` if it needs none) */
     f->locals.frame_size = (Cell *)f->here;
     comma(f, 0);
 }
@@ -4545,19 +4605,19 @@ PRIM(p_quote_end) {
         f->t->ds[f->t->sp - 2] != f->quote_saved[f->nlocals_saved - 1][0]) {
         forth_error(f, ";]: an if or a loop inside [: not ended, or the stack changed (as it compiled)");
     }
-    q = (Word *)POP();
-    slot = (Cell *)POP();
+    q = (Word *)(uintptr_t)POP();
+    slot = (Cell *)(uintptr_t)POP();
 
     leave_frame(f);
-    comma(f, (Cell)f->w_exit);
+    comma(f, (Cell)(uintptr_t)f->w_exit);
     f->quoting.tail = l->exits[l->nexits - 1];
     f->quoting.cells = l->cells;
     f->quoting.bare = l->all_bare ? ~(uint64_t)0 : l->bare;
     f->quoting.plain = l->nexits == 1 && !l->jumps;
     if (l->cells == 0 && !l->captures) {   /* no frame needed: none made, its exits plain */
-        l->frame_size[-1] = (Cell)f->w_nop1;
+        l->frame_size[-1] = (Cell)(uintptr_t)f->w_nop1;
         for (i = 0; i < l->nexits; i++) {
-            *l->exits[i] = (Cell)f->w_exit;
+            *l->exits[i] = (Cell)(uintptr_t)f->w_exit;
         }
     } else if (l->jumps) {
         forth_error(f, "jump: not from a quotation with locals (its own, or its word's)");
@@ -4577,10 +4637,10 @@ PRIM(p_quote_end) {
     }
     if (slot == NULL) {   /* at the prompt: the token */
         f->compiling = 0;
-        PUSH(q);
+        PUSH_PTR(q);
         return;
     }
-    *slot = (Cell)f->here;   /* inside a definition: jump here, then the token as a literal */
+    *slot = (Cell)(uintptr_t)f->here;   /* inside a definition: jump here, then the token as a literal */
     align_here(f);
     if (closure) {   /* (made in the frame around it as it is reached) */
         struct ForthLocals *o = &f->locals;
@@ -4592,13 +4652,13 @@ PRIM(p_quote_end) {
         o->cells += CLOSURE_CELLS;
         *o->frame_size = o->cells;
         quoted(f, (Cell *)f->here, q, 1, slot);
-        comma(f, (Cell)f->w_closure);
+        comma(f, (Cell)(uintptr_t)f->w_closure);
         comma(f, at);
-        comma(f, (Cell)q);
+        comma(f, (Cell)(uintptr_t)q);
     } else {
         quoted(f, (Cell *)f->here, q, 0, slot);
-        comma(f, (Cell)f->w_lit);
-        comma(f, (Cell)q);
+        comma(f, (Cell)(uintptr_t)f->w_lit);
+        comma(f, (Cell)(uintptr_t)q);
     }
 }
 
@@ -4607,13 +4667,13 @@ PRIM(p_quote_end) {
 
 static void call_quoted(Forth *f, int k) {
     if (f->quoted[k].closure) {
-        comma(f, (Cell)f->w_closure_call);
+        comma(f, (Cell)(uintptr_t)f->w_closure_call);
     }
-    comma(f, (Cell)f->quoted[k].q);
+    comma(f, (Cell)(uintptr_t)f->quoted[k].q);
 }
 
 /* (the core's word of that name: not one of the source's own that hides it) */
-static void lay(Forth *f, const char *name) { comma(f, (Cell)in_vocab(f->core, name, strlen(name))); }
+static void lay(Forth *f, const char *name) { comma(f, (Cell)(uintptr_t)in_vocab(f->core, name, strlen(name))); }
 
 /* a list's walk laid down in place of `[: q ;] each` (map, filter, reduce, find): the list, its length and the next
  * item's index kept on the return stack ((each-begin) ... (each-end)), so q runs on the stack as the word left it -
@@ -4633,29 +4693,29 @@ static void lay_walk(Forth *f, Word *w, int q) {
     if (w == f->w_reduce) {
         lay(f, "swap");
     }
-    comma(f, (Cell)f->w_each_begin);
+    comma(f, (Cell)(uintptr_t)f->w_each_begin);
     again = (Cell *)f->here;
-    comma(f, (Cell)f->w_each_next);
+    comma(f, (Cell)(uintptr_t)f->w_each_next);
     out = (Cell *)f->here;
     comma(f, 0);
     call_quoted(f, q);
     if (w == f->w_map) {
-        comma(f, (Cell)f->w_each_keep);
+        comma(f, (Cell)(uintptr_t)f->w_each_keep);
     }
     if (w == f->w_filter || w == f->w_find) {
-        comma(f, (Cell)f->w_0branch);
-        comma(f, (Cell)again);
+        comma(f, (Cell)(uintptr_t)f->w_0branch);
+        comma(f, (Cell)(uintptr_t)again);
     }
     if (w == f->w_filter) {
-        comma(f, (Cell)f->w_each_item);
-        comma(f, (Cell)f->w_each_keep);
+        comma(f, (Cell)(uintptr_t)f->w_each_item);
+        comma(f, (Cell)(uintptr_t)f->w_each_keep);
     }
     if (w != f->w_find) {
-        comma(f, (Cell)f->w_branch);
-        comma(f, (Cell)again);
+        comma(f, (Cell)(uintptr_t)f->w_branch);
+        comma(f, (Cell)(uintptr_t)again);
     }
-    *out = (Cell)f->here;
-    comma(f, (Cell)(w == f->w_find ? f->w_each_found : f->w_each_end));
+    *out = (Cell)(uintptr_t)f->here;
+    comma(f, (Cell)(uintptr_t)(w == f->w_find ? f->w_each_found : f->w_each_end));
     if (gathers) {
         lay(f, "r>"); lay(f, "r>"); lay(f, "(like-done)");
     }
@@ -4721,10 +4781,10 @@ static int place_ops(Forth *f, Cell *body, const Cell *tail, int base, int move,
     todo[ntodo++] = 0;
     while (ok && ntodo > 0) {
         for (i = todo[--ntodo]; ok && i < n && !seen[i]; ) {
-            Word *w = (Word *)body[i];
+            Word *w = (Word *)(uintptr_t)body[i];
             int operands;
 
-            if (!is_word(f, (Cell)w) || w == f->w_exit || w == f->w_does || w == f->w_jump || w == f->w_halt ||
+            if (!is_word(f, (Cell)(uintptr_t)w) || w == f->w_exit || w == f->w_does || w == f->w_jump || w == f->w_halt ||
                 w == f->w_closure || w == f->w_closure_call || w == f->w_qframe || w == f->w_unqframe ||
                 w == f->w_locals || w == f->w_unlocals || (operands = code_operands(f, w, &body[i])) < 0 ||
                 i + 1 + (size_t)operands > n) {
@@ -4744,7 +4804,7 @@ static int place_ops(Forth *f, Cell *body, const Cell *tail, int base, int move,
                 }
             }
             if (code_branches(f, w)) {
-                const Cell *to = (const Cell *)body[i + 1];
+                const Cell *to = (const Cell *)(uintptr_t)body[i + 1];
 
                 *branched = 1;
                 if (to < body || to > tail) {
@@ -4770,9 +4830,9 @@ static void lay_bare(Forth *f, uint64_t bare, int cells, int base) {
 
     for (j = 0; j < cells; j++) {
         if (bare >> j & 1) {
-            comma(f, (Cell)f->w_lit);
+            comma(f, (Cell)(uintptr_t)f->w_lit);
             comma(f, 0);
-            comma(f, (Cell)f->w_local_store);
+            comma(f, (Cell)(uintptr_t)f->w_local_store);
             comma(f, base + j);
         }
     }
@@ -4787,7 +4847,7 @@ static int in_place_only(Forth *f, const Word *w) {
                          w == f->w_map_index || w == f->w_find_index || w == f->w_with_scratch || w == f->w_build);
 }
 static void lay_local(Forth *f, int store, int at) {
-    comma(f, (Cell)(store ? f->w_local_store : f->w_local_fetch));
+    comma(f, (Cell)(uintptr_t)(store ? f->w_local_store : f->w_local_fetch));
     comma(f, at);
 }
 /* the combinator w laid round quotation k's code (above); 0 if it can't be - nothing laid, nothing changed */
@@ -4853,27 +4913,27 @@ static int lay_in_place(Forth *f, Word *w, int k) {
             lay(f, "0=");
         }
         if (keeps) {
-            comma(f, (Cell)f->w_each_keep);
+            comma(f, (Cell)(uintptr_t)f->w_each_keep);
         }
         if (tests) {
-            comma(f, (Cell)f->w_0branch);
+            comma(f, (Cell)(uintptr_t)f->w_0branch);
             to_again = (Cell *)f->here;
             comma(f, 0);
         }
         if (sifts) {
-            comma(f, (Cell)f->w_each_item);
-            comma(f, (Cell)f->w_each_keep);
+            comma(f, (Cell)(uintptr_t)f->w_each_item);
+            comma(f, (Cell)(uintptr_t)f->w_each_keep);
         }
         if (w == f->w_count) {   /* (one more it holds for - in the frame: q sees the stack as its caller left it) */
             lay_local(f, 0, at); lay(f, "1+"); lay_local(f, 1, at);
         }
         if (finds) {   /* (found: to the walk's end) */
-            comma(f, (Cell)f->w_branch);
+            comma(f, (Cell)(uintptr_t)f->w_branch);
             to_after = (Cell *)f->here;
             comma(f, 0);
         }
         again = (Cell *)f->here;
-        comma(f, (Cell)f->w_each_next);
+        comma(f, (Cell)(uintptr_t)f->w_each_next);
         out = (Cell *)f->here;
         comma(f, 0);
         if (counted && w != f->w_count) {   /* (the item's place given q, but find-index's; one more counted) */
@@ -4883,24 +4943,24 @@ static int lay_in_place(Forth *f, Word *w, int k) {
             lay_local(f, 0, at); lay(f, "1+"); lay_local(f, 1, at);
         }
         lay_bare(f, bare, cells, base);
-        comma(f, (Cell)f->w_branch);
-        comma(f, (Cell)body);
+        comma(f, (Cell)(uintptr_t)f->w_branch);
+        comma(f, (Cell)(uintptr_t)body);
         if (to_again != NULL) {
-            *to_again = (Cell)again;
+            *to_again = (Cell)(uintptr_t)again;
         }
     } else {   /* (on, to what comes after) */
-        comma(f, (Cell)f->w_branch);
+        comma(f, (Cell)(uintptr_t)f->w_branch);
         to_after = (Cell *)f->here;
         comma(f, 0);
     }
-    *slot = (Cell)f->here;   /* where the branch over q lands: what comes before it */
-    comma(f, (Cell)f->w_in_place);
-    comma(f, (Cell)tail);
-    comma(f, (Cell)w);
+    *slot = (Cell)(uintptr_t)f->here;   /* where the branch over q lands: what comes before it */
+    comma(f, (Cell)(uintptr_t)f->w_in_place);
+    comma(f, (Cell)(uintptr_t)tail);
+    comma(f, (Cell)(uintptr_t)w);
     to_end = (Cell *)f->here;
     comma(f, 0);
     if (frame_new) {   /* (as the first {: makes it) */
-        comma(f, (Cell)f->w_locals);
+        comma(f, (Cell)(uintptr_t)f->w_locals);
         o->frame_size = (Cell *)f->here;
         comma(f, 0);
     }
@@ -4915,16 +4975,16 @@ static int lay_in_place(Forth *f, Word *w, int k) {
             lay(f, "swap");
         }
         if (counted) {
-            comma(f, (Cell)f->w_lit); comma(f, 0); lay_local(f, 1, at);
+            comma(f, (Cell)(uintptr_t)f->w_lit); comma(f, 0); lay_local(f, 1, at);
         }
-        comma(f, (Cell)f->w_each_begin);
-        comma(f, (Cell)f->w_branch);
-        comma(f, (Cell)again);
-        *out = (Cell)f->here;   /* the walk over */
+        comma(f, (Cell)(uintptr_t)f->w_each_begin);
+        comma(f, (Cell)(uintptr_t)f->w_branch);
+        comma(f, (Cell)(uintptr_t)again);
+        *out = (Cell)(uintptr_t)f->here;   /* the walk over */
         if (to_after != NULL) {
-            *to_after = (Cell)f->here;
+            *to_after = (Cell)(uintptr_t)f->here;
         }
-        comma(f, (Cell)(finds ? f->w_each_found : f->w_each_end));
+        comma(f, (Cell)(uintptr_t)(finds ? f->w_each_found : f->w_each_end));
         if (keeps || sifts) {
             lay(f, "r>"); lay(f, "r>"); lay(f, "(like-done)");
         }
@@ -4936,30 +4996,30 @@ static int lay_in_place(Forth *f, Word *w, int k) {
                                                  * flagged word by (a `dup` after it, and the word wasn't checked) */
             Cell *done;
 
-            comma(f, (Cell)f->w_0branch);
+            comma(f, (Cell)(uintptr_t)f->w_0branch);
             skip = (Cell *)f->here;
             comma(f, 0);
             lay(f, "drop");
-            comma(f, (Cell)f->w_lit); comma(f, w == f->w_any ? -1 : 0);
-            comma(f, (Cell)f->w_branch);
+            comma(f, (Cell)(uintptr_t)f->w_lit); comma(f, w == f->w_any ? -1 : 0);
+            comma(f, (Cell)(uintptr_t)f->w_branch);
             done = (Cell *)f->here;
             comma(f, 0);
-            *skip = (Cell)f->here;
-            comma(f, (Cell)f->w_lit); comma(f, w == f->w_any ? 0 : -1);
-            *done = (Cell)f->here;
+            *skip = (Cell)(uintptr_t)f->here;
+            comma(f, (Cell)(uintptr_t)f->w_lit); comma(f, w == f->w_any ? 0 : -1);
+            *done = (Cell)(uintptr_t)f->here;
         } else if (w == f->w_find_index) {   /* ( x true | false ): its place - one was counted after it - or -1 */
             Cell *done;
 
-            comma(f, (Cell)f->w_0branch);
+            comma(f, (Cell)(uintptr_t)f->w_0branch);
             skip = (Cell *)f->here;
             comma(f, 0);
             lay(f, "drop"); lay_local(f, 0, at); lay(f, "1-");
-            comma(f, (Cell)f->w_branch);
+            comma(f, (Cell)(uintptr_t)f->w_branch);
             done = (Cell *)f->here;
             comma(f, 0);
-            *skip = (Cell)f->here;
-            comma(f, (Cell)f->w_lit); comma(f, -1);
-            *done = (Cell)f->here;
+            *skip = (Cell)(uintptr_t)f->here;
+            comma(f, (Cell)(uintptr_t)f->w_lit); comma(f, -1);
+            *done = (Cell)(uintptr_t)f->here;
         }
     } else {
         if (w == f->w_dip) {
@@ -4978,16 +5038,16 @@ static int lay_in_place(Forth *f, Word *w, int k) {
             if (w == f->w_unless) {
                 lay(f, "0=");
             }
-            comma(f, (Cell)f->w_0branch);
+            comma(f, (Cell)(uintptr_t)f->w_0branch);
             skip = (Cell *)f->here;
             comma(f, 0);
         }
         lay_bare(f, bare, cells, base);
-        comma(f, (Cell)f->w_branch);
-        comma(f, (Cell)body);
-        *to_after = (Cell)f->here;
+        comma(f, (Cell)(uintptr_t)f->w_branch);
+        comma(f, (Cell)(uintptr_t)body);
+        *to_after = (Cell)(uintptr_t)f->here;
         if (skip != NULL) {
-            *skip = (Cell)f->here;
+            *skip = (Cell)(uintptr_t)f->here;
         }
         if (w == f->w_dip || w == f->w_keep) {
             lay(f, "r>");
@@ -4999,7 +5059,7 @@ static int lay_in_place(Forth *f, Word *w, int k) {
             lay(f, "r>"); lay(f, "(build-close)");
         }
     }
-    *to_end = (Cell)f->here;
+    *to_end = (Cell)(uintptr_t)f->here;
     return 1;
 }
 
@@ -5055,11 +5115,11 @@ static int compile_inline(Forth *f, Word *w) {
         if (w == f->w_unless) {
             lay(f, "0=");
         }
-        comma(f, (Cell)f->w_0branch);
+        comma(f, (Cell)(uintptr_t)f->w_0branch);
         patch = (Cell *)f->here;
         comma(f, 0);
         call_quoted(f, first);
-        *patch = (Cell)f->here;
+        *patch = (Cell)(uintptr_t)f->here;
     }
     f->nquoted = 0;
     return 1;
@@ -5174,7 +5234,7 @@ static int catch_frame_push(Forth *f, Task *t, Word *x) {
     }
     c = &t->sys->catches[t->sys->ncatch++];
     *c = (struct ForthCatch){IP, t->sp, t->rp, t->fp, t->lp, t->nmarks, t->region, place_now(f),
-                             {(Cell)x, (Cell)f->w_catch_end}};
+                             {(Cell)(uintptr_t)x, (Cell)(uintptr_t)f->w_catch_end}};
     IP = c->code;
     return 1;
 }
@@ -5276,14 +5336,14 @@ PRIM(p_catch) {
     f->catch = prev;
     PUSH(0);
 }
-PRIM(p_version) { PUSH(CLANKFORTH_VERSION); PUSH(strlen(CLANKFORTH_VERSION)); }
+PRIM(p_version) { PUSH_PTR(CLANKFORTH_VERSION); PUSH(strlen(CLANKFORTH_VERSION)); }
 
 const char *forth_version(void) { return CLANKFORTH_VERSION; }
 
 PRIM(p_error_message) {   /* (the running task's last: another's error since, between its catch and this, isn't it) */
     const char *e = f->t != NULL && f->t->sys != NULL ? f->t->sys->error : f->error;
 
-    PUSH(e);
+    PUSH_PTR(e);
     PUSH(strlen(e));
 }
 /* a task-variable's word: the running task's cell of it (its number in its body) */
@@ -5293,7 +5353,7 @@ static void dotaskvar(Forth *f, Word *w) {
     if (i < 0 || i >= TASK_VARS) {
         forth_error(f, "task-variable %ld: none such (0 to %d)", (long)i, TASK_VARS - 1);
     }
-    PUSH(&task_sys(f, f->t)->vars[i]);
+    PUSH_PTR(&task_sys(f, f->t)->vars[i]);
 }
 /* (task-var) ( i -- addr ) the running task's cell of task-variable i (task-variable's words) */
 PRIM(p_task_var) {
@@ -5302,7 +5362,7 @@ PRIM(p_task_var) {
     if (i < 0 || i >= TASK_VARS) {
         forth_error(f, "task-variable %ld: none such (0 to %d)", (long)i, TASK_VARS - 1);
     }
-    PUSH(&task_sys(f, f->t)->vars[i]);
+    PUSH_PTR(&task_sys(f, f->t)->vars[i]);
 }
 /* (task-var-new) ( -- i ) the number of the task-variable `create` just made (latest): one of that name in its
  * vocabulary made before - defined again, a file reloaded - has its number again */
@@ -5335,11 +5395,11 @@ PRIM(p_n_to_str) {
     if (n < 0) {
         *--p = '-';
     }
-    PUSH(p);
+    PUSH_PTR(p);
     PUSH(end - p);
 }
-PRIM(p_text_buf) { PUSH(task_sys(f, f->t)->text); }      /* ($) ( -- addr ) the task's own $ string */
-PRIM(p_text_len) { PUSH(&task_sys(f, f->t)->text_n); }   /* ($len) ( -- addr ) its length */
+PRIM(p_text_buf) { PUSH_PTR(task_sys(f, f->t)->text); }      /* ($) ( -- addr ) the task's own $ string */
+PRIM(p_text_len) { PUSH_PTR(&task_sys(f, f->t)->text_n); }   /* ($len) ( -- addr ) its length */
 /* atomically ( xt -- ) xt run with no other handler of the node's between its words: a short look at, or change
  * to, what the node's actors share (a cache, a counter read and written). Run from C - as map-each's code is - so
  * no slice ends inside it, and nothing in it may wait. */
@@ -5459,8 +5519,8 @@ Task *forth_spawn(Forth *f, Word *w) {
     if (t == NULL) {
         forth_error(f, "start-task: out of memory");
     }
-    t->boot[0] = (Cell)w;
-    t->boot[1] = (Cell)f->w_halt;
+    t->boot[0] = (Cell)(uintptr_t)w;
+    t->boot[1] = (Cell)(uintptr_t)f->w_halt;
     t->ip = t->boot;
     t->state = TASK_READY;
     t->id = ++f->next_task_id;
@@ -5605,8 +5665,8 @@ void forth_task_start(Forth *f, Task *t, Word *w) {
     task_ends_run(f, t);
     task_reset(t);
     forth_native_task_reset(f, t);
-    t->boot[0] = (Cell)w;
-    t->boot[1] = (Cell)f->w_halt;
+    t->boot[0] = (Cell)(uintptr_t)w;
+    t->boot[1] = (Cell)(uintptr_t)f->w_halt;
     t->ip = t->boot;
     t->state = TASK_READY;
 }
@@ -5728,7 +5788,7 @@ Cell forth_frame_after(const Forth *f, Cell n) {
     if (n < 1) {
         n = 1;
     }
-    return n > INTPTR_MAX - f->frame ? INTPTR_MAX : f->frame + n;
+    return n > INT64_MAX - f->frame ? INT64_MAX : f->frame + n;
 }
 
 static void yield_check(Forth *f, const char *who) {
@@ -5801,8 +5861,8 @@ PRIM(p_restart) {   /* ( xt -- ) the running task starts over in xt: stacks empt
     Word *to = task_xt(f, POP(), "restart");
 
     yield_check(f, "restart");
-    f->t->boot[0] = (Cell)to;
-    f->t->boot[1] = (Cell)f->w_halt;
+    f->t->boot[0] = (Cell)(uintptr_t)to;
+    f->t->boot[1] = (Cell)(uintptr_t)f->w_halt;
     forth_regions_unwind(f, f->t, forth_actor_handler_region(f));   /* (a handler's: what it makes next is still
                                                                       * its actor's - not the program's, for ever) */
     task_reset(f->t);
