@@ -25,9 +25,16 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef CLANKFORTH_OPENSSL
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+#else
+/* built without OpenSSL (CLANKFORTH_OPENSSL=OFF): no connection is TLS's - a Conn's ssl and ctx stay NULL, and the
+ * tls- words say they are not in this build */
+typedef void SSL;
+typedef void SSL_CTX;
+#endif
 
 #ifdef _WIN32
 #ifndef _WIN32_WINNT
@@ -517,6 +524,7 @@ static void conn_free(Forth *f, Conn *c) {
     c->pending = NULL;
     c->pending_n = 0;
     c->lingering = c->held = 0;
+#ifdef CLANKFORTH_OPENSSL
     if (c->ssl != NULL) {
         if (c->tls_ready && !c->ended) {
             SSL_shutdown(c->ssl);   /* (its close_notify, as the socket takes it: not waited for) */
@@ -529,6 +537,7 @@ static void conn_free(Forth *f, Conn *c) {
         SSL_CTX_free(c->ctx);
         c->ctx = NULL;
     }
+#endif
     if (c->program != NULL) {   /* (its own hold let go: the loop's - N->started - kept till its end is told) */
         forth_program_kill(c->program);
         forth_program_drop(c->program);
@@ -1328,10 +1337,12 @@ static void conn_linger(Forth *f, Conn *c) {
         conn_free(f, c);
         return;
     }
+#ifdef CLANKFORTH_OPENSSL
     if (c->ssl != NULL && c->tls_ready) {
         SSL_shutdown(c->ssl);
         c->tls_ready = 0;   /* (said: not again when it is freed) */
     }
+#endif
     shutdown(c->sock, SHUT_WR);
     c->lingering = c->closing = 1;
     c->held = 0;
@@ -1781,6 +1792,7 @@ static VOID CALLBACK edge_seen(PVOID ctx, BOOLEAN timed_out) {
 #define IO_WAIT (-1)    /* conn_recv / conn_send: nothing now (the poll says when) */
 #define IO_FAILED (-2)  /* an error: the connection ended */
 
+#ifdef CLANKFORTH_OPENSSL
 /* the handshake taken on: 1 done, 0 not yet (OpenSSL waits to read, or to write), -1 failed (why kept: net-why) */
 static int tls_handshake(Conn *c) {
     int r = SSL_do_handshake(c->ssl), e;
@@ -1810,6 +1822,9 @@ static int tls_handshake(Conn *c) {
         return -1;
     }
 }
+#else
+static int tls_handshake(Conn *c) { (void)c; return -1; }   /* (never reached: no connection has an ssl) */
+#endif
 /* a TLS connection ready for its bytes: its handshake done (tls-connect's actor told net-connected as it is) - 0 if
  * not yet, or it failed (net-closed told) */
 static int tls_go(Forth *f, int slot) {
@@ -1828,6 +1843,7 @@ static int tls_go(Forth *f, int slot) {
     }
     return r > 0;
 }
+#ifdef CLANKFORTH_OPENSSL
 static long tls_result(Conn *c, int r) {   /* what SSL_read / SSL_write's r means */
     if (r > 0) {
         return r;
@@ -1839,15 +1855,18 @@ static long tls_result(Conn *c, int r) {   /* what SSL_read / SSL_write's r mean
     default: ERR_clear_error(); return IO_FAILED;
     }
 }
+#endif
 
 /* bytes read: how many, 0 the other end closed, IO_WAIT, IO_FAILED */
 static long conn_recv(Conn *c, uint8_t *buf, size_t n) {
     long got;
 
+#ifdef CLANKFORTH_OPENSSL
     if (c->ssl != NULL) {
         c->tls_want_write = 0;
         return tls_result(c, SSL_read(c->ssl, buf, n > INT32_MAX ? INT32_MAX : (int)n));
     }
+#endif
 #ifndef _WIN32
     if (c->plain) {   /* (a device's: read, as a file's) */
         got = (long)read(c->sock, buf, n > INT32_MAX ? INT32_MAX : n);
@@ -1863,6 +1882,7 @@ static long conn_recv(Conn *c, uint8_t *buf, size_t n) {
 static long conn_send(Conn *c, const uint8_t *buf, size_t n) {
     long sent;
 
+#ifdef CLANKFORTH_OPENSSL
     if (c->ssl != NULL) {
         long r;
 
@@ -1873,6 +1893,7 @@ static long conn_send(Conn *c, const uint8_t *buf, size_t n) {
         r = tls_result(c, SSL_write(c->ssl, buf, n > INT32_MAX ? INT32_MAX : (int)n));
         return r == 0 ? IO_FAILED : r;
     }
+#endif
 #ifndef _WIN32
     if (c->plain) {
         sent = (long)write(c->sock, buf, n > INT32_MAX ? INT32_MAX : n);
@@ -2104,6 +2125,7 @@ static void accepted(Forth *f, int slot, Sock s, const struct sockaddr_storage *
         repl_session(f, c);
         return;
     }
+#ifdef CLANKFORTH_OPENSSL
     if (N->conns[slot].ctx != NULL) {   /* (a TLS listener's: the handshake as the client's bytes come) */
         SSL *ssl = SSL_new(N->conns[slot].ctx);
 
@@ -2116,6 +2138,7 @@ static void accepted(Forth *f, int slot, Sock s, const struct sockaddr_storage *
         SSL_set_accept_state(ssl);
         N->conns[c].ssl = ssl;
     }
+#endif
     tell(f, N->conns[c].owner, N->k_accepted, conn_handle(N, slot), conn_handle(N, c), 2);
 }
 static void accept_all(Forth *f, int slot) {
@@ -2272,9 +2295,11 @@ static void connect_done(Forth *f, int slot) {
             unpolled(N, c);   /* (another socket: asked about anew) */
             sock_close(c->sock);
             c->sock = s;
+#ifdef CLANKFORTH_OPENSSL
             if (c->ssl != NULL) {
                 SSL_set_fd(c->ssl, (int)s);
             }
+#endif
             return;   /* (the poll says how this one goes) */
         }
     }
@@ -2601,6 +2626,17 @@ static void p_serve(Forth *f, Word *w) {
 
 /* ---- TLS ---- */
 
+#ifndef CLANKFORTH_OPENSSL
+static void p_no_tls(Forth *f, Word *w) {   /* (each tls- word, in a build without OpenSSL) */
+    forth_error(f, "%s is not in this build (CLANKFORTH_OPENSSL=OFF)", w->name);
+}
+#define p_tls_listen p_no_tls
+#define p_tls_listen_on p_no_tls
+#define p_tls_connect p_no_tls
+#define p_tls_connect_as p_no_tls
+#define p_tls_ca p_no_tls
+#define p_tls_record_max p_no_tls
+#else
 static void tls_fail(Forth *f, SSL_CTX *ctx, const char *word, const char *what) {
     char why[TLS_ERROR_BYTES];
 
@@ -2831,6 +2867,7 @@ static void p_tls_connect_as(Forth *f, Word *w) {
     (void)w;
     tls_connect(f, a, n, port, na, nn, aa, an, "tls-connect-as");
 }
+#endif
 
 void forth_net_free(Forth *f) {
     int i;
@@ -2889,7 +2926,9 @@ void forth_net_free(Forth *f) {
         close(N->spare);
     }
 #endif
+#ifdef CLANKFORTH_OPENSSL
     SSL_CTX_free(N->client_ctx);
+#endif
     free(N->conns);
     free(N->tend);
     free(N->timers);

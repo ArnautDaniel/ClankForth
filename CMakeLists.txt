@@ -30,18 +30,33 @@ clankforth_embed("${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c" "${CMAKE_CURRENT_
                  "${CMAKE_CURRENT_SOURCE_DIR}/basis")
 
 # the Forth system: forth.h, the actor kernel (actors.h), and the tool's main for hosts' own tools (forth_tool_main).
-# One build, on Linux (epoll) and Windows (a completion port), x86-64 and ARM64: OpenSSL (TLS, and crypto's work),
-# zlib (compression), POSIX threads and - the clankforth program's - mimalloc, each required; SQLite built in.
+# On Linux (epoll) and Windows (a completion port), x86-64 and ARM64, with POSIX threads. Everything is in by default:
+# OpenSSL (TLS, and crypto's work), zlib (compression), SQLite (built in), the c vocabulary and - the clankforth
+# program's - mimalloc. A part a system has no use for, or no library for, is left out by its option: its vocabulary
+# then says so where a script asks for it (forth.c: left_out), and the tests that need it are skipped.
+option(CLANKFORTH_OPENSSL "the crypto vocabulary and TLS connections (OpenSSL)" ON)
+option(CLANKFORTH_ZLIB "the compression vocabulary (zlib)" ON)
+option(CLANKFORTH_SQLITE "the sqlite vocabulary (SQLite, built in)" ON)
+option(CLANKFORTH_FOREIGN "the c vocabulary: C libraries loaded as a program runs (dlopen)" ON)
+option(CLANKFORTH_MIMALLOC "mimalloc as the clankforth program's malloc (Linux)" ON)
 if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
     message(FATAL_ERROR "ClankForth builds on Linux and Windows")
 endif()
-add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/devices.c src/foreign.c src/crypto.c src/compress.c src/sqlite.c src/tool.c
+add_library(clankforth STATIC src/forth.c src/objects.c src/effects.c src/actors.c src/native.c src/nodes.c src/supervisor.c src/jobs.c src/system.c src/net.c src/devices.c src/tool.c
             "${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c")
 target_include_directories(clankforth PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-find_package(OpenSSL REQUIRED)
-target_link_libraries(clankforth PUBLIC OpenSSL::SSL OpenSSL::Crypto)
-find_package(ZLIB REQUIRED)
-target_link_libraries(clankforth PUBLIC ZLIB::ZLIB)
+if(CLANKFORTH_OPENSSL)
+    find_package(OpenSSL REQUIRED)
+    target_sources(clankforth PRIVATE src/crypto.c)
+    target_compile_definitions(clankforth PRIVATE CLANKFORTH_OPENSSL=1)
+    target_link_libraries(clankforth PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+endif()
+if(CLANKFORTH_ZLIB)
+    find_package(ZLIB REQUIRED)
+    target_sources(clankforth PRIVATE src/compress.c)
+    target_compile_definitions(clankforth PRIVATE CLANKFORTH_ZLIB=1)
+    target_link_libraries(clankforth PUBLIC ZLIB::ZLIB)
+endif()
 target_link_libraries(clankforth PUBLIC m)
 # nodes (src/nodes.c), the worker pool (src/jobs.c): POSIX threads (MinGW's too)
 find_package(Threads REQUIRED)
@@ -49,26 +64,33 @@ target_link_libraries(clankforth PUBLIC Threads::Threads)
 if(WIN32)   # (net.c: Winsock)
     target_link_libraries(clankforth PUBLIC ws2_32)
 endif()
-# the sqlite words (src/sqlite.c): SQLite itself, its amalgamation built in (third_party/sqlite: the version pinned,
-# the same on every platform - no system's older one). Its own C, not ours: our warnings are not asked of it, and it
-# is optimized in a debug build too (unoptimized, a query takes several times as long).
-add_library(clankforth-sqlite OBJECT third_party/sqlite/sqlite3.c)
-target_include_directories(clankforth-sqlite PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite")
-# (threads: each connection used by one thread at a time - the pool's - so multi-thread mode; no extensions loaded
-# from files - a script loads C by the c vocabulary, said so; no shared cache; double-quoted text is an identifier,
-# never a string; foreign keys enforced; WAL's commits not synced each - durable at its checkpoints)
-target_compile_definitions(clankforth-sqlite PRIVATE SQLITE_THREADSAFE=2 SQLITE_OMIT_LOAD_EXTENSION=1
-    SQLITE_OMIT_SHARED_CACHE=1 SQLITE_OMIT_DEPRECATED=1 SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0
-    SQLITE_DEFAULT_FOREIGN_KEYS=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_LIKE_DOESNT_MATCH_BLOBS=1
-    SQLITE_ENABLE_FTS5=1 SQLITE_ENABLE_MATH_FUNCTIONS=1)
-set_target_properties(clankforth-sqlite PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(clankforth-sqlite PRIVATE -w $<$<OR:$<CONFIG:Debug>,$<CONFIG:>>:-O2>)
+if(CLANKFORTH_SQLITE)
+    # the sqlite words (src/sqlite.c): SQLite itself, its amalgamation built in (third_party/sqlite: the version pinned,
+    # the same on every platform - no system's older one). Its own C, not ours: our warnings are not asked of it, and it
+    # is optimized in a debug build too (unoptimized, a query takes several times as long).
+    add_library(clankforth-sqlite OBJECT third_party/sqlite/sqlite3.c)
+    target_include_directories(clankforth-sqlite PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite")
+    # (threads: each connection used by one thread at a time - the pool's - so multi-thread mode; no extensions loaded
+    # from files - a script loads C by the c vocabulary, said so; no shared cache; double-quoted text is an identifier,
+    # never a string; foreign keys enforced; WAL's commits not synced each - durable at its checkpoints)
+    target_compile_definitions(clankforth-sqlite PRIVATE SQLITE_THREADSAFE=2 SQLITE_OMIT_LOAD_EXTENSION=1
+        SQLITE_OMIT_SHARED_CACHE=1 SQLITE_OMIT_DEPRECATED=1 SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0
+        SQLITE_DEFAULT_FOREIGN_KEYS=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_LIKE_DOESNT_MATCH_BLOBS=1
+        SQLITE_ENABLE_FTS5=1 SQLITE_ENABLE_MATH_FUNCTIONS=1)
+    set_target_properties(clankforth-sqlite PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(clankforth-sqlite PRIVATE -w $<$<OR:$<CONFIG:Debug>,$<CONFIG:>>:-O2>)
+    endif()
+    target_sources(clankforth PRIVATE src/sqlite.c $<TARGET_OBJECTS:clankforth-sqlite>)
+    target_compile_definitions(clankforth PRIVATE CLANKFORTH_SQLITE=1)
+    target_include_directories(clankforth PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite")
 endif()
-target_sources(clankforth PRIVATE $<TARGET_OBJECTS:clankforth-sqlite>)
-target_include_directories(clankforth PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite")
 # the c vocabulary (src/foreign.c): C libraries loaded as a program runs (dlopen; LoadLibrary on Windows)
-target_link_libraries(clankforth PUBLIC ${CMAKE_DL_LIBS})
+if(CLANKFORTH_FOREIGN)
+    target_sources(clankforth PRIVATE src/foreign.c)
+    target_compile_definitions(clankforth PRIVATE CLANKFORTH_FOREIGN=1)
+    target_link_libraries(clankforth PUBLIC ${CMAKE_DL_LIBS})
+endif()
 set_target_properties(clankforth PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(clankforth PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -105,7 +127,7 @@ target_link_libraries(clankforth-tool PRIVATE clankforth)
 # are made and let go by the thousand a second (the work queue's pages: 6% fewer instructions, 8% less memory at its
 # peak). The program's only: a host linking the library keeps its own allocator. Not with the sanitizers or the
 # fuzzers (their own malloc is what they watch with); not on Windows (MinGW's malloc isn't replaced by linking it).
-if(NOT WIN32 AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize" AND NOT CLANKFORTH_FUZZ)
+if(CLANKFORTH_MIMALLOC AND NOT WIN32 AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize" AND NOT CLANKFORTH_FUZZ)
     find_package(mimalloc CONFIG REQUIRED)
     target_link_libraries(clankforth-tool PRIVATE mimalloc)
 endif()
@@ -143,10 +165,29 @@ if(CLANKFORTH_TESTS)
     set_tests_properties(bye_mid_file PROPERTIES PASS_REGULAR_EXPRESSION "bye next" FAIL_REGULAR_EXPRESSION "after bye")
     # long-lived live pages - events, timers, a watched collection - for SOAK_SECONDS (5 here; hours before a release)
     add_test(NAME soak_live COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/soak_live.fs")
-    add_library(clanktest SHARED tests/foreign/clanktest.c)   # (for tests/test_c.fs to load: beside the tool)
+    if(CLANKFORTH_FOREIGN)
+        add_library(clanktest SHARED tests/foreign/clanktest.c)   # (for tests/test_c.fs to load: beside the tool)
+    endif()
     add_executable(host_call tests/host_call.c)   # (the host's side, from C: forth_call from a primitive)
     target_link_libraries(host_call PRIVATE clankforth)
     add_test(NAME host_call COMMAND host_call)
+    # a test that asks for a part this build leaves out (an option OFF) is skipped, not failed: forth.c's left_out
+    # says "is not in this build", which no test says in a build with everything
+    get_property(CLANKFORTH_ALL_TESTS DIRECTORY PROPERTY TESTS)
+    set_tests_properties(${CLANKFORTH_ALL_TESTS} PROPERTIES SKIP_REGULAR_EXPRESSION "is not in this build")
+    # ... and each part left out says so, by its option's name (tests/left_out: a script that asks for it)
+    function(clankforth_left_out option script says)
+        if(NOT ${option})
+            add_test(NAME left_out_${script} COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/left_out/no_${script}.fs")
+            set_tests_properties(left_out_${script} PROPERTIES PASS_REGULAR_EXPRESSION "${says} \\(?${option}=OFF")
+        endif()
+    endfunction()
+    clankforth_left_out(CLANKFORTH_OPENSSL crypto "USING: crypto is not in this build")
+    clankforth_left_out(CLANKFORTH_OPENSSL tls "tls-connect is not in this build")
+    clankforth_left_out(CLANKFORTH_ZLIB compression "USING: compression is not in this build")
+    clankforth_left_out(CLANKFORTH_ZLIB qualified "compression is not in this build:")
+    clankforth_left_out(CLANKFORTH_SQLITE sqlite "USING: sqlite is not in this build")
+    clankforth_left_out(CLANKFORTH_FOREIGN c "USING: c is not in this build")
 endif()
 
 # a fuzzer over forth_eval (tests/fuzz_eval.c): clang's libFuzzer, with the sanitizers

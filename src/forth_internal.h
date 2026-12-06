@@ -437,8 +437,20 @@ void forth_native_init(Forth *f);
 void forth_native_free(Forth *f);
 void forth_native_words(Forth *f);
 void forth_native_bind(Forth *f);   /* its words written in line, found by name (again after the prelude) */
+/* (the parts a build may leave out - CMakeLists.txt's options: left out, its words are not there and its vocabulary
+ * says so where a script asks for it - forth.c's left_out) */
+#ifdef CLANKFORTH_OPENSSL
 void forth_crypto_words(Forth *f);   /* (crypto.c's: the crypto vocabulary) */
+#else
+static inline void forth_crypto_words(Forth *f) { (void)f; }
+#endif
+/* a CRC-32 carried on over more bytes (0 to begin): zlib's (compress.c) - without zlib forth.c's own, by a table */
+uint32_t forth_crc32(uint32_t crc, const uint8_t *p, size_t n);
+#ifdef CLANKFORTH_ZLIB
 void forth_compress_words(Forth *f);   /* (compress.c's: the compression vocabulary) */
+#else
+static inline void forth_compress_words(Forth *f) { (void)f; }
+#endif
 void forth_native_compile(Forth *f, Word *w, const Cell *end);   /* w's threaded code (to end): machine code too */
 void forth_donative(Forth *f, Word *w);   /* the code field of a word with machine code */
 /* a word defined again (forth.c's forwarding): machine code calling `old` goes on to `to` (which has machine code);
@@ -625,7 +637,11 @@ void forth_net_free(Forth *f);   /* (forth_free) */
 void forth_net_orphaned(Forth *f, int first);   /* an actor gone: its connections (the list from first) closed */
 int *forth_actor_conns(Forth *f, int id);       /* actors.c: where net.c keeps the first of an actor's connections
                                                  * (its slot and one; 0 none) - NULL: no such actor */
+#ifdef CLANKFORTH_FOREIGN
 void forth_foreign_free(Forth *f);   /* (forth_free): foreign.c's table of libraries (they stay open) */
+#else
+static inline void forth_foreign_free(Forth *f) { (void)f; }
+#endif
 void forth_system_free(Forth *f);   /* (forth_free): the files the scripts left open closed */
 /* (system.c's, for the loops: serve's, a node's) the process told to stop; this Forth has on-shutdown words; run them
  * (once); how long the main loop waits for the nodes draining */
@@ -659,8 +675,16 @@ void forth_net_handed(long port, uintptr_t handed);
 void forth_node_from_link(int number, const void *packet, size_t n);
 void forth_node_joined(int number);
 void forth_node_gone(int number);
-void forth_secure_random(Forth *f, uint8_t *buf, size_t n);   /* crypto.c: the system's secure random bytes */
+/* the system's secure random bytes: OpenSSL's (crypto.c); without it the system's own (system.c) */
+void forth_secure_random(Forth *f, uint8_t *buf, size_t n);
+#ifdef CLANKFORTH_OPENSSL
 int forth_hmac_sha256(const uint8_t *key, size_t key_n, const uint8_t *msg, size_t n, uint8_t *out);   /* crypto.c */
+#else   /* (no MAC: supervisor.c's as-nodes, the one that asks, says it is not in this build before it would) */
+static inline int forth_hmac_sha256(const uint8_t *key, size_t key_n, const uint8_t *msg, size_t n, uint8_t *out) {
+    (void)key, (void)key_n, (void)msg, (void)n, (void)out;
+    return 0;
+}
+#endif
 int forth_shutdown_hooked(Forth *f);
 void forth_shutdown_run(Forth *f);
 long forth_shutdown_grace(void);
@@ -749,7 +773,11 @@ void forth_map_put_text(Forth *f, Cell m, const char *key, size_t len, Cell valu
 int forth_map_next(Forth *f, Cell m, Cell *i, const char **text, size_t *len, Cell *key, Cell *value);
 int forth_tuple_slot1(Forth *f, Cell x, Cell class_, Cell *slot);
 void forth_object_dispose(Forth *f, Cell x);
+#ifdef CLANKFORTH_SQLITE
 void forth_sqlite_words(Forth *f);   /* (sqlite.c's: the sqlite vocabulary's words of C, in system's) */
+#else
+static inline void forth_sqlite_words(Forth *f) { (void)f; }
+#endif
 
 /* (and for the actor kernel) */
 

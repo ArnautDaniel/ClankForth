@@ -213,6 +213,7 @@ static int inflate_from(In *s, int open) {
 }
 /* a CRC-32 carried on over more bytes (crc: the bytes before's; 0 to begin) */
 static uint32_t crc32_more(uint32_t crc, const uint8_t *p, size_t n) { return (uint32_t)crc32_z(crc, p, n); }
+uint32_t forth_crc32(uint32_t crc, const uint8_t *p, size_t n) { return crc32_more(crc, p, n); }   /* (forth.c's word) */
 static uint32_t crc32_of(const uint8_t *p, size_t n) { return crc32_more(0, p, n); }
 
 /* ---- what a word makes of its bytes: nothing of a Forth's in it - done on its node, or on a worker ---- */

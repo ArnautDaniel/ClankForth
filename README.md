@@ -121,10 +121,24 @@ cd build && ctest                 # the language's tests
 On a Raspberry Pi (64-bit Raspberry Pi OS) or another small board: [docs/small-devices.md](docs/small-devices.md) -
 CI runs the suite on ARM64; there every word is threaded (the native backend is x86-64's).
 
-One build, on Linux (x86-64, ARM64) and Windows (MinGW): it needs OpenSSL, zlib and, on Linux, mimalloc (the
+It builds on Linux (x86-64, ARM64) and Windows (MinGW). By default it needs OpenSSL, zlib and, on Linux, mimalloc (the
 `clankforth` program's malloc) - SQLite is built in (`third_party/sqlite`) - `apt install libssl-dev zlib1g-dev libmimalloc-dev`; on Windows, MSYS2's UCRT64
 `openssl` and `zlib`. Options: `-DCLANKFORTH_FUZZ=ON` with clang (the fuzzers, docs/forth.md's Tests),
-`-DCLANKFORTH_WERROR=ON` (as CI builds). A `Dockerfile` at the top builds a container for a web app (docs/http.md).
+`-DCLANKFORTH_WERROR=ON` (as CI builds).
+
+A smaller build leaves parts out, each by an option that is ON by default:
+
+| Option | Left out with `=OFF` | Needs |
+|---|---|---|
+| `CLANKFORTH_OPENSSL` | the `crypto` vocabulary (and `crypto.*`, `checksums.sha1`), TLS (`tls-listen`, `tls-connect`), `as-nodes` | OpenSSL |
+| `CLANKFORTH_ZLIB` | `compression`, and what uses it: `zip`, `http` (`jsondb` and `checksums.crc32` stay: the CRC is then the system's own) | zlib |
+| `CLANKFORTH_SQLITE` | `sqlite` and `sql.model` over it | - (built in: 1.3 MB of code) |
+| `CLANKFORTH_FOREIGN` | the `c` vocabulary | the loader (`dlopen`) |
+| `CLANKFORTH_MIMALLOC` | mimalloc as the `clankforth` program's malloc | mimalloc |
+
+A script that asks for a part left out is told so (`USING: sqlite is not in this build (CLANKFORTH_SQLITE=OFF)`), and
+`ctest` skips the suites that need it. With all five OFF the program links only the C library:
+`cmake -S . -B build -DCLANKFORTH_OPENSSL=OFF -DCLANKFORTH_ZLIB=OFF -DCLANKFORTH_SQLITE=OFF -DCLANKFORTH_FOREIGN=OFF -DCLANKFORTH_MIMALLOC=OFF`. A `Dockerfile` at the top builds a container for a web app (docs/http.md).
 
 ## In a host
 

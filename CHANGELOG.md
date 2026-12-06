@@ -9,6 +9,13 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- Build options that leave a part out, each ON by default: `CLANKFORTH_OPENSSL` (the `crypto` vocabulary, TLS,
+  `as-nodes`), `CLANKFORTH_ZLIB` (`compression`, and what uses it: `zip`, `http` - not `jsondb`: `checksums.crc32` is the core's
+  now, zlib's CRC where zlib is and a table's where it isn't),
+  `CLANKFORTH_SQLITE` (`sqlite`), `CLANKFORTH_FOREIGN` (the `c` vocabulary), `CLANKFORTH_MIMALLOC` (the `clankforth`
+  program's malloc). A script that asks for a part left out is told so by the option's name (`USING: sqlite is not
+  in this build (CLANKFORTH_SQLITE=OFF)`), and `ctest` skips the suites that need it. With all five OFF the program
+  links only the C library. A host that sets none of them builds as before (docs/hosts.md).
 - `every ( ms -- timer )` (net): `timer-fired` every ms by the clock, each due a period after the last was due - a
   tick that set `after` again as it ended ran slower than asked (SignField: 140 ticks a second asked 160).
 - `add-root ( a n -- )`: a folder for `USING:` to look in, taken from the file being read's; and the `clankforth`

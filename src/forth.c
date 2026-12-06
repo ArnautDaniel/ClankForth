@@ -2563,6 +2563,37 @@ static const ForthSource *builtin_source(const char *name, size_t len) {
     return NULL;
 }
 
+/* A vocabulary of a part this build leaves out (CMakeLists.txt's options) - or one within it (sqlite.x): the option
+ * that left it out; NULL for any other. */
+static const char *left_out(const char *name, size_t len) {
+    static const struct {
+        const char *vocab, *option;
+    } parts[] = {
+#ifndef CLANKFORTH_OPENSSL
+        {"crypto", "CLANKFORTH_OPENSSL"},
+#endif
+#ifndef CLANKFORTH_ZLIB
+        {"compression", "CLANKFORTH_ZLIB"},
+#endif
+#ifndef CLANKFORTH_SQLITE
+        {"sqlite", "CLANKFORTH_SQLITE"},
+#endif
+#ifndef CLANKFORTH_FOREIGN
+        {"c", "CLANKFORTH_FOREIGN"},
+#endif
+        {NULL, NULL},
+    };
+    size_t i, n;
+
+    for (i = 0; parts[i].vocab != NULL; i++) {
+        n = strlen(parts[i].vocab);
+        if (len >= n && memcmp(name, parts[i].vocab, n) == 0 && (len == n || name[n] == '.')) {
+            return parts[i].option;
+        }
+    }
+    return NULL;
+}
+
 /* a built-in source defines the name, outside <PRIVATE ... PRIVATE> (`: name`, `constant name` ...): its text read,
  * not loaded - so an unknown word can say which vocabulary to name in USING: */
 static int defines_public(const char *text, const char *name, size_t len) {
@@ -2605,6 +2636,14 @@ static const char *where_else(Forth *f, const char *name, size_t len, char *buf,
     buf[0] = 0;
     if (len == 0 || len > WORD_NAME_MAX) {
         return buf;
+    }
+    if (memchr(name, ':', len) != NULL) {   /* (vocab:word, the vocabulary a part this build leaves out) */
+        size_t vn = (size_t)((const char *)memchr(name, ':', len) - name);
+
+        if (left_out(name, vn) != NULL) {
+            snprintf(buf, size, " (%.*s is not in this build: %s=OFF)", (int)vn, name, left_out(name, vn));
+            return buf;
+        }
     }
     for (v = f->vocabs; v != NULL && found < HINT_VOCABS_MAX; v = v->next) {
         if (v != f->core && v->parent == NULL && strcmp(v->name, "messages") != 0 && in_vocab(v, name, len) != NULL) {
@@ -3851,7 +3890,15 @@ static Vocab *require(Forth *f, const char *name, size_t len) {
                     (int)len, name);
     }
     if (len > VOCAB_NAME_MAX || !vocab_file(f, name, len, path, sizeof(path))) {
+        if (left_out(name, len) != NULL) {
+            forth_error(f, "USING: %.*s is not in this build (%s=OFF)", (int)len, name, left_out(name, len));
+        }
         forth_error(f, "USING: no vocabulary %.*s (no %.*s.fs in the scripts)", (int)len, name, (int)len, name);
+    }
+    /* (the library's own file, its words of C left out: said here, not as its first unknown word - a host's own
+     *  file of the name is the host's, and loads) */
+    if (left_out(name, len) != NULL && strncmp(path, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) == 0) {
+        forth_error(f, "USING: %.*s is not in this build (%s=OFF)", (int)len, name, left_out(name, len));
     }
     snprintf(buf, sizeof(buf), "%.*s", (int)len, name);
     v = forth_vocab(f, buf);
@@ -5335,6 +5382,46 @@ static uint64_t random_next(Forth *f) {
     return result;
 }
 
+#ifndef CLANKFORTH_ZLIB
+/* CRC-32 (ISO-HDLC: zlib's, PNG's) in a build without zlib - a byte at a time by a table, made as first asked (the
+ * same table whoever makes it: two nodes making it at once write the same words). With zlib: its own, compress.c's. */
+#define CRC32_POLYNOMIAL 0xEDB88320u   /* (the polynomial, its bits reversed) */
+#define CRC32_TABLE 256                /* (a byte's values) */
+uint32_t forth_crc32(uint32_t crc, const uint8_t *p, size_t n) {
+    static uint32_t table[CRC32_TABLE];
+    static int made;
+    size_t i;
+
+    if (!__atomic_load_n(&made, __ATOMIC_ACQUIRE)) {
+        for (i = 0; i < CRC32_TABLE; i++) {
+            uint32_t c = (uint32_t)i;
+            int bit;
+
+            for (bit = 0; bit < 8; bit++) {
+                c = c & 1 ? CRC32_POLYNOMIAL ^ (c >> 1) : c >> 1;
+            }
+            __atomic_store_n(&table[i], c, __ATOMIC_RELAXED);
+        }
+        __atomic_store_n(&made, 1, __ATOMIC_RELEASE);
+    }
+    crc = ~crc;
+    for (i = 0; i < n; i++) {
+        crc = __atomic_load_n(&table[(crc ^ p[i]) & 0xFF], __ATOMIC_RELAXED) ^ (crc >> 8);
+    }
+    return ~crc;
+}
+#endif
+/* (crc32-more) ( crc a n -- crc' ) a CRC-32 carried on over the bytes: checksums.crc32's crc32-more */
+static void p_crc32_more(Forth *f, Word *w) {
+    Cell len = forth_pop(f), a = forth_pop(f), crc = forth_pop(f);
+    size_t n;
+    const uint8_t *p = (const uint8_t *)forth_string_arg(f, a, len, "crc32-more", &n);
+
+    (void)w;
+    forth_worked(f, n, WORK_BYTES);
+    forth_push(f, (Cell)forth_crc32((uint32_t)crc, p, n));
+}
+
 static void random_seed(Forth *f, uint64_t seed) {   /* (splitmix64 spreads one number over the four words) */
     int i;
 
@@ -5927,6 +6014,7 @@ static void define_core(Forth *f) {
         {"(task-var-new)", p_task_var_new, "( -- i )"}, {"atomically", p_atomically, "( xt -- )"},
         {"n>str", p_n_to_str, "( n -- addr len )"}, {"($)", p_text_buf, "( -- addr )"}, {"($len)", p_text_len, "( -- addr )"},
         {"clankforth-version", p_version, "( -- addr len )"}, {"throw", p_throw, "( x -- )"},
+        {"(crc32-more)", p_crc32_more, "( crc a n -- crc' )"},
         {"random", p_random, "( n -- u )"}, {"random-cell", p_random_cell, "( -- x )"},
         {"frandom", p_frandom, "( -- ) ( F: -- F: r )"}, {"seed-random", p_seed_random, "( x -- )"}, {"i", p_i, "( -- n )"}, {"j", p_j, "( -- n )"},
         {"leave", p_leave, NULL}, {"unloop", p_unloop, NULL}, {"yield", p_yield, "( -- )"},
@@ -6119,3 +6207,7 @@ void forth_free(Forth *f) {
     free(f->mem);
     free(f);
 }
+
+#ifndef CLANKFORTH_FOREIGN
+void forth_c(Forth *f) { (void)f; }   /* (the c vocabulary left out of this build: a script asking for it is told so) */
+#endif
