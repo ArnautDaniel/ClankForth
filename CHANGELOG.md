@@ -9,6 +9,13 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- The prompt says where it stands after each line: ` ok root <2> 1 2` - the actor its lines run as (`root`: the
+  prompt itself, an actor in all but a mailbox; `room#42` once attached) and its stack as `.s` prints it (floats
+  after ` F:`; of a deep stack the topmost sixteen). A repl session's last line is the same - `ok root <0>` where it
+  was `ok`, `ok room#42 <0>` where it was `ok room#42`: **a client that read the last line as `ok` and nothing more
+  reads its first word** (it begins with `ok`, as `error`, `compiling` and `bye` are unchanged). For a host's own
+  prompt: `forth_prompt_status` (actors.h), `forth_stack_text` (forth.h). `false loud-repl !` and a prompt says
+  the actor alone (` ok root`), no stack; `loud-repl` is a variable, true at first.
 - A Forth takes less memory before a program asks for any - some 150 KB less on a 32-bit system with actors,
   190 KB on a 64-bit one: the actor kernel's records of failures are made at the first failure, its handler
   times as handlers run, its kinds and state types as they are defined (its tables 140 KB before, 59 now); the

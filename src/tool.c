@@ -17,6 +17,7 @@
 
 #define LINE_MAX_BYTES 1024
 #define PATH_MAX_BYTES 1024
+#define STATUS_MAX_BYTES 512   /* a prompt's line after one run: " ok root <2> 1 2" */
 
 static int sStatus;
 
@@ -30,13 +31,10 @@ static void repl(Forth *f) {
 
     while (!forth_bye(f) && fgets(line, sizeof(line), stdin) != NULL) {
         if (forth_eval(f, line, strlen(line), "input") == 0 && !forth_compiling(f)) {
-            int attached = forth_actor_attached(f);
+            char status[STATUS_MAX_BYTES];   /* (the actor its lines run as - `attach` - and its stack, as .s has it) */
 
-            if (attached >= 0) {   /* (the actor its lines run as: `attach`) */
-                printf(" ok %s#%d\n", forth_actor_name(f, attached), attached);
-            } else {
-                printf(" ok\n");
-            }
+            forth_prompt_status(f, forth_task(f), status, sizeof(status));
+            printf(" ok %s\n", status);
         }
     }
 }

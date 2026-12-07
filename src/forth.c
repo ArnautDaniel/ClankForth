@@ -2130,6 +2130,34 @@ static const char *format_number(Forth *f, Cell x, int is_unsigned) {
 PRIM(p_dot) { forth_printf(f, "%s ", format_number(f, POP(), 0)); }
 PRIM(p_udot) { forth_printf(f, "%s ", format_number(f, POP(), 1)); }
 PRIM(p_fdot) { forth_printf(f, "%g ", FPOP()); }
+#define STACK_SHOWN 16   /* a prompt's line shows this many of a stack's items, the topmost */
+size_t forth_stack_text(Forth *f, const Task *t, char *buf, size_t n) {
+    size_t at = 0;
+    int i, first = t->sp - t->sfloor > STACK_SHOWN ? t->sp - STACK_SHOWN : t->sfloor;
+    int ffirst = t->fp - t->ffloor > STACK_SHOWN ? t->fp - STACK_SHOWN : t->ffloor;
+
+    if (n == 0) {
+        return 0;
+    }
+    buf[0] = 0;
+#define STACK_SAY(...)                                                                                                 \
+    do {                                                                                                               \
+        int k_ = snprintf(buf + at, n - at, __VA_ARGS__);                                                              \
+        at = k_ > 0 && (size_t)k_ < n - at ? at + (size_t)k_ : n - 1;                                                  \
+    } while (0)
+    STACK_SAY("<%d>%s", t->sp - t->sfloor, first > t->sfloor ? " ..." : "");
+    for (i = first; i < t->sp; i++) {
+        STACK_SAY(" %s", format_number(f, t->ds[i], 0));
+    }
+    if (t->fp > t->ffloor) {
+        STACK_SAY(" F:%s", ffirst > t->ffloor ? " ..." : "");
+        for (i = ffirst; i < t->fp; i++) {
+            STACK_SAY(" %g", t->fs[i]);
+        }
+    }
+#undef STACK_SAY
+    return at;
+}
 PRIM(p_dots) {
     int i;
 
@@ -2159,6 +2187,8 @@ PRIM(p_space) { forth_type(f, " ", 1); }
 PRIM(p_spaces) { Cell n = POP(); while (n-- > 0) forth_type(f, " ", 1); }
 PRIM(p_base) { PUSH_PTR(&task_sys(f, f->t)->base); }   /* (each task's own: another's `hex` changes none of its numbers) */
 PRIM(p_state) { PUSH_PTR(&f->compiling); }
+PRIM(p_loud_repl) { PUSH_PTR(&f->loud_repl); }   /* loud-repl ( -- addr ) a variable: false, a prompt says no stack */
+int forth_stack_shown(const Forth *f) { return f->loud_repl != 0; }
 
 /* ---- the outer interpreter: parsing ---- */
 
@@ -6076,7 +6106,7 @@ static void define_core(Forth *f) {
         {"sf!", p_sfstore, "( addr -- ) ( F: x -- )"}, {".", p_dot, "( n -- )"}, {"u.", p_udot, "( u -- )"},
         {"f.", p_fdot, "( F: x -- )"}, {".s", p_dots, "( -- )"}, {"emit", p_emit, "( c -- )"},
         {"type", p_type, "( addr len -- )"}, {"cr", p_cr, "( -- )"}, {"space", p_space, "( -- )"},
-        {"spaces", p_spaces, "( n -- )"}, {"base", p_base, "( -- addr )"}, {"state", p_state, "( -- addr )"},
+        {"spaces", p_spaces, "( n -- )"}, {"base", p_base, "( -- addr )"}, {"state", p_state, "( -- addr )"}, {"loud-repl", p_loud_repl, "( -- addr )"},
         {":", p_colon, "( \"name\" -- )"}, {":noname", p_noname, "( -- xt )"}, {"immediate", p_immediate, "( -- )"},
         {"]", p_rbracket, "( -- )"}, {"inside-definition", p_inside_definition, "( -- )"},
         {"(orig?)", p_check_orig, "( orig -- orig )"}, {"(dest?)", p_check_dest, "( dest -- dest )"},
@@ -6236,6 +6266,7 @@ Forth *forth_new(size_t dict_bytes) {
     random_seed(f, (uint64_t)time(NULL) ^ (uint64_t)(uintptr_t)f);   /* (a run unlike the last: seed-random for alike) */
     forth_native_init(f);
     define_core(f);
+    f->loud_repl = -1;
     fresh_manifest(f, 1, &f->listener);
     return f;
 }

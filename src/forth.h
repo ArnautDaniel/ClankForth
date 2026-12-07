@@ -166,6 +166,12 @@ int forth_compiling(const Forth *f);
 int forth_bye(const Forth *f);
 /* the task running now (its stacks: `sp` items on `ds`, for a primitive that leaves them as it found them) */
 Task *forth_task(Forth *f);
+/* a task's stacks as `.s` prints them, for a prompt's line: "<2> 1 2", " F: 0.5" after it if it has floats; of a
+ * deep stack the topmost items, "..." before them. In buf (n bytes, its 0 too); what was written */
+size_t forth_stack_text(Forth *f, const Task *t, char *buf, size_t n);
+/* ... whether a prompt is to say it: the variable `loud-repl` (true at first; `false loud-repl !` at a prompt that
+ * has said enough) */
+int forth_stack_shown(const Forth *f);
 /* the vocabulary definitions go to (forth_set_current's); the newest word */
 Vocab *forth_current(const Forth *f);
 Word *forth_latest(const Forth *f);
