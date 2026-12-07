@@ -167,6 +167,10 @@ if(CLANKFORTH_TESTS)
         add_test(NAME terminal_check COMMAND ${CLANKFORTH_PYTHON3} "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminal/check.py"
                  $<TARGET_FILE:clankforth-tool> "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminal/terminal.fs")
     endif()
+    if(UNIX)   # the prompt's line after each of its own: the actor it is (root: none attached) and its stack
+        add_test(NAME prompt_status COMMAND sh -c "printf '1 2\\n3 +\\n' | \"$1\"" sh $<TARGET_FILE:clankforth-tool>)
+        set_tests_properties(prompt_status PROPERTIES PASS_REGULAR_EXPRESSION " ok root <2> 1 5")
+    endif()
     add_test(NAME bye_mid_file COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/bye_mid_file.fs")
     set_tests_properties(bye_mid_file PROPERTIES PASS_REGULAR_EXPRESSION "bye next" FAIL_REGULAR_EXPRESSION "after bye")
     # long-lived live pages - events, timers, a watched collection - for SOAK_SECONDS (5 here; hours before a release)

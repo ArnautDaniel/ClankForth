@@ -15,6 +15,15 @@ host at all.
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
+## Unreleased: the prompt's line says its actor and its stack (a repl's client: check; a host's prompt: a choice)
+
+- A repl session's last line after a line that ran is `ok root <2> 1 2` - `ok`, the actor the session is (`root`
+  till it attaches: `room#42`), its stack as `.s` prints it - where it was `ok` or `ok room#42`. A client that
+  compared the whole line with `ok` reads its first word instead; `error`, `compiling` and `bye` are as they were.
+- A host's own prompt can say the same: `forth_prompt_status(f, forth_task(f), buf, n)` (actors.h) writes
+  `root <2> 1 2`; `forth_stack_text(f, t, buf, n)` (forth.h) the stack's part, for a host without actors. Nothing
+  changes for one that doesn't.
+
 ## Unreleased: a cell is 64 bits everywhere (nothing to do; a 32-bit host: check)
 
 - `Cell` is `int64_t` and `UCell` `uint64_t` (they were `intptr_t`, `uintptr_t`): the same type on a 64-bit machine -
@@ -335,6 +344,7 @@ a long-running world leaked whatever wasn't disposed. Now a handler runs in a sc
 | | |
 |---|---|
 | `forth_compiling(f)` | inside a definition? (a prompt says ` ok` only outside one) |
+| `forth_prompt_status(f, forth_task(f), buf, n)` (actors.h) | what the tool's prompt says after ` ok `: the actor its lines run as and the stack - `root <2> 1 2`, `room#42 <0>` attached. `forth_stack_text(f, t, buf, n)` is the stack's part alone, for a host without actors |
 | `forth_bye(f)` | `bye` was run: the host should stop (the text being read as it was said - a file, `forth_eval`'s - is read no further; text evaluated after it runs) |
 | `forth_task(f)` | the task running now: its stacks (`sp` items on `ds`, `fp` on `fs`) |
 | `forth_current(f)` | the vocabulary definitions go to (`forth_set_current` sets it) |

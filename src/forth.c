@@ -2130,6 +2130,34 @@ static const char *format_number(Forth *f, Cell x, int is_unsigned) {
 PRIM(p_dot) { forth_printf(f, "%s ", format_number(f, POP(), 0)); }
 PRIM(p_udot) { forth_printf(f, "%s ", format_number(f, POP(), 1)); }
 PRIM(p_fdot) { forth_printf(f, "%g ", FPOP()); }
+#define STACK_SHOWN 16   /* a prompt's line shows this many of a stack's items, the topmost */
+size_t forth_stack_text(Forth *f, const Task *t, char *buf, size_t n) {
+    size_t at = 0;
+    int i, first = t->sp - t->sfloor > STACK_SHOWN ? t->sp - STACK_SHOWN : t->sfloor;
+    int ffirst = t->fp - t->ffloor > STACK_SHOWN ? t->fp - STACK_SHOWN : t->ffloor;
+
+    if (n == 0) {
+        return 0;
+    }
+    buf[0] = 0;
+#define STACK_SAY(...)                                                                                                 \
+    do {                                                                                                               \
+        int k_ = snprintf(buf + at, n - at, __VA_ARGS__);                                                              \
+        at = k_ > 0 && (size_t)k_ < n - at ? at + (size_t)k_ : n - 1;                                                  \
+    } while (0)
+    STACK_SAY("<%d>%s", t->sp - t->sfloor, first > t->sfloor ? " ..." : "");
+    for (i = first; i < t->sp; i++) {
+        STACK_SAY(" %s", format_number(f, t->ds[i], 0));
+    }
+    if (t->fp > t->ffloor) {
+        STACK_SAY(" F:%s", ffirst > t->ffloor ? " ..." : "");
+        for (i = ffirst; i < t->fp; i++) {
+            STACK_SAY(" %g", t->fs[i]);
+        }
+    }
+#undef STACK_SAY
+    return at;
+}
 PRIM(p_dots) {
     int i;
 

@@ -1984,10 +1984,11 @@ static void repl_session(Forth *f, int slot) {   /* a connection accepted: greet
     c->task = forth_task_new(f, "repl");
     snprintf(hello, sizeof(hello),
              "clankforth %s repl: each line runs as at the prompt; `id attach` runs them as that actor, `detach`; "
-             "`bye` ends this session\nok\n", forth_version());
+             "`bye` ends this session\nok " FORTH_PROMPT_ROOT " <0>\n", forth_version());
     repl_say(c, hello);
 }
 
+#define REPL_STATUS_BYTES 512   /* a line's answer's last line, at most: "ok room#42 <2> 1 2" */
 /* a session's line - after its lines of a definition not finished, if any - run as the prompt's: on its task, as its
  * actor; what it prints, and how it went, said. One that leaves a definition open: let go, kept for the next line */
 static void repl_run(Forth *f, int slot, const char *line, size_t n) {
@@ -1998,7 +1999,7 @@ static void repl_run(Forth *f, int slot, const char *line, size_t n) {
     Cell handle = conn_handle(N, slot);
     int task_depth = f->task_depth, bye = f->bye, prompt, attached, r, open;
     Conn *c = &N->conns[slot];
-    char last[64], *text = malloc(c->pending_n + n + 2);
+    char last[REPL_STATUS_BYTES + 8], *text = malloc(c->pending_n + n + 2);
     size_t len = 0;
 
     if (text == NULL) {
@@ -2061,10 +2062,13 @@ static void repl_run(Forth *f, int slot, const char *line, size_t n) {
         snprintf(last, sizeof(last), "error\n");
     } else if (open) {
         snprintf(last, sizeof(last), "compiling\n");
-    } else if (attached >= 0) {
-        snprintf(last, sizeof(last), "ok %.31s#%d\n", forth_actor_name(f, attached), attached);
-    } else {
-        snprintf(last, sizeof(last), "ok\n");
+    } else {   /* (the actor the session is, its stack: the prompt's line) */
+        char status[REPL_STATUS_BYTES];
+
+        (void)forth_actors_attach(f, attached);
+        forth_prompt_status(f, t, status, sizeof(status));
+        (void)forth_actors_attach(f, prompt);
+        snprintf(last, sizeof(last), "ok %s\n", status);
     }
     repl_say(c, last);
 }

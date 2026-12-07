@@ -16,10 +16,12 @@ serve                     \ (a host's own loop: forth_net_poll, as for any socke
 ```
 $ nc 127.0.0.1 7000
 clankforth 0.3.0 repl: each line runs as at the prompt; `id attach` runs them as that actor, `detach`; ...
-ok
+ok root <0>
 2 3 + .
 5
-ok
+ok root <0>
+7 8
+ok root <2> 7 8
 ```
 
 The repl has no password: anyone who can connect to 127.0.0.1 runs code as the program - so not on a machine others
@@ -32,8 +34,8 @@ Each line runs as one typed at the prompt does, between the rounds - never insid
 
 | last line | meaning |
 |---|---|
-| `ok` | done |
-| `ok name#id` | done, the session attached to that actor |
+| `ok root <2> 7 8` | done. After `ok`: the actor the session's lines run as - `root`, the prompt itself, till it attaches to one - and its stack as `.s` prints it (`<2> 7 8`; ` F: 1.5` after it, its floats; of a deep one the topmost sixteen after `...`) |
+| `ok room#42 <0>` | done, the session attached to that actor: its name and id |
 | `compiling` | a definition not finished: the next line goes on with it (the line is run again with it then) |
 | `error` | an error (said above it, with the words that were running); the session's stack emptied |
 | `bye` | `bye` ended the session (not the system) |
@@ -129,7 +131,7 @@ last failure: 12, at 150240 ms, in `on ws-text`: not a list: 94236
 state is then half way through a change, to be read, not run through (jsondb's words from the prompt wait it out).
 
 `42 attach` makes the session's lines run **as** actor 42 - its fields (`members @`), `self`, a `send` from it -
-until `detach`. (The tool's prompt says `ok room#42` while attached.) `enter` / `leave-actor` do the same for one
+until `detach`. (The tool's prompt says ` ok room#42 <0>` while attached, ` ok root <0>` otherwise: the prompt is the root actor - in all but a mailbox: its `self` is -1, what it sends comes from nobody.) `enter` / `leave-actor` do the same for one
 line. Messages can be sent to it and the world moved on to see what it does:
 
 ```forth
