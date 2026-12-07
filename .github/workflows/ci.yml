@@ -80,6 +80,29 @@ jobs:
       - name: Test, each actor's region looked through at every handler's end
         run: cd build && CLANKFORTH_COLLECT_ALWAYS=1 ctest --output-on-failure
 
+  # an ESP32-P4's image (esp-idf/example: ClankForth as an ESP-IDF component, its RISC-V compiler and C library):
+  # that it compiles without a warning and links - nothing here runs it (docs/small-devices.md)
+  esp-idf:
+    runs-on: ubuntu-latest
+    container: espressif/idf:release-v5.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py -C esp-idf/example -D CLANKFORTH_WERROR=ON build
+      # (every task of the chip carries what is thread-local on its stack - the idle task's is 1.5 KB: 10 KB of it
+      # once stopped the system as it started)
+      - name: What is thread-local stays small
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          bytes=$(riscv32-esp-elf-readelf -lW esp-idf/example/build/clankforth-example.elf | awk '$1=="TLS"{print $6}')
+          bytes=$((${bytes:-0}))   # (readelf's is hexadecimal: 0x00034)
+          echo "thread-local: $bytes bytes"
+          test "$bytes" -le 256
+
   # ARM64 Linux (a 64-bit Raspberry Pi's machine): no native backend there - every word threaded - the tests all the
   # same
   arm64:

@@ -66,6 +66,8 @@ struct Forth {
      * every vocabulary the source uses */
     uint8_t *names_beyond_core;
     Word *latest;           /* the newest word (in any vocabulary) */
+    char *backtrace_text;   /* `backtrace`'s text, and strings:' table as it reads its list: each made when first */
+    void *strings_work;     /* asked for (NULL till then), the Forth's to its end */
     /* `defer name ( effect )`: the deferred word just made, and where its name ended - a stack comment right after
      * it is its effect (its callers checked with it) */
     /* the words the checker knows tokens of (WORD_OF_TOKENS): a slot's (`holds: ( effect )`: input 0), and a word's
