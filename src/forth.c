@@ -2187,6 +2187,8 @@ PRIM(p_space) { forth_type(f, " ", 1); }
 PRIM(p_spaces) { Cell n = POP(); while (n-- > 0) forth_type(f, " ", 1); }
 PRIM(p_base) { PUSH_PTR(&task_sys(f, f->t)->base); }   /* (each task's own: another's `hex` changes none of its numbers) */
 PRIM(p_state) { PUSH_PTR(&f->compiling); }
+PRIM(p_loud_repl) { PUSH_PTR(&f->loud_repl); }   /* loud-repl ( -- addr ) a variable: false, a prompt says no stack */
+int forth_stack_shown(const Forth *f) { return f->loud_repl != 0; }
 
 /* ---- the outer interpreter: parsing ---- */
 
@@ -6104,7 +6106,7 @@ static void define_core(Forth *f) {
         {"sf!", p_sfstore, "( addr -- ) ( F: x -- )"}, {".", p_dot, "( n -- )"}, {"u.", p_udot, "( u -- )"},
         {"f.", p_fdot, "( F: x -- )"}, {".s", p_dots, "( -- )"}, {"emit", p_emit, "( c -- )"},
         {"type", p_type, "( addr len -- )"}, {"cr", p_cr, "( -- )"}, {"space", p_space, "( -- )"},
-        {"spaces", p_spaces, "( n -- )"}, {"base", p_base, "( -- addr )"}, {"state", p_state, "( -- addr )"},
+        {"spaces", p_spaces, "( n -- )"}, {"base", p_base, "( -- addr )"}, {"state", p_state, "( -- addr )"}, {"loud-repl", p_loud_repl, "( -- addr )"},
         {":", p_colon, "( \"name\" -- )"}, {":noname", p_noname, "( -- xt )"}, {"immediate", p_immediate, "( -- )"},
         {"]", p_rbracket, "( -- )"}, {"inside-definition", p_inside_definition, "( -- )"},
         {"(orig?)", p_check_orig, "( orig -- orig )"}, {"(dest?)", p_check_dest, "( dest -- dest )"},
@@ -6264,6 +6266,7 @@ Forth *forth_new(size_t dict_bytes) {
     random_seed(f, (uint64_t)time(NULL) ^ (uint64_t)(uintptr_t)f);   /* (a run unlike the last: seed-random for alike) */
     forth_native_init(f);
     define_core(f);
+    f->loud_repl = -1;
     fresh_manifest(f, 1, &f->listener);
     return f;
 }

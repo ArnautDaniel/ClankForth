@@ -46,6 +46,10 @@ T{ s" .s" ask  s" <2> 5 6" heard? -> true }T
 T{ s" 0 @" ask  s" error" ended? -> true }T
 T{ s" .s" ask  s" <0>" heard?  s" ok root <0>" ended? -> true true }T
 
+testing loud-repl false: the last line says the actor alone; true again, the stack too
+T{ s" false loud-repl !  7" ask  s" ok root" ended? -> true }T
+T{ s" true loud-repl !" ask  s" ok root <1> 7" ended?  s" drop" ask  s" ok root <0>" ended? -> true true }T
+
 testing a deep stack: its topmost sixteen said, the rest as ...
 T{ s" : twenty ( -- )  20 0 do i loop ;  twenty" ask  s" ok root <20> ... 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19" ended? -> true }T
 T{ s" : untwenty ( -- )  20 0 do drop loop ;  untwenty" ask  s" ok root <0>" ended? -> true }T

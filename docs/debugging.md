@@ -36,6 +36,7 @@ Each line runs as one typed at the prompt does, between the rounds - never insid
 |---|---|
 | `ok root <2> 7 8` | done. After `ok`: the actor the session's lines run as - `root`, the prompt itself, till it attaches to one - and its stack as `.s` prints it (`<2> 7 8`; ` F: 1.5` after it, its floats; of a deep one the topmost sixteen after `...`) |
 | `ok room#42 <0>` | done, the session attached to that actor: its name and id |
+| `ok root` | ... with `false loud-repl !` said: the actor alone, no stack (`loud-repl` is a variable, true at first; the tool's prompt reads it too) |
 | `compiling` | a definition not finished: the next line goes on with it (the line is run again with it then) |
 | `error` | an error (said above it, with the words that were running); the session's stack emptied |
 | `bye` | `bye` ended the session (not the system) |

@@ -2499,8 +2499,10 @@ void forth_prompt_status(Forth *f, const Task *t, char *buf, size_t n) {
     }
     k = attached >= 0 ? snprintf(buf, n, "%s#%d ", forth_actor_name(f, attached), attached)
                       : snprintf(buf, n, FORTH_PROMPT_ROOT " ");
-    if (k > 0 && (size_t)k < n) {
+    if (k > 0 && (size_t)k < n && forth_stack_shown(f)) {
         (void)forth_stack_text(f, t, buf + k, n - (size_t)k);
+    } else if (k > 0 && (size_t)k < n) {
+        buf[k - 1] = 0;   /* (loud-repl false: the actor alone) */
     }
 }
 int forth_actors_attach(Forth *f, int id) {

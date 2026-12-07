@@ -119,6 +119,7 @@ struct Forth {
     char roots[16][512];    /* where vocabularies' files are looked for (the game's, then mods') */
     int nroots;
     Cell compiling;         /* STATE: 0 interpreting, -1 compiling */
+    Cell loud_repl;         /* loud-repl: a prompt's line says its stack (true at first; forth_stack_shown) */
     Word *defining;         /* the word `:` (`:noname`) began, until `;`; NULL when none */
     Word *latest_before;    /* `latest` before it (put back if an error leaves it unfinished) */
     /* the definition being compiled: its locals' names ({: ... :}); a quotation saves them */
