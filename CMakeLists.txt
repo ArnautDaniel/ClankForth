@@ -94,6 +94,12 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 # the native backend (src/native.c): colon definitions translated to machine code, on x86-64 (ELF, or Windows with
 # MinGW); elsewhere (MSVC too), or OFF, every word stays threaded. (CLANKFORTH_THREADED set in the environment turns it off at run time.)
+# net.c waits for its sockets with epoll on Linux; ON, with poll - what a chip's build does (ESP-IDF's lwIP has no
+# epoll): this is how that loop is tested, on a desktop
+option(CLANKFORTH_NET_POLL "wait for the sockets with poll, not epoll (a chip's loop, for testing it)" OFF)
+if(CLANKFORTH_NET_POLL)
+    target_compile_definitions(clankforth PRIVATE CLANKFORTH_NET_POLL=1)
+endif()
 option(CLANKFORTH_NATIVE "translate colon definitions to machine code where the machine allows" ON)
 if(CLANKFORTH_NATIVE)
     target_compile_definitions(clankforth PRIVATE CLANKFORTH_NATIVE=1)

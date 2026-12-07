@@ -61,6 +61,20 @@ jobs:
       - name: Test
         run: cd build && ctest --output-on-failure
 
+  # net.c's loop as a chip has it (ESP-IDF: no epoll): poll, built here on Linux - every suite on it
+  poll:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: mimalloc
+        run: sudo apt-get install -y libmimalloc-dev
+      - name: Build
+        run: |
+          cmake -S . -B build -DCLANKFORTH_WERROR=ON -DCLANKFORTH_NET_POLL=ON
+          cmake --build build --parallel
+      - name: Test
+        run: cd build && ctest --output-on-failure
+
   # a machine of 32-bit pointers (x86's, standing in for an ESP32's RISC-V): cells are 64 bits there too - a pointer
   # in a cell by way of uintptr_t, the double-cell words without the compiler's 128-bit number. The slim build's parts
   # (no 32-bit OpenSSL or zlib asked for).
