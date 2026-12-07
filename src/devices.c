@@ -918,3 +918,6 @@ intptr_t forth_program_open(const char *command, ForthProgram **out, void (*wake
 }
 
 #endif
+
+/* ---- the console's lines, for the tool's prompt: the terminal shows and edits what is typed ---- */
+int forth_console_line(char *line, size_t n) { return fgets(line, (int)n, stdin) != NULL; }

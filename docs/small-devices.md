@@ -82,7 +82,7 @@ has run is the same component on two chips QEMU does emulate:
 
 `esp-idf/qemu/boot.sh` builds `esp-idf/example` itself for that emulated ESP32 and starts it as a board would: the
 flash's files mounted, `/files/main.fs` run, then the prompt - lines typed to it, an actor spawned, attached to and
-messaged. It starts and answers. (The console doesn't echo what is typed: a terminal program's local echo shows it.)
+messaged. It starts and answers.
 
 An ESP32 without PSRAM is too small.
 
@@ -119,6 +119,12 @@ PSRAM's. What the component and the example set, and what each is for:
 A Forth with actors and `net`, its prelude loaded and its first object made, is some 160 KB and its dictionary (a node: as much again); an
 actor is 600 bytes and what its state takes, 11 KB more while a handler of its waits (`await`, `sleep-ms`: the
 task it waits in).
+
+**The console.** A chip's console is a UART: nothing on it shows what is typed or takes a key back, as a desktop's
+terminal does. The prompt there does it itself (`port.c`'s `forth_console_line`): each key shown as it comes,
+backspace or delete taking the last character back, `^U` the whole line, `^C` letting the line go. Cursor keys are
+passed over - no editing in a line's middle. A terminal program's own local echo is to be off, or every key shows
+twice.
 
 What a host on a chip must do, which a desktop does for it (`main.c` does each):
 

@@ -10,6 +10,7 @@
  * Each file's folder is a root its USING:s are looked for in. */
 #include "actors.h"
 #include "forth.h"
+#include "forth_internal.h"   /* (forth_console_line) */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +31,7 @@ static void repl(Forth *f) {
     char line[LINE_MAX_BYTES];
 
     (void)forth_prompt_actor(f);   /* (the prompt is an actor: its own, root, till it attaches to another) */
-    while (!forth_bye(f) && fgets(line, sizeof(line), stdin) != NULL) {
+    while (!forth_bye(f) && forth_console_line(line, sizeof(line))) {
         int failed = forth_eval(f, line, strlen(line), "input") != 0;
         char status[STATUS_MAX_BYTES];   /* (the actor its lines run as - root, or `attach`'s - and its stack, as .s
                                           * has it) */
