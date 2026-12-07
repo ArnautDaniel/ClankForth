@@ -113,6 +113,8 @@ typedef struct Actor {
     Task *task;             /* its handler's stacks, while one runs or waits (task_take); NULL: idle */
     int region;             /* its objects' region (what its handlers rescue), round each handler's scratch region */
     int busy;               /* a handler of its waits (in its task): its messages kept till it ends */
+    int keeps;              /* the prompt's own (root): no handler of its runs - what it is sent is kept in its mail
+                             * for the prompt's `await` */
     int kind;               /* the message that handler handles */
     Cell from;              /* (and who sent it) */
     int awaiting;           /* the kind its handler awaits (-1: none) */
@@ -202,6 +204,8 @@ struct ForthActors {
     int errors_actor;
     Behaviour *defining;    /* behaviour ... end-behaviour */
     int prompt_actor;       /* the prompt's (`attach`): each line it runs as this actor (NOBODY: none) */
+    int root;               /* the prompt's own actor, what it is till it attaches to another (forth_prompt_actor
+                             * makes it; NOBODY: not made, or gone) */
 };
 
 static long long wall_ms(void);   /* (the monotonic clock's ms: below) */
@@ -994,6 +998,7 @@ static void answer_receipt(Forth *f, const Message *m) {
 }
 
 /* a message delivered: to its actor's handler (begun in its task), or kept for it while it is busy */
+#define ROOT_MAIL_MAX 256   /* messages kept for the prompt's own actor, the latest: nothing reads them but its `await` */
 static void dispatch(Forth *f, const Message *m, int from_mail) {
     Actor *a = actor_at(f, m->to);
     Word *h;
@@ -1002,6 +1007,24 @@ static void dispatch(Forth *f, const Message *m, int from_mail) {
     if (a == NULL) {
         K->dead_letters++;
         forth_objects_drop(f, m->a, m->n);
+        return;
+    }
+    if (a->keeps) {   /* (the prompt's own: kept for its `await` - the latest ROOT_MAIL_MAX of them) */
+        if (m->kind == FORTH_KIND_ASK_RECEIPT) {
+            answer_receipt(f, m);
+        } else if (per_frame_kind(m->kind) || m->kind == FORTH_KIND_SPAWNED) {
+            forth_objects_drop(f, m->a, m->n);
+        } else {
+            if (K->trace) {
+                trace(f, m);
+            }
+            if (a->mail_n == ROOT_MAIL_MAX) {
+                forth_objects_drop(f, a->mail[a->mail_head].a, a->mail[a->mail_head].n);
+                a->mail_head++;
+                a->mail_n--;
+            }
+            mail_keep(f, a, m);
+        }
         return;
     }
     if (a->busy || (!from_mail && a->mail_n > 0)) {   /* (busy, or older ones kept: they go first) */
@@ -1072,7 +1095,7 @@ static int deliver_mail(Forth *f) {
     for (slot = slots_next(&K->mailed, -1); slot >= 0; slot = slots_next(&K->mailed, slot)) {
         Actor *a = K->actors[slot];
 
-        while (a->used && !a->busy && a->mail_n > 0) {
+        while (a->used && !a->busy && !a->keeps && a->mail_n > 0) {
             Message m = a->mail[a->mail_head++];
 
             a->mail_n--;
@@ -1649,8 +1672,7 @@ PRIM(p_unsubscribe) { parsing(f, "unsubscribe", "actors:(unsubscribe)"); }
 
 /* the first message of that kind its mail kept (it came while the handler ran, before this await): taken out, its
  * arguments given as a message awaited is - 0 if none is there */
-static int await_kept(Forth *f, Actor *a, int kind, int flagged) {
-    Task *t = a->task;
+static int await_kept(Forth *f, Actor *a, Task *t, int kind, int flagged) {
     Message m;
     int i, k;
 
@@ -1683,13 +1705,42 @@ static int await_kept(Forth *f, Actor *a, int kind, int flagged) {
 /* await kind ( -- args ): inside a handler, it waits until a message of that kind comes for its actor (others kept
  * for it meanwhile), then goes on with its arguments; `frames await-within kind ( -- args true | false )` gives up
  * after so many frames */
+/* await at the prompt, as its own actor: what it was sent is in its mail - the message taken, its arguments on the
+ * prompt's stack. Not there yet: the rounds run (as `deliver` runs them) - an answer from this node's actors has
+ * come by then. Still none: an error (await-within's: false) - the prompt doesn't wait; what comes later is kept,
+ * and `await` again takes it */
+static void deliver(Forth *f);
+static void go_on_now(Forth *f, int how);
+static void prompt_await(Forth *f, int kind, int flagged) {
+    Actor *a = actor_at(f, K->self);
+
+    if (await_kept(f, a, f->t, kind, flagged)) {
+        return;
+    }
+    deliver(f);
+    go_on_now(f, GO_ROUND);
+    deliver(f);
+    if ((a = actor_at(f, K->self)) != NULL && await_kept(f, a, f->t, kind, flagged)) {
+        return;
+    }
+    if (!flagged) {
+        forth_error(f, "await: no %s has come for the prompt (the rounds were run; one that comes later is kept - "
+                       "`await` again, or `self .mail`)", K->kinds[kind]->name);
+    }
+    PUSH(0);
+}
 static void await_now(Forth *f, int kind, Cell until, long long until_ms) {
     Actor *a = actor_at(f, K->self);
 
-    if (a == NULL || f->t != a->task || f->depth != f->task_depth) {
-        forth_error(f, "await: only in a handler, as its actor runs it (not its last words, nor from C)");
+    if (a != NULL && a->keeps && a->task == NULL && !K->delivering && K->handlers == 0) {
+        prompt_await(f, kind, until >= 0 || until_ms != 0);
+        return;
     }
-    if (await_kept(f, a, kind, until >= 0 || until_ms != 0)) {   /* (one came while it ran, and was kept: no wait) */
+    if (a == NULL || f->t != a->task || f->depth != f->task_depth) {
+        forth_error(f, "await: only in a handler, as its actor runs it (not its last words, nor from C) - or at "
+                       "the prompt, as its own actor (root)");
+    }
+    if (await_kept(f, a, a->task, kind, until >= 0 || until_ms != 0)) {   /* (one came while it ran, and was kept: no wait) */
         return;
     }
     a->awaiting = kind;
@@ -2085,6 +2136,7 @@ static int spawn_actor(Forth *f, Behaviour *b, int type, const char *name, size_
     a->type = type;
     a->awaiting = -1;
     a->placing = 0;
+    a->keeps = 0;
     a->times_node = 0;
     a->times_text = NULL;
     a->handler_us = 0;   /* (a slot one killed mid-handler held: none of its time is this one's) */
@@ -2152,7 +2204,12 @@ static int type_named(Forth *f, const char *vocab, const char *name) {   /* (-1:
  * each ended by a 0 */
 static size_t place_text(Forth *f, char *out, const Behaviour *b, int type, const char *name, size_t name_len) {
     const char *tv = type >= 0 ? K->types[type]->vocab->name : "", *tn = type >= 0 ? K->types[type]->name : "";
-    int n = snprintf(out, PLACE_TEXT_MAX, "%s%c%s%c%s%c%s%c%.*s", b->vocab->name, 0, b->name, 0, tv, 0, tn, 0,
+    int n;
+
+    if (b->vocab == NULL) {   /* (the prompt's own, root's: no vocabulary another node could load) */
+        return 0;
+    }
+    n = snprintf(out, PLACE_TEXT_MAX, "%s%c%s%c%s%c%s%c%.*s", b->vocab->name, 0, b->name, 0, tv, 0, tn, 0,
                      (int)(name_len < FORTH_ACTOR_NAME_MAX ? name_len : FORTH_ACTOR_NAME_MAX), name);
 
     return n > 0 && n < PLACE_TEXT_MAX ? (size_t)n + 1 : 0;
@@ -2221,7 +2278,7 @@ static void place(Forth *f, const Word *w, Behaviour *b, int type, const char *n
         forth_error(f, "spawn-on: another node's called directly, not through execute (threaded, it goes on there)");
     }
     if ((n = place_text(f, text, b, type, name, name_len)) == 0) {
-        forth_error(f, "spawn-on: a name too long");
+        forth_error(f, "spawn-on: a name too long (or the prompt's own behaviour, which no other node has)");
     }
     a->placing = anywhere ? 2 : 1;
     a->place.beh = b;
@@ -2491,8 +2548,45 @@ void forth_actors_prompt_leave(Forth *f, int saved) {
     K->sender = -1;
 }
 int forth_actor_attached(Forth *f) { return K != NULL ? K->prompt_actor : NOBODY; }
+/* the prompt's own actor, made if there is none (or it is gone: killed, the actors reset); NOBODY if it can't be */
+static int root_actor(Forth *f) {
+    Behaviour *b = NULL;
+    const char *why = "";
+    int i, id;
+
+    if (actor_at(f, K->root) != NULL && slot_actor(f, K->root)->keeps) {
+        return K->root;
+    }
+    K->root = NOBODY;
+    if (K->delivering || K->handlers > 0) {
+        return NOBODY;
+    }
+    for (i = 0; i < K->nbehaviours && b == NULL; i++) {   /* (its behaviour: no handlers, no vocabulary's) */
+        if (K->behaviours[i]->vocab == NULL && strcmp(K->behaviours[i]->name, FORTH_PROMPT_ROOT) == 0) {
+            b = K->behaviours[i];
+        }
+    }
+    if (b == NULL && K->nbehaviours < BEHAVIOURS_MAX && (b = calloc(1, sizeof(*b))) != NULL) {
+        snprintf(b->name, sizeof(b->name), FORTH_PROMPT_ROOT);
+        K->behaviours[K->nbehaviours++] = b;
+    }
+    if (b != NULL && (id = spawn_actor(f, b, -1, FORTH_PROMPT_ROOT, strlen(FORTH_PROMPT_ROOT), &why)) >= 0) {
+        slot_actor(f, id)->keeps = 1;
+        K->root = id;
+    }
+    return K->root;
+}
+int forth_prompt_actor(Forth *f) {
+    if (K == NULL) {
+        return NOBODY;
+    }
+    if (K->prompt_actor == NOBODY || K->prompt_actor == K->root) {   /* (attached to none: its own) */
+        K->prompt_actor = root_actor(f);
+    }
+    return K->prompt_actor;
+}
 void forth_prompt_status(Forth *f, const Task *t, char *buf, size_t n) {
-    int attached = forth_actor_attached(f), k;
+    int attached = forth_prompt_actor(f), k;
 
     if (n == 0) {
         return;
@@ -3186,7 +3280,7 @@ void forth_actors(Forth *f, size_t body_bytes) {
         if (K == NULL) {
             forth_error(f, "actors: out of memory");
         }
-        K->self = K->sender = K->errors_actor = K->prompt_actor = NOBODY;
+        K->self = K->sender = K->errors_actor = K->prompt_actor = K->root = NOBODY;
         K->began_ms = wall_ms();
         K->max = FORTH_ACTORS_MAX;
         K->slow_ms = SLOW_MS_DEFAULT;

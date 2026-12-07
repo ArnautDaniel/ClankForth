@@ -13,7 +13,8 @@
 # `idf.py -D CLANKFORTH_BASIS=all` builds every one in; a list (-D "CLANKFORTH_BASIS=json;http;html;...") those.
 #
 # What a chip's memory sets (docs/small-devices.md): the messages kept for `.recent` (32, their senders 64), the
-# tasks kept between handlers (4: a task's stacks are 11 KB).
+# tasks kept between handlers (4: a task's stacks are 11 KB), how deep JSON is written (64 lists inside each other:
+# each is a call on the thread's C stack).
 set(clankforth_root "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(CLANKFORTH_BASIS "tester;base64;checksums;json;calendar;logging;supervisor;sharing;protobuf;urls;money;xml"
     CACHE STRING "the libraries built in (basis/'s top folders); all: every one")
@@ -34,7 +35,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)   # (the first pass only asks what the compo
     else()
         clankforth_embed("${clankforth_sources_c}" "${clankforth_root}/core" "${clankforth_root}/basis" ${CLANKFORTH_BASIS})
     endif()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE FORTH_RECENT_MAX=32 FORTH_SAID_SLOTS_LOG2=6 FORTH_TASKS_KEPT=4)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FORTH_RECENT_MAX=32 FORTH_SAID_SLOTS_LOG2=6 FORTH_TASKS_KEPT=4
+                               FORTH_JSON_WRITE_DEPTH_MAX=64)
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter)
     if(CLANKFORTH_WERROR)   # (this repo's CI: idf.py -D CLANKFORTH_WERROR=ON)
         target_compile_options(${COMPONENT_LIB} PRIVATE -Werror)

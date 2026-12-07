@@ -62,9 +62,13 @@ int forth_actor_slot(int id);
 int forth_actor_alive(Forth *f, int id);   /* (an actor of this node's has the id: alive?) */
 const char *forth_actor_name(Forth *f, int id);
 #define FORTH_PROMPT_ROOT "root"   /* the prompt's name where it is attached to no actor */
-/* what a prompt says after a line: the actor its lines run as and a task's stacks (the prompt's: forth_task) -
- * "room#42 <2> 1 2" attached, "root <0>" not: the prompt itself, an actor in all but a mailbox (its `self` is -1).
- * In buf (n bytes, its 0 too) */
+/* the actor a prompt's next line runs as: the one it is attached to, else its own - `root`, made when first asked
+ * for (and again if it is gone): an actor with no handlers, what it is sent kept in its mail for the prompt's
+ * `await`. Called before each line by a prompt that is one (the tool's, a repl session's); a host that only
+ * evaluates text has none, and its lines run as nobody (-1), as ever. -1: no actors, or none could be made */
+int forth_prompt_actor(Forth *f);
+/* what a prompt says after a line: that actor and a task's stacks (the prompt's: forth_task) -
+ * "room#42 <2> 1 2" attached, "root#3 <0>" not ("root": no actor could be made). In buf (n bytes, its 0 too) */
 void forth_prompt_status(Forth *f, const Task *t, char *buf, size_t n);
 int forth_actor_kind(Forth *f, const char *name);
 

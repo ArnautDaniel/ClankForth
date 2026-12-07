@@ -169,7 +169,7 @@ if(CLANKFORTH_TESTS)
     endif()
     if(UNIX)   # the prompt's line after each of its own: the actor it is (root: none attached) and its stack
         add_test(NAME prompt_status COMMAND sh -c "printf '1 2\\n3 +\\n' | \"$1\"" sh $<TARGET_FILE:clankforth-tool>)
-        set_tests_properties(prompt_status PROPERTIES PASS_REGULAR_EXPRESSION " ok root <2> 1 5")
+        set_tests_properties(prompt_status PROPERTIES PASS_REGULAR_EXPRESSION " ok root#0 <2> 1 5")
     endif()
     add_test(NAME bye_mid_file COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/bye_mid_file.fs")
     set_tests_properties(bye_mid_file PROPERTIES PASS_REGULAR_EXPRESSION "bye next" FAIL_REGULAR_EXPRESSION "after bye")

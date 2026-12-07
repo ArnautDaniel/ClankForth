@@ -5279,8 +5279,15 @@ PRIM(p_scan_digits) { PUSH(run_of(f, "scan-digits", digit_byte)); }  /* ( a n --
  * what it reads here it made there, and says the same of text that isn't JSON: what was expected, at which byte.
  * The objects are made in the region that runs (json>'s scratch region: an error lets them go with it). ---- */
 
-#define JSON_DEPTH_HARD_MAX 512     /* arrays and objects inside each other, at most, whatever json-depth-max says
-                                     * (each is a call here, on the task's own stack) */
+/* arrays and objects inside each other as they are written, at most (each is a call here, some 200 bytes of the
+ * thread's C stack): a small system's build says fewer - an ESP32's 64, as deep as objects are moved, 16 KB of
+ * its thread's 32 */
+#ifndef FORTH_JSON_WRITE_DEPTH_MAX
+#define FORTH_JSON_WRITE_DEPTH_MAX 512
+#endif
+#define JSON_DEPTH_HARD_MAX FORTH_JSON_WRITE_DEPTH_MAX
+#define JSON_TEXT_OF_(x) #x
+#define JSON_TEXT_OF(x) JSON_TEXT_OF_(x)
 #define JSON_READ_DEPTH_MAX 40      /* ... and read, at most: what is read is copied and freed by words of Forth's
                                      * (json-copy, json-free: 42 deep fits a task's return stack), and kept inside
                                      * the program's own lists and maps (objects are moved OBJECT_DEPTH_MAX deep) */
@@ -5825,7 +5832,8 @@ static void json_out_value(JsonOut *j, Cell v, int depth) {
     }
     kind = sl->kind;
     if (depth > JSON_DEPTH_HARD_MAX) {
-        json_out_fail(j, "lists and maps inside each other deeper than 512 (one that holds itself?)");
+        json_out_fail(j, "lists and maps inside each other deeper than " JSON_TEXT_OF(FORTH_JSON_WRITE_DEPTH_MAX)
+                         " (one that holds itself?)");
     }
     if (text_kind(kind)) {
         json_out_string(j, v);

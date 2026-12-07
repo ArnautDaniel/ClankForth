@@ -1974,21 +1974,28 @@ static void repl_out(void *ctx, const char *s, size_t n) {
 
 static void repl_say(Conn *c, const char *s) { (void)conn_queue(c, s, strlen(s)); }
 
+#define REPL_STATUS_BYTES 512   /* a line's answer's last line, at most: "ok room#42 <2> 1 2" */
+#define REPL_HELLO_BYTES (256 + REPL_STATUS_BYTES)
 static void repl_session(Forth *f, int slot) {   /* a connection accepted: greeted, its task made */
     Conn *c = &N->conns[slot];
-    char hello[256];
+    char hello[REPL_HELLO_BYTES], status[REPL_STATUS_BYTES] = FORTH_PROMPT_ROOT;
+    int prompt;
 
     c->repl = REPL_SESSION;
     disown(f, slot);
     c->owner = NOBODY_HERE;
     c->task = forth_task_new(f, "repl");
+    prompt = forth_actors_attach(f, -1);   /* (the session's actor: the prompt's own, root, till it attaches) */
+    if (c->task != NULL) {
+        forth_prompt_status(f, c->task, status, sizeof(status));
+    }
+    c->attached = forth_actors_attach(f, prompt);
     snprintf(hello, sizeof(hello),
-             "clankforth %s repl: each line runs as at the prompt; `id attach` runs them as that actor, `detach`; "
-             "`bye` ends this session\nok " FORTH_PROMPT_ROOT " <0>\n", forth_version());
+             "clankforth %s repl: each line runs as at the prompt, as its own actor (root); `id attach` runs them "
+             "as that actor, `detach`; `bye` ends this session\nok %s\n", forth_version(), status);
     repl_say(c, hello);
 }
 
-#define REPL_STATUS_BYTES 512   /* a line's answer's last line, at most: "ok room#42 <2> 1 2" */
 /* a session's line - after its lines of a definition not finished, if any - run as the prompt's: on its task, as its
  * actor; what it prints, and how it went, said. One that leaves a definition open: let go, kept for the next line */
 static void repl_run(Forth *f, int slot, const char *line, size_t n) {
@@ -2018,6 +2025,7 @@ static void repl_run(Forth *f, int slot, const char *line, size_t n) {
     forth_get_output(f, &out, &ctx);
     forth_set_output(f, repl_out, &ro);
     prompt = forth_actors_attach(f, c->attached);
+    (void)forth_prompt_actor(f);   /* (attached to none: the prompt's own actor, root) */
     f->t = t;
     f->task_depth = -1;   /* (no task's turn: a wait is an error, as at the prompt) */
     r = forth_eval(f, text, len, "repl");
@@ -2058,17 +2066,15 @@ static void repl_run(Forth *f, int slot, const char *line, size_t n) {
         c->closing = 1;
         return;
     }
-    if (r != 0) {
-        snprintf(last, sizeof(last), "error\n");
-    } else if (open) {
+    if (open) {
         snprintf(last, sizeof(last), "compiling\n");
-    } else {   /* (the actor the session is, its stack: the prompt's line) */
+    } else {   /* (the actor the session is, its stack: the prompt's line - an error's too, its stack emptied) */
         char status[REPL_STATUS_BYTES];
 
         (void)forth_actors_attach(f, attached);
         forth_prompt_status(f, t, status, sizeof(status));
-        (void)forth_actors_attach(f, prompt);
-        snprintf(last, sizeof(last), "ok %s\n", status);
+        c->attached = forth_actors_attach(f, prompt);
+        snprintf(last, sizeof(last), "%s %s\n", r != 0 ? "error" : "ok", status);
     }
     repl_say(c, last);
 }

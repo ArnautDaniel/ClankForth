@@ -9,13 +9,28 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
-- The prompt says where it stands after each line: ` ok root <2> 1 2` - the actor its lines run as (`root`: the
-  prompt itself, an actor in all but a mailbox; `room#42` once attached) and its stack as `.s` prints it (floats
-  after ` F:`; of a deep stack the topmost sixteen). A repl session's last line is the same - `ok root <0>` where it
-  was `ok`, `ok room#42 <0>` where it was `ok room#42`: **a client that read the last line as `ok` and nothing more
-  reads its first word** (it begins with `ok`, as `error`, `compiling` and `bye` are unchanged). For a host's own
-  prompt: `forth_prompt_status` (actors.h), `forth_stack_text` (forth.h). `false loud-repl !` and a prompt says
-  the actor alone (` ok root`), no stack; `loud-repl` is a variable, true at first.
+- The prompt is an actor: `root`, made as a prompt begins (the tool's, a repl session's) and what its lines run as
+  till it attaches to another - `detach` is back to it. `self` there is its id, what the prompt sends comes from it,
+  and what it is sent is kept in its mail (the latest 256): `await answer` at the prompt takes one - the rounds run
+  first, as `deliver` runs them, so an answer from this node's actors has come; none, and it is an error
+  (`await-within-ms`: false), the prompt doesn't wait. It has no handlers; killed or reset away, the next line has
+  another. A file's lines, a host's `forth_eval` and a test run as nobody, as ever (`forth_prompt_actor`, actors.h,
+  for a host's prompt that would be one). In a prompt the first actor spawned is no longer 0.
+- The prompt says where it stands after each line: ` ok root#0 <2> 1 2` - the actor its lines run as (`room#42` once
+  attached) and its stack as `.s` prints it (floats after ` F:`; of a deep stack the topmost sixteen); after an
+  error ` error root#0 <0>` (its stack emptied), ` compiling` while a definition is open. A repl session's last
+  line is the same - `ok root#3 <0>` where it was `ok`, `error root#3 <0>` where it was `error`: **a client that
+  read the last line whole reads its first word** (`ok`, `error`, `compiling`, `bye`). For a host's own prompt:
+  `forth_prompt_status` (actors.h), `forth_stack_text` (forth.h). `false loud-repl !` and a prompt says the actor
+  alone (` ok root#0`), no stack; `loud-repl` is a variable, true at first.
+- `forth_printf` prints its text whole however long: past 511 bytes it was cut - a failure's long chain of words in
+  `.failures`, any long name or text a word printed through it.
+- How deep JSON is written is a build's to say (`FORTH_JSON_WRITE_DEPTH_MAX`: 512 lists and maps inside each other,
+  64 on ESP-IDF - each is a call on the thread's C stack, and a chip's thread has 32 KB of it: deeper is the error
+  it always was, not a stack run over).
+- `esp-idf/qemu/boot.sh` starts `esp-idf/example` as a board does, on the emulated ESP32: the flash's files
+  mounted, `/files/main.fs` run, then its prompt - lines typed to it, an actor spawned, attached to and messaged.
+  It does.
 - A Forth takes less memory before a program asks for any - some 150 KB less on a 32-bit system with actors,
   190 KB on a 64-bit one: the actor kernel's records of failures are made at the first failure, its handler
   times as handlers run, its kinds and state types as they are defined (its tables 140 KB before, 59 now); the

@@ -15,14 +15,19 @@ host at all.
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
-## Unreleased: the prompt's line says its actor and its stack (a repl's client: check; a host's prompt: a choice)
+## Unreleased: the prompt is an actor, its line says which and its stack (a repl's client: check; a host's prompt: a choice)
 
-- A repl session's last line after a line that ran is `ok root <2> 1 2` - `ok`, the actor the session is (`root`
-  till it attaches: `room#42`), its stack as `.s` prints it - where it was `ok` or `ok room#42`. A client that
-  compared the whole line with `ok` reads its first word instead; `error`, `compiling` and `bye` are as they were.
-- A host's own prompt can say the same: `forth_prompt_status(f, forth_task(f), buf, n)` (actors.h) writes
-  `root <2> 1 2`; `forth_stack_text(f, t, buf, n)` (forth.h) the stack's part, for a host without actors. Nothing
-  changes for one that doesn't.
+- A repl session's last line is `ok root#3 <2> 1 2` - `ok`, the actor the session is (`root`, the prompt's own,
+  till it attaches: `room#42`), its stack as `.s` prints it - where it was `ok` or `ok room#42`; after an error
+  `error root#3 <0>` where it was `error`. A client that compared the whole line reads its first word instead
+  (`ok`, `error`, `compiling`, `bye`).
+- A session - and the tool's prompt - is an actor of its own, `root`, made when the first begins: one more actor
+  among a program's (`.actors` lists it, `actors-alive` counts it), its id the next free one. A program that runs
+  no prompt and listens for no repl has none. What `forth_eval` runs for a host runs as nobody (-1), as before.
+- A host's own prompt can be the same: `forth_prompt_actor(f)` (actors.h) before each line - the actor attached,
+  or root, made if need be - and `forth_prompt_status(f, forth_task(f), buf, n)` after it, which writes
+  `root#3 <2> 1 2` (`forth_stack_text(f, t, buf, n)`, forth.h: the stack's part, for a host without actors).
+  Nothing changes for one that calls neither.
 
 ## Unreleased: a cell is 64 bits everywhere (nothing to do; a 32-bit host: check)
 

@@ -29,11 +29,18 @@ static void p_exit_status(Forth *f, Word *w) {   /* ( n -- ) the tool's exit sta
 static void repl(Forth *f) {
     char line[LINE_MAX_BYTES];
 
+    (void)forth_prompt_actor(f);   /* (the prompt is an actor: its own, root, till it attaches to another) */
     while (!forth_bye(f) && fgets(line, sizeof(line), stdin) != NULL) {
-        if (forth_eval(f, line, strlen(line), "input") == 0 && !forth_compiling(f)) {
-            char status[STATUS_MAX_BYTES];   /* (the actor its lines run as - `attach` - and its stack, as .s has it) */
+        int failed = forth_eval(f, line, strlen(line), "input") != 0;
+        char status[STATUS_MAX_BYTES];   /* (the actor its lines run as - root, or `attach`'s - and its stack, as .s
+                                          * has it) */
 
-            forth_prompt_status(f, forth_task(f), status, sizeof(status));
+        forth_prompt_status(f, forth_task(f), status, sizeof(status));
+        if (failed) {   /* (said above; its stack emptied) */
+            printf(" error %s\n", status);
+        } else if (forth_compiling(f)) {   /* (a definition open: the next line goes on with it) */
+            printf(" compiling\n");
+        } else {
             printf(" ok %s\n", status);
         }
     }
