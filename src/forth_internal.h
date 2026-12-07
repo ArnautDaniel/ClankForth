@@ -60,6 +60,7 @@ typedef struct Guard {
 struct Forth {
     /* the dictionary: one block of memory; `here` is the next free byte */
     uint8_t *mem, *here, *end;
+    uint8_t *mem_block;     /* (the block as malloc gave it: mem is its first cell boundary) */
     uint8_t *word_map;      /* a bit for each of its cells: a word begins there (an execution token is one of these) */
     /* a bit for each name's hash: a vocabulary other than the core has a word of that name (or had). Most of what a
      * script says is the core's (`dup`, `+`) or a number: its bit clear, a lookup goes straight to the core, past

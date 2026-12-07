@@ -1522,7 +1522,9 @@ static Word *xt_arg(Forth *f, Cell x, const char *word) {
     if (x == 0) {
         forth_error(f, "%s: null", word);
     }
-    if ((UCell)x < LOWEST_ADDRESS || x < 0 || (UCell)x % sizeof(Cell) != 0) {   /* (every word is cell-aligned) */
+    /* (every word is aligned: the dictionary's on a cell - is_word - a closure, in its task's memory, as malloc
+     * gave that: on a pointer, 4 bytes on a chip) */
+    if ((UCell)x < LOWEST_ADDRESS || x < 0 || (UCell)x % sizeof(void *) != 0) {
         forth_error(f, "%s: not a word: %ld", word, (long)x);
     }
     if ((const uint8_t *)(uintptr_t)x >= f->mem && (const uint8_t *)(uintptr_t)x < f->end) {
@@ -6196,12 +6198,18 @@ Forth *forth_new(size_t dict_bytes) {
         return NULL;
     }
     dict_bytes &= ~(sizeof(Cell) - 1);   /* (whole cells: an aligned `here` never passes the end) */
-    f->mem = malloc(dict_bytes);
+    /* (the dictionary begins on a cell's boundary, as each word in it does - align_here: a chip's malloc gives
+     * memory on a pointer's, 4 bytes, where a desktop's gives 16) */
+    f->mem_block = malloc(dict_bytes + sizeof(Cell));
+    f->mem = f->mem_block;
+    if (f->mem != NULL) {
+        f->mem += (sizeof(Cell) - (uintptr_t)f->mem % sizeof(Cell)) % sizeof(Cell);
+    }
     f->word_map = calloc(1, word_map_bytes(dict_bytes));
     f->names_beyond_core = calloc(1, NAME_BITS_BYTES);
     f->main = calloc(1, sizeof(Task));
     if (f->mem == NULL || f->word_map == NULL || f->names_beyond_core == NULL || f->main == NULL) {
-        free(f->mem);
+        free(f->mem_block);
         free(f->word_map);
         free(f->names_beyond_core);
         free(f->main);
@@ -6286,7 +6294,7 @@ void forth_free(Forth *f) {
     free(f->main);
     free(f->word_map);
     free(f->names_beyond_core);
-    free(f->mem);
+    free(f->mem_block);
     free(f);
 }
 

@@ -97,9 +97,11 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   option the same way. No fallback copies of what a library does: a part is its library's, or left out.
 - **Defined behaviour in C**: arithmetic wraps through unsigned casts (no signed overflow); every address the
   scripts reach goes through `addr_n`.
-- **An ESP32's build** (`esp-idf/components/clankforth`, CI's `esp-idf` job: an ESP-IDF component - no net, devices
-  or as-nodes yet): what ESP-IDF's C library lacks is answered in the component's `port.c`, not by `#ifdef`s through
+- **An ESP32's build** (`esp-idf/components/clankforth`, CI's `esp-idf` job: an ESP-IDF component - no devices or
+  as-nodes; net's loop there is poll's, which `CLANKFORTH_NET_POLL=ON` builds on Linux - CI's `poll` job;
+  `esp-idf/qemu/run.sh` runs suites on an emulated ESP32): what ESP-IDF's C library lacks is answered in the component's `port.c`, not by `#ifdef`s through
   `src/`. Every task of a chip carries what is `_Thread_local` on its stack: a pointer or a few bytes, never a buffer.
+  Its malloc aligns to 4 bytes: no check that malloc'd memory is on a cell's boundary.
 - **A cell is 64 bits, a pointer may be 32** (CI's `m32` job; an ESP32): a pointer into a cell is
   `(Cell)(uintptr_t)p` (`PUSH_PTR(p)`), out of one `(T *)(uintptr_t)x`; a cell's limits are `INT64_MAX`, never
   `INTPTR_MAX`; memory the scripts read as cells is laid out in `Cell`s, never in pointers (`Word **` over code).

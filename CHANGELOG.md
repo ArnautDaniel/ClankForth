@@ -9,9 +9,16 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- The `net` vocabulary on ESP-IDF: `net.c` waits for its sockets with `poll` where there is no epoll or completion
+  port (`net-waits` says "poll"), and is woken through two UDP sockets where there is no socket pair (lwIP). Run under
+  ESP-IDF on an emulated ESP32 (`esp-idf/qemu/run.sh`), the net suite passes over lwIP's loopback but for its 200
+  connections at once. `CLANKFORTH_NET_POLL=ON` builds that loop on Linux, where CI runs every suite on it.
+- The dictionary begins on a cell's boundary whatever malloc gives, and a closure's execution token is checked for
+  a pointer's alignment, not a cell's: ESP-IDF's malloc aligns to 4 bytes, and a quotation using its word's locals
+  was "not a word" there when its task's memory fell between two cells.
 - ClankForth as an ESP-IDF component (`esp-idf/components/clankforth`; `esp-idf/example`: its prompt on an
   ESP32-P4's console): the language, objects, actors, nodes, the worker pool and the `system` vocabulary build for
-  the chip (RISC-V, 32-bit pointers), and CI builds the image for every change. Not run on a board yet; `net`,
+  the chip (RISC-V, 32-bit pointers), and CI builds the image for every change. Not run on a board yet;
   `devices` and `as-nodes` are not in it (docs/small-devices.md says where it stands and what a host does there).
 - A thread's own memory is under 100 bytes where it was 10 KB (19 KB on a 64-bit machine): `strings:`' table and
   `backtrace`'s text are the Forth's now, made when first asked for. On a chip every task of the system carries

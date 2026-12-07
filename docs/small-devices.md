@@ -64,16 +64,25 @@ A project of your own names the component's folder (`set(EXTRA_COMPONENT_DIRS ..
 and its `main` `REQUIRES clankforth`; `esp-idf/example/main/main.c` is the whole of a host.
 
 **Where this stands.** The image builds for the ESP32-P4 (RISC-V, 32-bit pointers, 64-bit cells: about 1 MB of
-flash) and CI builds it for every change. It has **not run on a board yet**. The same component run on an emulated
-ESP32-C3 (QEMU - there is no emulator of the P4) starts, loads the prelude and computes: 64-bit arithmetic, the
-double-cell words, floats, definitions. That chip's 220 KB of memory holds no more of it - no objects, no actors -
-so those have run only as a 32-bit x86 program (CI's `m32` job). An ESP32 without PSRAM is too small.
+flash) and CI builds it for every change. It has **not run on a board yet**. There is no emulator of the P4; what
+has run is the same component on two chips QEMU does emulate:
+
+- an ESP32-C3 (RISC-V, as the P4): it starts, loads the prelude and computes - 64-bit arithmetic, the double-cell
+  words, floats, definitions. Its 220 KB of memory holds no more: no objects, no actors.
+- an ESP32 with 4 MB of PSRAM (Xtensa - not the P4's machine, but ESP-IDF's same C library, threads, heap and lwIP):
+  `esp-idf/qemu/run.sh` runs three suites there. The strings' passes whole; the net's - listeners, connections over
+  lwIP's loopback, timers - passes but for the test that makes 200 connections at once (lwIP has 16 sockets there);
+  the actors' runs until a test that spawns 5000 at once has no memory left.
+
+An ESP32 without PSRAM is too small.
 
 What is in the component: the language, objects, the stack checker, actors, nodes (`start-node`: a thread each),
-the worker pool, the `system` vocabulary, the tool's prompt. What is not:
+the worker pool, the `system` vocabulary, the `net` vocabulary (TCP over lwIP, `after` and `every`, `serve`), the
+tool's prompt. What is not:
 
-- **`net` and `devices`** - sockets, `after` and `every`, `serve`, serial ports: their event loop is epoll's (Linux)
-  or a completion port's (Windows), and one over lwIP is not written. `sleep-ms` and `await-within-ms` are there.
+- **devices** - `serial-open` (the UART's driver, to be written), `terminal-open`, `program-open`: each says "not on
+  this chip yet". The net loop there waits with `poll` (`net-waits` says "poll"): every socket looked at each wait,
+  which is nothing for a chip's few - and no TLS (OpenSSL's).
 - **`as-nodes`** - a chip has no processes. `start-node` is the way to the second core.
 - **OpenSSL, zlib, SQLite, the `c` vocabulary** - left out as by their build options: `crypto`, `compression`,
   `sqlite` and `c` say "is not in this build".
@@ -84,6 +93,9 @@ What a host on a chip must do, which a desktop does for it (`main.c` does each):
 
 - **Stacks.** ESP-IDF's threads have 3 KB of stack unless told: `esp_pthread_set_cfg` with `inherit_cfg`, before
   the thread ClankForth runs on is made, gives it and the threads it starts (nodes, workers) enough - 64 KB there.
+- **The network.** `esp_netif_init()` before `forth_net`: its loop is woken through two of lwIP's sockets, and each
+  Forth with `net` (the program's, each node's) keeps two - of 10 in all unless `CONFIG_LWIP_MAX_SOCKETS` says more.
+  Wi-Fi itself (joining a network) is the host's to start, as in any ESP-IDF program.
 - **Memory.** `forth_new`'s dictionary, the objects and the actors come from malloc: with PSRAM, malloc's is the
   PSRAM (`CONFIG_SPIRAM_USE_MALLOC`).
 - **The console.** A read of stdin waits for a line only through the UART's driver (`uart_vfs_dev_use_driver`).

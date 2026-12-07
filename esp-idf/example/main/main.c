@@ -5,6 +5,7 @@
 
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
+#include "esp_netif.h"
 #include "esp_pthread.h"
 #include "sdkconfig.h"
 
@@ -22,6 +23,7 @@
 static void bind(Forth *f) {
     forth_actors(f, 0);
     forth_system(f);
+    forth_net(f);   /* (sockets, and the timers: after, every - and serve) */
     forth_set_slice(f, FORTH_SLICE_STEPS);
 }
 
@@ -43,6 +45,7 @@ void app_main(void) {
     uart_driver_install(CONFIG_ESP_CONSOLE_UART_NUM, CONSOLE_RX_BYTES, 0, 0, NULL, 0);
     uart_vfs_dev_use_driver(CONFIG_ESP_CONSOLE_UART_NUM);
 #endif
+    esp_netif_init();   /* (lwIP started: forth_net's sockets are its - its own loop is woken through two of them) */
     setvbuf(stdin, NULL, _IONBF, 0);
     setenv("CLANKFORTH_DICTIONARY_MB", DICTIONARY_MB, 0);
     cfg.stack_size = FORTH_STACK_BYTES;

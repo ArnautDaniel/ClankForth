@@ -2,7 +2,7 @@
  * port adds to them (esp-idf/components/clankforth/CMakeLists.txt). Three kinds:
  *   - C library functions ESP-IDF's has none of (it declares them, and links none);
  *   - a pool of processes (src/supervisor.c: as-nodes) - a chip has one program, so there is never a pool;
- *   - the network's event loop (src/net.c), not yet written for lwIP: no connections to close. */
+ *   - devices (src/devices.c: a serial port, the terminal, another program), not yet written for a chip's. */
 #include "forth_internal.h"
 
 #include <errno.h>
@@ -98,10 +98,56 @@ void forth_set_program(Forth *f, int argc, char **argv) {
     (void)argv;
 }
 
-/* ---- no network yet (src/net.c) ---- */
-
-void forth_net_free(Forth *f) { (void)f; }
-void forth_net_orphaned(Forth *f, int first) {
-    (void)f;
-    (void)first;
+int forth_pool_listen(long port, const char *host) {   /* (asked only of a pool's supervisor) */
+    (void)port;
+    (void)host;
+    return ENOSYS;
 }
+void forth_pool_unlisten(long port) { (void)port; }
+
+/* ---- no devices yet (src/devices.c): a serial port is the UART driver's to be written; the console is the
+ * tool's, not a terminal to open; a chip starts no programs ---- */
+
+#define NOT_HERE "not on this chip yet"
+
+intptr_t forth_serial_open(const char *path, long baud, int *plain, char *why) {
+    (void)path;
+    (void)baud;
+    (void)plain;
+    snprintf(why, FORTH_DEVICE_WHY, NOT_HERE);
+    return -1;
+}
+int forth_terminal_present(void) { return 0; }
+intptr_t forth_terminal_open(int *plain, void (*wake)(void *ctx), void *ctx, char *why) {
+    (void)plain;
+    (void)wake;
+    (void)ctx;
+    snprintf(why, FORTH_DEVICE_WHY, NOT_HERE);
+    return -1;
+}
+void forth_terminal_closed(void) {}
+int forth_terminal_resized(void) { return 0; }
+int forth_terminal_size(int *rows, int *cols) {
+    (void)rows;
+    (void)cols;
+    return 0;
+}
+intptr_t forth_program_open(const char *command, ForthProgram **p, void (*wake)(void *ctx), void *ctx, int *plain,
+                            char *why) {
+    (void)command;
+    (void)p;
+    (void)wake;
+    (void)ctx;
+    (void)plain;
+    snprintf(why, FORTH_DEVICE_WHY, "a chip starts no programs");
+    return -1;
+}
+int forth_program_ended(ForthProgram *p, int *status) {   /* (none was ever started) */
+    (void)p;
+    *status = 0;
+    return 1;
+}
+void forth_program_kill(ForthProgram *p) { (void)p; }
+void forth_program_let_go(ForthProgram *p) { (void)p; }
+void forth_program_keep(ForthProgram *p) { (void)p; }
+void forth_program_drop(ForthProgram *p) { (void)p; }
