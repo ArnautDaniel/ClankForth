@@ -15,6 +15,16 @@ host at all.
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
+## Unreleased: a cell is 64 bits everywhere (nothing to do; a 32-bit host: check)
+
+- `Cell` is `int64_t` and `UCell` `uint64_t` (they were `intptr_t`, `uintptr_t`): the same type on a 64-bit machine -
+  a host there changes nothing. ClankForth now builds for a machine of 32-bit pointers (`-m32`; an ESP32 next), its
+  cells 64 bits there too.
+- **A host built for 32 bits**: a pointer goes into a cell as `(Cell)(uintptr_t)p` and comes back as
+  `(T *)(uintptr_t)x` - a cast straight between them is the compiler's warning, and would carry a pointer's top bit
+  up through the cell. A struct of the host's that scripts read with `@` has cells where `@` reads (8 bytes): a
+  pointer field there (4 bytes) is read with `l@`, or made a `Cell`.
+
 ## 0.99.2: a host's own words - text in and out, bytes in messages (nothing to do; a choice); devices on the loop (nothing to do)
 
 - **`forth_host_words(f, "name", words, n)`** (forth.h, new): a table of `ForthHostWord { name, code, effect }` defined

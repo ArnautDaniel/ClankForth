@@ -1272,7 +1272,7 @@ static void p_net_input(Forth *f, Word *w) {
     Conn *c = conn_arg(f, forth_pop(f), "net-input");
 
     (void)w;
-    forth_push(f, (Cell)(c->in != NULL ? (const char *)c->in : ""));
+    forth_push(f, (Cell)(uintptr_t)(c->in != NULL ? (const char *)c->in : ""));
     forth_push(f, (Cell)c->in_n);
 }
 /* net-view ( conn -- slice ) what has come and not been taken, as a sequence (a slice: read as a string is, by the

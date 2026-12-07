@@ -285,6 +285,7 @@ struct Forth {
 
 #define PRIM(name) static void name(Forth *f, Word *w __attribute__((unused)))
 #define PUSH(x) cell_push(f, (Cell)(x))
+#define PUSH_PTR(p) cell_push(f, (Cell)(uintptr_t)(p))   /* an address (forth.h, Cell: zeros above a 32-bit pointer) */
 #define POP() cell_pop(f)
 #define FPUSH(x) float_push(f, (Float)(x))
 #define FPOP() float_pop(f)

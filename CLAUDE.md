@@ -97,6 +97,9 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   option the same way. No fallback copies of what a library does: a part is its library's, or left out.
 - **Defined behaviour in C**: arithmetic wraps through unsigned casts (no signed overflow); every address the
   scripts reach goes through `addr_n`.
+- **A cell is 64 bits, a pointer may be 32** (CI's `m32` job; an ESP32): a pointer into a cell is
+  `(Cell)(uintptr_t)p` (`PUSH_PTR(p)`), out of one `(T *)(uintptr_t)x`; a cell's limits are `INT64_MAX`, never
+  `INTPTR_MAX`; memory the scripts read as cells is laid out in `Cell`s, never in pointers (`Word **` over code).
 - **The library's Forth is built in** (cmake/embed.cmake): `core/prelude.fs`, and `basis/<a>/<a>.fs` the vocabulary
   `a`, `basis/<a>/<b>/<b>.fs` the vocabulary `a.b`. One using `net` loads only where the embedder gives `net`, one
   using `system` where it gives `system`. A new library: its own folder and a `tests/test_<a>.fs`.

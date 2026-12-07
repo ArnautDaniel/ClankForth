@@ -1475,7 +1475,7 @@ static Behaviour *behaviour_arg(Forth *f, Cell x, const char *what) {
     int i;
 
     for (i = 0; i < K->nbehaviours; i++) {
-        if ((Cell)K->behaviours[i] == x) {
+        if ((Cell)(uintptr_t)K->behaviours[i] == x) {
             return K->behaviours[i];
         }
     }
@@ -1736,7 +1736,7 @@ PRIM(p_behaviour) {
         b->vocab = forth_current(f);
         K->behaviours[K->nbehaviours++] = b;
     }
-    forth_constant(f, cname, (Cell)b);
+    forth_constant(f, cname, (Cell)(uintptr_t)b);
     K->defining = b;
     PUSH(MARK);
 }
@@ -1829,7 +1829,7 @@ static void dofield(Forth *f, Word *w) {
         forth_error(f, "%s: a field of %s past its state's %zu bytes (the state defined again since)", w->name,
                     K->types[type].name, K->types[type].size);
     }
-    PUSH(a->state + off);
+    PUSH_PTR(a->state + off);
 }
 PRIM(p_state) {
     size_t len;
@@ -2174,7 +2174,7 @@ static void place(Forth *f, const Word *w, Behaviour *b, int type, const char *n
     if (a == NULL || f->t != a->task || f->depth != f->task_depth) {
         forth_error(f, "spawn-on: only in a handler (it awaits the other node's answer)");
     }
-    if (!forth_native_in_coroutine(f) && (f->t->ip == NULL || (const Word *)f->t->ip[-1] != w)) {
+    if (!forth_native_in_coroutine(f) && (f->t->ip == NULL || (const Word *)(uintptr_t)f->t->ip[-1] != w)) {
         forth_error(f, "spawn-on: another node's called directly, not through execute (threaded, it goes on there)");
     }
     if ((n = place_text(f, text, b, type, name, name_len)) == 0) {
@@ -2635,7 +2635,7 @@ PRIM(p_actors_alive) {   /* ( -- n ) actors alive now */
 PRIM(p_actor_name) {   /* ( id -- addr len ) */
     Actor *a = live(f, POP(), "actor-name");
 
-    PUSH(a->name);
+    PUSH_PTR(a->name);
     PUSH(strlen(a->name));
 }
 /* kind-name ( kind -- addr len ) a message kind's name (actor-slow's kind, a record's) */
@@ -2645,7 +2645,7 @@ PRIM(p_kind_name) {
     if (k < 0 || k >= K->nkinds) {
         forth_error(f, "kind-name: no message kind %ld", (long)k);
     }
-    PUSH(K->kinds[k].name);
+    PUSH_PTR(K->kinds[k].name);
     PUSH(strlen(K->kinds[k].name));
 }
 /* actor-type ( id -- type ) the state type it was spawned with (-1 none; nobody's, or one gone: -2) - what its fields
@@ -2672,7 +2672,7 @@ PRIM(p_actor_named) {   /* ( addr len -- id | -1 ) the first live actor with tha
     }
     PUSH(-1);
 }
-PRIM(p_behaviour_of) { PUSH(live(f, POP(), "behaviour-of")->beh); }
+PRIM(p_behaviour_of) { PUSH_PTR(live(f, POP(), "behaviour-of")->beh); }
 PRIM(p_busy) { PUSH(live(f, POP(), "actor-busy?")->busy ? -1 : 0); }   /* ( id -- flag ) a handler of its waits */
 PRIM(p_mail) { PUSH(live(f, POP(), "actor-mail")->mail_n); }   /* ( id -- n ) messages kept for it till it's free */
 /* ( obj -- obj ) kept by the running actor, with what it holds: till it dies (its last words see it), or `dispose`.
@@ -2821,7 +2821,7 @@ PRIM(p_dot_handler_times_on) {
     if (a == NULL || f->t != a->task || f->depth != f->task_depth) {
         forth_error(f, ".handler-times-on: only in a handler (it awaits the other node's answer)");
     }
-    if (!forth_native_in_coroutine(f) && (f->t->ip == NULL || (const Word *)f->t->ip[-1] != w)) {
+    if (!forth_native_in_coroutine(f) && (f->t->ip == NULL || (const Word *)(uintptr_t)f->t->ip[-1] != w)) {
         forth_error(f, ".handler-times-on: called directly, not through execute (threaded, it goes on there)");
     }
     if (node <= 0 || !forth_node_control(f, FORTH_NODE_TIMES, forth_node_address(f, K->self),
@@ -3046,7 +3046,7 @@ PRIM(p_errors_to) {   /* ( id -- ) failures told to it (nobody: none) - an actor
 PRIM(p_failure_actor) { PUSH(failure_arg(f)->actor); }   /* ( n -- id ) nobody: a task's */
 PRIM(p_failure_frame) { PUSH(failure_arg(f)->frame); }
 PRIM(p_failure_ms) { PUSH((Cell)failure_arg(f)->ms); }   /* failure-ms ( n -- ms ) when, since the actors began */
-static void push_text(Forth *f, const char *s) { PUSH(s); PUSH(strlen(s)); }
+static void push_text(Forth *f, const char *s) { PUSH_PTR(s); PUSH(strlen(s)); }
 PRIM(p_failure_who) { push_text(f, failure_arg(f)->who); }   /* ( n -- addr len ) */
 PRIM(p_failure_what) { push_text(f, failure_arg(f)->what); }
 PRIM(p_failure_error) { push_text(f, failure_arg(f)->error); }

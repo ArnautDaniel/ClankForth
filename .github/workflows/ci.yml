@@ -61,6 +61,25 @@ jobs:
       - name: Test
         run: cd build && ctest --output-on-failure
 
+  # a machine of 32-bit pointers (x86's, standing in for an ESP32's RISC-V): cells are 64 bits there too - a pointer
+  # in a cell by way of uintptr_t, the double-cell words without the compiler's 128-bit number. The slim build's parts
+  # (no 32-bit OpenSSL or zlib asked for).
+  m32:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The 32-bit C library
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_C_FLAGS=-m32 -DCLANKFORTH_WERROR=ON -DCLANKFORTH_OPENSSL=OFF \
+                -DCLANKFORTH_ZLIB=OFF -DCLANKFORTH_SQLITE=OFF -DCLANKFORTH_FOREIGN=OFF -DCLANKFORTH_MIMALLOC=OFF
+          cmake --build build --parallel
+      - name: Test
+        run: cd build && ctest --output-on-failure
+      - name: Test, each actor's region looked through at every handler's end
+        run: cd build && CLANKFORTH_COLLECT_ALWAYS=1 ctest --output-on-failure
+
   # ARM64 Linux (a 64-bit Raspberry Pi's machine): no native backend there - every word threaded - the tests all the
   # same
   arm64:

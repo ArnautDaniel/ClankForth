@@ -105,7 +105,7 @@ static int the_system(Forth *f) {
     failed += check(eval(f, "' for-ever") == 0, "for-ever found");
     was = forth_set_budget(f, CALL_STEPS);
     failed += check(was < 0, "forth_set_budget: no limit at first");
-    failed += check(forth_call(f, (Word *)forth_pop(f)) != 0, "forth_set_budget: an endless call stopped");
+    failed += check(forth_call(f, (Word *)(uintptr_t)forth_pop(f)) != 0, "forth_set_budget: an endless call stopped");
     forth_set_budget(f, was);
     failed += check(eval(f, "bye") == 0 && forth_bye(f), "forth_bye: after bye");
     return failed;
@@ -266,7 +266,7 @@ int main(void) {
     if (eval(f, "' failing") != 0) {
         return 1;
     }
-    sHook = (Word *)forth_pop(f);
+    sHook = (Word *)(uintptr_t)forth_pop(f);
     forth_set_output(f, quiet, NULL);
     if (eval(f, "turns") != 0) {
         failed = 1;

@@ -369,7 +369,7 @@ PRIM(p_holds) {
 
 /* a lit's value as a word: an execution token laid down ([']) or a quotation's */
 static Word *literal_word(Forth *f, Cell x) {
-    Word *w = (Word *)x;
+    Word *w = (Word *)(uintptr_t)x;
     Vocab *v;
 
     /* (as numbers: x is any literal - -1, a count - and a pointer made of one may not be added to) */
@@ -593,7 +593,7 @@ static Word *deferred_of(Forth *f, Cell x) {
         return NULL;
     }
     d = (Word *)(uintptr_t)((UCell)x - offsetof(Word, body));
-    return forth_is_word(f, (Cell)d) && forth_code_of(d) == CODE_DEFER ? d : NULL;
+    return forth_is_word(f, (Cell)(uintptr_t)d) && forth_code_of(d) == CODE_DEFER ? d : NULL;
 }
 
 /* a token (what is known of it) put where words of effect `wants` are kept, by `in` (a slot's word, a deferred word,
@@ -632,8 +632,8 @@ static void tokens_given(Flow *fl, const FlowState *s, const Tags *tags, Word *w
     int k;
 
     if (w == f->w_store) {
-        if (top.kind == TAG_SLOT && (wants = held_effect(f, (Word *)top.v)) != NULL) {
-            token_kept(fl, item_tag(fl, s, tags, 1), wants, (Word *)top.v);
+        if (top.kind == TAG_SLOT && (wants = held_effect(f, (Word *)(uintptr_t)top.v)) != NULL) {
+            token_kept(fl, item_tag(fl, s, tags, 1), wants, (Word *)(uintptr_t)top.v);
         } else if (top.kind == TAG_LIT && (d = deferred_of(f, top.v)) != NULL && d->effect_tried &&
                    d->effect.kind == EFFECT_FIXED) {
             token_kept(fl, item_tag(fl, s, tags, 1), &d->effect, d);
@@ -670,7 +670,7 @@ static void tags_after(Flow *fl, Tags *tags, Word *w, const ForthEffect *e, Tag 
             tags_push(tags, TAG_NONE, 0);
         }
         if (e->out > 0 && held_effect(f, w) != NULL) {   /* a slot's word: the slot's address */
-            tags->t[tags->n - 1] = (Tag){TAG_SLOT, (Cell)w};
+            tags->t[tags->n - 1] = (Tag){TAG_SLOT, (Cell)(uintptr_t)w};
         } else if (w == f->w_fetch) {
             tags->t[tags->n - 1] = top.kind == TAG_SLOT ? (Tag){TAG_TOKEN, top.v} : (Tag){TAG_FETCHED, 0};
         }
@@ -697,7 +697,7 @@ static int flow_walk(Flow *fl, FlowState s) {
             /* (unless it is a loop's start: turns taking or leaving an item each - n stores in an n-turn loop - are
              * more than this can count) */
             /* (but a list's walk: a turn that takes or leaves one is a quotation of the wrong shape) */
-            return s.back && (Word *)*s.ip != f->w_each_next ? FLOW_UNKNOWN : FLOW_UNBALANCED;
+            return s.back && (Word *)(uintptr_t)*s.ip != f->w_each_next ? FLOW_UNKNOWN : FLOW_UNBALANCED;
         }
         if (full) {
             return FLOW_UNKNOWN;
@@ -706,8 +706,8 @@ static int flow_walk(Flow *fl, FlowState s) {
             return FLOW_OK;
         }
         s.back = 0;
-        w = (Word *)*s.ip++;
-        if (!forth_is_word(f, (Cell)w)) {   /* (a cell laid down by hand, `[ 0 , ]`: no word to know the effect of) */
+        w = (Word *)(uintptr_t)*s.ip++;
+        if (!forth_is_word(f, (Cell)(uintptr_t)w)) {   /* (a cell laid down by hand, `[ 0 , ]`: no word to know the effect of) */
             return FLOW_UNKNOWN;
         }
         if (w == f->w_lit) {
@@ -759,8 +759,8 @@ static int flow_walk(Flow *fl, FlowState s) {
         } else if (w == f->w_halt) {
             return FLOW_OK;
         } else if (w == f->w_branch) {
-            s.back = (Cell *)*s.ip <= s.ip;
-            s.ip = (Cell *)*s.ip;
+            s.back = (Cell *)(uintptr_t)*s.ip <= s.ip;
+            s.ip = (Cell *)(uintptr_t)*s.ip;
             have_lit = 0;
             last_text = NULL;   /* (a template reached through a jump: each way may have its own - format not known) */
             continue;
@@ -770,7 +770,7 @@ static int flow_walk(Flow *fl, FlowState s) {
 
             flow_apply(fl, &s, &pop, 0);
             taken = s;
-            taken.ip = (Cell *)*s.ip;
+            taken.ip = (Cell *)(uintptr_t)*s.ip;
             taken.back = taken.ip <= s.ip;
             s.ip++;
             if (taken.back) {   /* (a loop's next turn first: one taking or leaving an item each is found out before
@@ -785,7 +785,7 @@ static int flow_walk(Flow *fl, FlowState s) {
             }
         } else if (w == f->w_do || w == f->w_qdo) {
             ForthEffect pop = EFFECT_OF(2, 0, 0, 0);
-            Cell *exit = (Cell *)*s.ip++;
+            Cell *exit = (Cell *)(uintptr_t)*s.ip++;
 
             flow_apply(fl, &s, &pop, 0);
             if (s.nloops == FLOW_LOOPS) {
@@ -812,7 +812,7 @@ static int flow_walk(Flow *fl, FlowState s) {
                 return FLOW_UNKNOWN;
             }
             back = s;   /* (its next turn first, as for 0branch) */
-            back.ip = (Cell *)*s.ip;
+            back.ip = (Cell *)(uintptr_t)*s.ip;
             back.back = 1;
             s.ip++;
             s.nloops--;
@@ -824,7 +824,7 @@ static int flow_walk(Flow *fl, FlowState s) {
             FlowState over = s;
             ForthEffect item = EFFECT_OF(0, 1, 0, 0);
 
-            over.ip = (Cell *)*s.ip;
+            over.ip = (Cell *)(uintptr_t)*s.ip;
             s.ip++;
             if ((r = flow_go(fl, &over)) != FLOW_OK) {
                 return r;
@@ -869,7 +869,7 @@ static int flow_walk(Flow *fl, FlowState s) {
             have_lit = 1;
             continue;
         } else if (w == f->w_closure_call) {
-            ForthEffect e = effect_of(fl, (Word *)*s.ip++);
+            ForthEffect e = effect_of(fl, (Word *)(uintptr_t)*s.ip++);
 
             if (e.kind != EFFECT_FIXED) {
                 return e.kind == EFFECT_HIGHER ? FLOW_HIGHER : FLOW_UNKNOWN;
@@ -908,13 +908,13 @@ static int flow_walk(Flow *fl, FlowState s) {
         } else if ((w->flags & WORD_EFFECT_OF_LITERAL) && have_lit && f->literal_effect != NULL) {
             ForthEffect e = f->literal_effect(f, w, last_lit);
 
-            if (e.kind == EFFECT_FLAGGED && (Word *)*s.ip == f->w_0branch) {   /* ( -- x true | false ) if */
+            if (e.kind == EFFECT_FLAGGED && (Word *)(uintptr_t)*s.ip == f->w_0branch) {   /* ( -- x true | false ) if */
                 FlowState no = s;
                 ForthEffect flag = EFFECT_OF(1, 0, 0, 0);
 
                 flow_apply(fl, &no, &e, e.out_false);
                 flow_apply(fl, &no, &flag, 0);
-                no.ip = (Cell *)s.ip[1];
+                no.ip = (Cell *)(uintptr_t)s.ip[1];
                 flow_apply(fl, &s, &e, e.out);
                 flow_apply(fl, &s, &flag, 0);
                 s.ip += 2;
@@ -965,7 +965,7 @@ static int flow_walk(Flow *fl, FlowState s) {
         } else if (w == f->w_execute && item_tag(fl, &s, &tags, 0).kind == TAG_TOKEN) {
             /* a token fetched from a slot (`on-hit @ execute`): the effect its slot holds */
             ForthEffect token = EFFECT_OF(1, 0, 0, 0);
-            const ForthEffect *held = held_effect(f, (Word *)item_tag(fl, &s, &tags, 0).v);
+            const ForthEffect *held = held_effect(f, (Word *)(uintptr_t)item_tag(fl, &s, &tags, 0).v);
 
             if (held == NULL) {
                 return FLOW_UNKNOWN;
@@ -1006,13 +1006,13 @@ static int flow_walk(Flow *fl, FlowState s) {
             if (e.kind == EFFECT_ENDS) {
                 return FLOW_OK;
             }
-            if (e.kind == EFFECT_FLAGGED && (Word *)*s.ip == f->w_0branch) {   /* ( -- x true | false ) if */
+            if (e.kind == EFFECT_FLAGGED && (Word *)(uintptr_t)*s.ip == f->w_0branch) {   /* ( -- x true | false ) if */
                 FlowState no = s;
                 ForthEffect flag = EFFECT_OF(1, 0, 0, 0);
 
                 flow_apply(fl, &no, &e, e.out_false);
                 flow_apply(fl, &no, &flag, 0);
-                no.ip = (Cell *)s.ip[1];
+                no.ip = (Cell *)(uintptr_t)s.ip[1];
                 flow_apply(fl, &s, &e, e.out);
                 flow_apply(fl, &s, &flag, 0);
                 s.ip += 2;
@@ -1309,7 +1309,7 @@ static void shared_literal(SharedWalk *sw, Cell x, const Cell *next) {
     Word *w = literal_word(f, x);
 
     if (w != NULL && forth_code_of(w) == CODE_COLON &&
-        !(next < (const Cell *)f->here && (Word *)*next == f->w_atomically)) {
+        !(next < (const Cell *)f->here && (Word *)(uintptr_t)*next == f->w_atomically)) {
         shared_merge(f, &sw->note, w);
     }
 }
@@ -1331,8 +1331,8 @@ static void shared_from(SharedWalk *sw, Cell *ip) {
             return;
         }
         sw->seen[at] = 1;
-        w = (Word *)*ip++;
-        if (!forth_is_word(f, (Cell)w)) {
+        w = (Word *)(uintptr_t)*ip++;
+        if (!forth_is_word(f, (Cell)(uintptr_t)w)) {
             return;
         }
         if (w == f->w_lit) {
@@ -1348,14 +1348,14 @@ static void shared_from(SharedWalk *sw, Cell *ip) {
         } else if (w == f->w_exit || w == f->w_does || w == f->w_halt || w == f->w_leave) {
             return;
         } else if (w == f->w_branch) {
-            ip = (Cell *)*ip;
+            ip = (Cell *)(uintptr_t)*ip;
         } else if (w == f->w_0branch || w == f->w_qdo || w == f->w_loop || w == f->w_ploop || w == f->w_each_next) {
-            shared_later(sw, (Cell *)*ip++);
+            shared_later(sw, (Cell *)(uintptr_t)*ip++);
         } else if (w == f->w_closure) {
             shared_literal(sw, ip[1], ip + 2);
             ip += 2;
         } else if (w == f->w_closure_call) {
-            shared_merge(f, &sw->note, (Word *)*ip++);
+            shared_merge(f, &sw->note, (Word *)(uintptr_t)*ip++);
         } else if (w->flags & WORD_COMPILED_ONLY) {
             if (w->operands == UINT8_MAX) {   /* (a string after it: how long isn't known here) */
                 return;
@@ -1368,12 +1368,12 @@ static void shared_from(SharedWalk *sw, Cell *ip) {
         } else if ((w == f->w_to_store || w == f->w_fto_store) && before == BEFORE_LITERAL) {
             put_stored(&sw->note, cell);
         } else if (forth_is_variable(w)) {
-            x = (Cell)w->body;
+            x = (Cell)(uintptr_t)w->body;
             now = BEFORE_VARIABLE;
         } else if (forth_code_of(w) == CODE_CONSTANT && f->value_does != NULL
                    && (w->does == f->value_does || w->does == f->fvalue_does)) {
             /* (a value's word: run as a constant's, its code after does> the prelude's `value`'s) */
-            put_fetched(&sw->note, (Cell)w->body);
+            put_fetched(&sw->note, (Cell)(uintptr_t)w->body);
         } else {
             shared_merge(f, &sw->note, w);
         }
@@ -1431,7 +1431,7 @@ static void shared_note(Forth *f, Word *w) {
 static const Word *cell_word(Forth *f, Cell cell) {
     Cell w = cell - (Cell)offsetof(Word, body);
 
-    return forth_is_word(f, w) ? (const Word *)w : NULL;
+    return forth_is_word(f, w) ? (const Word *)(uintptr_t)w : NULL;
 }
 
 void forth_check_handler(Forth *f, Word *w) {

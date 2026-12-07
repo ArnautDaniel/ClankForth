@@ -377,6 +377,13 @@ T{ -1 2 u/  -1 10 umod  7 2 u/mod -> $7fffffffffffffff 5 1 3 }T
 T{ -1 2 um*  -3 4 m* -> -2 1 -12 -1 }T
 T{ -1 1 2 um/mod -> 1 -1 }T
 T{ 0 2 2 ' um/mod catch nip nip nip -> -1 }T   \ (a quotient past a cell)
+\ (whole cells' worth: where the machine has no 128-bit number these go by halves and a bit at a time)
+T{ -1 -1 um* -> 1 -2 }T
+T{ $123456789abcdef0 $fedcba9876543210 um*  $fedcba9876543210 um/mod -> 0 $123456789abcdef0 }T
+T{ 5 1 7 um/mod  6 1 7 um/mod -> 0 2635249153387078803 1 2635249153387078803 }T
+T{ -1 -1 m*  $8000000000000000 -1 m*  $7fffffffffffffff -2 m* -> 1 0 $8000000000000000 0 2 -1 }T
+T{ $7fffffffffffffff 6 3 */  $4000000000000000 16 32 */ -> -2 $2000000000000000 }T
+T{ -7 2 3 */  7 2 -3 */  -7 -2 3 */  -7 -2 -3 */ -> -4 -4 4 -4 }T   \ (toward zero)
 T{ 1 0 ' u/ catch nip nip -> -1 }T
 
 testing a task whose text fails inside a quotation leaves the interpreter interpreting (it was left compiling)

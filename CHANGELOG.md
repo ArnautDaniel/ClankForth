@@ -9,6 +9,11 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- A cell is 64 bits on a machine of 32-bit pointers too (`Cell` is `int64_t`, where it was `intptr_t`): ClankForth
+  builds and passes its suites as a 32-bit program - the language the same there, its numbers, its references, an
+  actor's address. `*/`, `um*`, `m*` and `um/mod` go without the compiler's 128-bit number where it has none. A host
+  on a 64-bit machine changes nothing; one built for 32 bits puts a pointer in a cell as `(Cell)(uintptr_t)p`
+  (docs/hosts.md). CI builds and tests it (`-m32`, the `slim` build's parts).
 - Build options that leave a part out, each ON by default: `CLANKFORTH_OPENSSL` (the `crypto` vocabulary, TLS,
   `as-nodes`), `CLANKFORTH_ZLIB` (`compression`, and what uses it: `zip`, `http` - not `jsondb`: `checksums.crc32` is the core's
   now, zlib's CRC where zlib is and a table's where it isn't),
