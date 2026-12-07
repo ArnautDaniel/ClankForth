@@ -4,8 +4,8 @@
 # What is in: the language, objects, the stack checker, actors, nodes (threads: FreeRTOS's, through pthread), the
 # worker pool, the system vocabulary (files: whatever filesystem the project mounts), the net vocabulary (lwIP's
 # sockets and the timers, its loop poll's), the tool's prompt.
-# What is not yet: devices (serial ports: the UART's driver) and as-nodes (processes: a chip has none). port.c
-# answers for them.
+# serial-open is a UART of the chip's (port.c). What a chip has none of: as-nodes (processes), terminal-open,
+# program-open - port.c answers for them.
 # OpenSSL, zlib, SQLite, the c vocabulary and mimalloc are left out, as by their options =OFF.
 set(clankforth_root "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(clankforth_sources_c "${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c")
@@ -16,7 +16,7 @@ idf_component_register(
          "${clankforth_root}/src/jobs.c" "${clankforth_root}/src/system.c" "${clankforth_root}/src/tool.c" "${clankforth_root}/src/net.c"
          "port.c" "${clankforth_sources_c}"
     INCLUDE_DIRS "${clankforth_root}/src"
-    REQUIRES pthread lwip)
+    REQUIRES pthread lwip esp_driver_uart)
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)   # (the first pass only asks what the component requires: nothing is written)
     include("${clankforth_root}/cmake/embed.cmake")

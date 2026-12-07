@@ -9,6 +9,10 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- On ESP-IDF, `serial-open` opens one of the chip's UARTs (`s" uart1" 115200 serial-open`, or `uart1:4,5` with its
+  TX and RX pins), its bytes an actor's as any serial port's. `esp-idf/example` mounts the flash's files at `/files`,
+  runs `/files/main.fs` as the board starts, then its prompt. `esp-idf/qemu/run.sh` runs its suites from the
+  emulated chip's flash, with one of the chip's own: files on the flash, the clock, a UART echoed back.
 - The `net` vocabulary on ESP-IDF: `net.c` waits for its sockets with `poll` where there is no epoll or completion
   port (`net-waits` says "poll"), and is woken through two UDP sockets where there is no socket pair (lwIP). Run under
   ESP-IDF on an emulated ESP32 (`esp-idf/qemu/run.sh`), the net suite passes over lwIP's loopback but for its 200
@@ -23,7 +27,7 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 - A thread's own memory is under 100 bytes where it was 10 KB (19 KB on a 64-bit machine): `strings:`' table and
   `backtrace`'s text are the Forth's now, made when first asked for. On a chip every task of the system carries
   what is thread-local on its stack - ESP-IDF's idle task had no room for it, and the system stopped as it started.
-- Without OpenSSL, `random-bytes` and the maps' keys are the chip's hardware generator's on ESP-IDF (`getrandom`);
+- The maps' hash keys are of the chip's hardware generator on ESP-IDF (`getrandom`: no `/dev/urandom` there);
   a C library with no `sigaltstack` (ESP-IDF's) leaves a crash to the system's own report.
 - A cell is 64 bits on a machine of 32-bit pointers too (`Cell` is `int64_t`, where it was `intptr_t`): ClankForth
   builds and passes its suites as a 32-bit program - the language the same there, its numbers, its references, an

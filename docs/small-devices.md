@@ -52,7 +52,8 @@ one to move bytes through `/dev/spidev0.0`), each told to an actor as its events
 
 ClankForth is built on an operating system's threads and files, and ESP-IDF gives a chip enough of both (FreeRTOS's
 tasks as POSIX threads, a C library, a filesystem a project mounts). `esp-idf/components/clankforth` is ClankForth as
-an ESP-IDF component, `esp-idf/example` a project with its prompt on the board's console:
+an ESP-IDF component, `esp-idf/example` a project for a board: the flash's files at `/files` (the folder
+`esp-idf/example/files`, written with the image), `/files/main.fs` run as it starts, then a prompt on the console:
 
 ```sh
 . ~/esp/esp-idf/export.sh                  # ESP-IDF 5.5
@@ -70,19 +71,27 @@ has run is the same component on two chips QEMU does emulate:
 - an ESP32-C3 (RISC-V, as the P4): it starts, loads the prelude and computes - 64-bit arithmetic, the double-cell
   words, floats, definitions. Its 220 KB of memory holds no more: no objects, no actors.
 - an ESP32 with 4 MB of PSRAM (Xtensa - not the P4's machine, but ESP-IDF's same C library, threads, heap and lwIP):
-  `esp-idf/qemu/run.sh` runs three suites there. The strings' passes whole; the net's - listeners, connections over
-  lwIP's loopback, timers - passes but for the test that makes 200 connections at once (lwIP has 16 sockets there);
-  the actors' runs until a test that spawns 5000 at once has no memory left.
+  `esp-idf/qemu/run.sh` runs five suites there, from the flash's files. The chip's own (`esp-idf/qemu/test_chip.fs`:
+  files written and read on the flash, the clock, a UART written to and read from) and the strings' pass whole. The
+  net's - listeners, connections over lwIP's loopback, timers - passes but for the test that makes 200 connections
+  at once (lwIP has 16 sockets there). The nodes' starts a node on a thread of its own and messages it both ways,
+  and stops where a second node's thread has no stack left in that chip's 300 KB; the actors' runs until a test
+  that spawns 5000 at once has no memory left.
 
 An ESP32 without PSRAM is too small.
 
 What is in the component: the language, objects, the stack checker, actors, nodes (`start-node`: a thread each),
-the worker pool, the `system` vocabulary, the `net` vocabulary (TCP over lwIP, `after` and `every`, `serve`), the
-tool's prompt. What is not:
+the worker pool, the `system` vocabulary (files: the flash's), the `net` vocabulary (TCP over lwIP, `after` and
+`every`, `serve`; its loop waits with `poll` - `net-waits` says so), `serial-open` and the tool's prompt.
 
-- **devices** - `serial-open` (the UART's driver, to be written), `terminal-open`, `program-open`: each says "not on
-  this chip yet". The net loop there waits with `poll` (`net-waits` says "poll"): every socket looked at each wait,
-  which is nothing for a chip's few - and no TLS (OpenSSL's).
+A serial port there is one of the chip's UARTs: `s" uart1" 115200 serial-open` (its pins as the board's program set
+them, or the chip's own for it), or `s" uart1:4,5" 115200 serial-open` - its TX pin and its RX pin, by their GPIO
+numbers. The rest is as on a desktop: its bytes are `net-received`, `net-write` sends (docs/net.md, Devices).
+
+What is not:
+
+- **`terminal-open`, `program-open`** - the console is the prompt's, and a chip starts no programs. No TLS
+  (OpenSSL's).
 - **`as-nodes`** - a chip has no processes. `start-node` is the way to the second core.
 - **OpenSSL, zlib, SQLite, the `c` vocabulary** - left out as by their build options: `crypto`, `compression`,
   `sqlite` and `c` say "is not in this build".
@@ -92,7 +101,13 @@ tool's prompt. What is not:
 What a host on a chip must do, which a desktop does for it (`main.c` does each):
 
 - **Stacks.** ESP-IDF's threads have 3 KB of stack unless told: `esp_pthread_set_cfg` with `inherit_cfg`, before
-  the thread ClankForth runs on is made, gives it and the threads it starts (nodes, workers) enough - 64 KB there.
+  the thread ClankForth runs on is made, gives it and the threads it starts (nodes, workers) enough - 64 KB there
+  (a node's suite ran in 40 and not in 32). They come from the chip's own RAM, some 500 KB free on a P4: the main
+  thread, two workers and a node or two - not dozens of nodes. Not from the PSRAM: on the emulated ESP32 a thread
+  whose stack is there stops the system the first time it writes to the flash; whether a P4 allows it is for a board
+  to say.
+- **Files.** A filesystem mounted before the program runs (`main.c`: a FAT partition, `/files`); paths are whole
+  ones - a chip's C library has no current folder.
 - **The network.** `esp_netif_init()` before `forth_net`: its loop is woken through two of lwIP's sockets, and each
   Forth with `net` (the program's, each node's) keeps two - of 10 in all unless `CONFIG_LWIP_MAX_SOCKETS` says more.
   Wi-Fi itself (joining a network) is the host's to start, as in any ESP-IDF program.
