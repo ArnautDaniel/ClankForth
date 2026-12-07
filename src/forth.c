@@ -966,10 +966,15 @@ size_t forth_backtrace(Forth *f, char *buf, size_t n) {
 }
 
 PRIM(p_backtrace) {   /* ( -- addr len ) the words running: this one's caller first */
-    static _Thread_local char chain[BACKTRACE_BYTES];
-    size_t n = forth_backtrace(f, chain, sizeof(chain));
+    size_t n;
 
-    PUSH_PTR(chain);
+    /* (the Forth's own, made at the first asking - not a thread's: a chip's every task carries what is thread-local
+     * on its stack, a few KB of it) */
+    if (f->backtrace_text == NULL && (f->backtrace_text = malloc(BACKTRACE_BYTES)) == NULL) {
+        forth_error(f, "backtrace: out of memory");
+    }
+    n = forth_backtrace(f, f->backtrace_text, BACKTRACE_BYTES);
+    PUSH_PTR(f->backtrace_text);
     PUSH(n);
 }
 
@@ -995,7 +1000,13 @@ static void on_crash(int sig) {
 }
 #endif
 
-#if !defined(FORTH_ASAN) && !defined(_WIN32)
+/* (a signal handler on a stack of its own: POSIX's sigaltstack - not Windows', nor a chip's C library, whose crashes
+ * are the chip's own panic handler's to report) */
+#if !defined(FORTH_ASAN) && !defined(_WIN32) && defined(SA_ONSTACK)
+#define FORTH_CRASH_STACK 1
+#endif
+
+#ifdef FORTH_CRASH_STACK
 #define CRASH_STACK_BYTES (64 * 1024)   /* the report's own stack: a task's stack overflowed is no place to run it */
 
 static void catch_signal(int sig) {   /* on_crash for sig, run on the alternate stack */
@@ -1011,7 +1022,7 @@ static void catch_signal(int sig) {   /* on_crash for sig, run on the alternate 
 
 void forth_report_crashes(Forth *f) {
     sCrashForth = f;
-#if !defined(FORTH_ASAN) && !defined(_WIN32)   /* (ASan has signal stacks of its own, and frees the thread's as its) */
+#ifdef FORTH_CRASH_STACK   /* (ASan has signal stacks of its own, and frees the thread's as its) */
     {
         static _Thread_local void *alternate;   /* (each thread's, made once; the thread's to the end) */
         stack_t ss;
@@ -3403,13 +3414,22 @@ static void dostrings(Forth *f, Word *w) {
 }
 PRIM(p_strings) {
     enum { MAX = 1024 };
-    static _Thread_local const char *ss[MAX];
-    static _Thread_local size_t lens[MAX];
+    struct StringsWork {   /* (the Forth's own, made at the first strings: - see p_backtrace's) */
+        const char *ss[MAX];
+        size_t lens[MAX];
+    } *work = f->strings_work;
+    const char **ss;
+    size_t *lens;
     size_t len, m;
     const char *name = parse_name(f, &len, "strings:");
     Cell next = 0, n = 0, x, i;
     Cell *body;
 
+    if (work == NULL && (f->strings_work = work = malloc(sizeof(*work))) == NULL) {
+        forth_error(f, "strings: out of memory");
+    }
+    ss = work->ss;
+    lens = work->lens;
     for (i = 0; i < MAX; i++) {
         ss[i] = NULL;
         lens[i] = 0;
@@ -6219,6 +6239,8 @@ void forth_free(Forth *f) {
     forth_node_leave(f);
     forth_objects_free(f);
     free(f->guards);
+    free(f->backtrace_text);
+    free(f->strings_work);
     free(f->tokens);
     while (f->nshared > 0) {
         f->nshared--;

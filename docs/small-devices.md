@@ -48,5 +48,46 @@ ClankForth and adds its own words (`forth_host_words`: a word to set a pin throu
 one to move bytes through `/dev/spidev0.0`), each told to an actor as its events come - bytes sent with
 `forth_message_bytes`, never an address of the host's buffer. `src/tool.c` is a host of a few lines to start from.
 
-A microcontroller without Linux (an nRF52, an ESP32) is out of ClankForth's reach: it is built on an operating
-system's threads, sockets and files.
+## A microcontroller: an ESP32-P4 (ESP-IDF)
+
+ClankForth is built on an operating system's threads and files, and ESP-IDF gives a chip enough of both (FreeRTOS's
+tasks as POSIX threads, a C library, a filesystem a project mounts). `esp-idf/components/clankforth` is ClankForth as
+an ESP-IDF component, `esp-idf/example` a project with its prompt on the board's console:
+
+```sh
+. ~/esp/esp-idf/export.sh                  # ESP-IDF 5.5
+cd esp-idf/example
+idf.py build flash monitor                 # (sdkconfig.defaults: an ESP32-P4, 32 MB of PSRAM, 16 MB of flash)
+```
+
+A project of your own names the component's folder (`set(EXTRA_COMPONENT_DIRS .../ClankForth/esp-idf/components)`)
+and its `main` `REQUIRES clankforth`; `esp-idf/example/main/main.c` is the whole of a host.
+
+**Where this stands.** The image builds for the ESP32-P4 (RISC-V, 32-bit pointers, 64-bit cells: about 1 MB of
+flash) and CI builds it for every change. It has **not run on a board yet**. The same component run on an emulated
+ESP32-C3 (QEMU - there is no emulator of the P4) starts, loads the prelude and computes: 64-bit arithmetic, the
+double-cell words, floats, definitions. That chip's 220 KB of memory holds no more of it - no objects, no actors -
+so those have run only as a 32-bit x86 program (CI's `m32` job). An ESP32 without PSRAM is too small.
+
+What is in the component: the language, objects, the stack checker, actors, nodes (`start-node`: a thread each),
+the worker pool, the `system` vocabulary, the tool's prompt. What is not:
+
+- **`net` and `devices`** - sockets, `after` and `every`, `serve`, serial ports: their event loop is epoll's (Linux)
+  or a completion port's (Windows), and one over lwIP is not written. `sleep-ms` and `await-within-ms` are there.
+- **`as-nodes`** - a chip has no processes. `start-node` is the way to the second core.
+- **OpenSSL, zlib, SQLite, the `c` vocabulary** - left out as by their build options: `crypto`, `compression`,
+  `sqlite` and `c` say "is not in this build".
+- **`shell`** (no shell: it fails), **`on-shutdown`'s signal** (nothing sends one),
+  **`file-lock`** (always got: one program on the chip).
+
+What a host on a chip must do, which a desktop does for it (`main.c` does each):
+
+- **Stacks.** ESP-IDF's threads have 3 KB of stack unless told: `esp_pthread_set_cfg` with `inherit_cfg`, before
+  the thread ClankForth runs on is made, gives it and the threads it starts (nodes, workers) enough - 64 KB there.
+- **Memory.** `forth_new`'s dictionary, the objects and the actors come from malloc: with PSRAM, malloc's is the
+  PSRAM (`CONFIG_SPIRAM_USE_MALLOC`).
+- **The console.** A read of stdin waits for a line only through the UART's driver (`uart_vfs_dev_use_driver`).
+- **Thread-local memory is on every task's stack** there - ClankForth's is under 100 bytes for that reason; a host's
+  own `_Thread_local` buffers cost every task of the system their size.
+
+An nRF52, or any chip without an operating system's threads and files under a C library, is out of reach.

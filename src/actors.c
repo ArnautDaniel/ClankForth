@@ -535,10 +535,10 @@ static void task_failed(Forth *f, Task *t) {
     (void)report_failure(f, -1, who, "");
 }
 
-static Failure *failure_arg(Forth *f) {   /* ( number -- ) the record (an empty one once it is gone) */
-    static _Thread_local Failure gone = {.actor = -1};
+static const Failure *failure_arg(Forth *f) {   /* ( number -- ) the record (an empty one once it is gone) */
+    static const Failure gone = {.actor = -1};
     Cell number = POP();
-    Failure *r = &K->failures[(number > 0 ? number : 0) % FAILURES_KEPT];
+    const Failure *r = &K->failures[(number > 0 ? number : 0) % FAILURES_KEPT];
 
     return number > 0 && r->number == number ? r : &gone;
 }

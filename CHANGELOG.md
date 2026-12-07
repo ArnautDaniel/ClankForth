@@ -9,6 +9,15 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- ClankForth as an ESP-IDF component (`esp-idf/components/clankforth`; `esp-idf/example`: its prompt on an
+  ESP32-P4's console): the language, objects, actors, nodes, the worker pool and the `system` vocabulary build for
+  the chip (RISC-V, 32-bit pointers), and CI builds the image for every change. Not run on a board yet; `net`,
+  `devices` and `as-nodes` are not in it (docs/small-devices.md says where it stands and what a host does there).
+- A thread's own memory is under 100 bytes where it was 10 KB (19 KB on a 64-bit machine): `strings:`' table and
+  `backtrace`'s text are the Forth's now, made when first asked for. On a chip every task of the system carries
+  what is thread-local on its stack - ESP-IDF's idle task had no room for it, and the system stopped as it started.
+- Without OpenSSL, `random-bytes` and the maps' keys are the chip's hardware generator's on ESP-IDF (`getrandom`);
+  a C library with no `sigaltstack` (ESP-IDF's) leaves a crash to the system's own report.
 - A cell is 64 bits on a machine of 32-bit pointers too (`Cell` is `int64_t`, where it was `intptr_t`): ClankForth
   builds and passes its suites as a 32-bit program - the language the same there, its numbers, its references, an
   actor's address. `*/`, `um*`, `m*` and `um/mod` go without the compiler's 128-bit number where it has none. A host

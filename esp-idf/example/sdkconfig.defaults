@@ -1,0 +1,11 @@
+# an ESP32-P4 board with 32 MB of PSRAM and 16 MB of flash (a FireBeetle 2 ESP32-P4)
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# the PSRAM is malloc's: the dictionary and the objects live there (the chip's own RAM is under 1 MB)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+# ESP-IDF 5.5 builds for chip revision 3.1 and later unless told otherwise: an image for those doesn't start on an
+# earlier chip. `esptool.py chip_id` says a board's revision; for one before 3.0, uncomment:
+# CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
