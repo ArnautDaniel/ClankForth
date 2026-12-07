@@ -1,0 +1,5 @@
+# Name,   Type, SubType, Offset,  Size
+nvs,      data, nvs,     0x9000,  0x6000
+factory,  app,  factory, 0x10000, 4M
+# the program's scripts and what it keeps (/files on the chip: esp-idf/example/files, written with the image)
+files,    data, fat,     ,        8M

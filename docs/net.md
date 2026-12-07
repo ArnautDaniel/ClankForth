@@ -153,7 +153,8 @@ behaviour radio
 end-behaviour
 ```
 
-- `serial-open ( path n baud -- conn )`: a serial port - `/dev/ttyUSB0`, `/dev/ttyACM0`; on Windows `COM3` - raw at
+- `serial-open ( path n baud -- conn )`: a serial port - `/dev/ttyUSB0`, `/dev/ttyACM0`; on Windows `COM3`; on a chip
+  (ESP-IDF) `uart1`, or `uart1:4,5` with its TX and RX pins (docs/small-devices.md) - raw at
   that speed: eight bits, no parity, one stop bit, no flow control; what came before it was opened let go. A speed
   the system hasn't (Linux: 1200 to 4000000, the usual ones), a path that is no serial port: an error saying so. A
   port unplugged is `net-closed`.

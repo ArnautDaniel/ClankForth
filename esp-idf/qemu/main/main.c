@@ -1,34 +1,32 @@
-/* Suites run on the chip, each in a Forth of its own, what they print on the console (esp-idf/qemu/run.sh reads it). */
+/* Suites run on the chip from its flash's files, each in a Forth of its own, what they print on the console
+ * (esp-idf/qemu/run.sh reads it). */
 #include "actors.h"
 #include "forth.h"
 
 #include "esp_netif.h"
 #include "esp_pthread.h"
 #include "esp_system.h"
+#include "esp_vfs_fat.h"
 
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
-#define STACK_BYTES (64 * 1024)
-#define DICTIONARY_BYTES ((size_t)1 << 20)   /* (of the emulator's 4 MB) */
+/* (in the chip's own RAM, not the PSRAM: a thread that writes to the flash can't have its stack there - ESP-IDF
+ * stops with "stack is sane cache disabled". An ESP32 has some 300 KB of its own: stacks of 40 KB (32 is too few for a node) for the suites'
+ * few nodes and workers) */
+#define STACK_BYTES (40 * 1024)
+#define DICTIONARY_BYTES ((size_t)384 << 10)   /* (of the emulator's 4 MB: each node a suite starts has as much) */
+#define FILES "/files"
+#define FILES_OPEN_MAX 8
 
-#define SUITE(n) \
-    extern const char n##_start[] asm("_binary_" #n "_fs_start"); \
-    extern const char n##_end[] asm("_binary_" #n "_fs_end");
-SUITE(test_strings)
-SUITE(test_net)
-SUITE(test_actors)
-#define ENTRY(n) {#n ".fs", n##_start, n##_end}
-static const struct {
-    const char *name, *start, *end;
-} suites[] = {ENTRY(test_strings), ENTRY(test_net), ENTRY(test_actors)};
+static const char *const suites[] = {FILES "/test_chip.fs", FILES "/test_strings.fs", FILES "/test_net.fs",
+                                     FILES "/test_nodes.fs", FILES "/test_actors.fs"};
 
 static void p_exit_status(Forth *f, Word *w) {   /* ( n -- ) the tool's word: a suite says how many failed */
     (void)w;
     printf("[failed: %d]\n", (int)forth_pop(f));
 }
-
 static void bind(Forth *f) {
     forth_prim(f, "exit-status", p_exit_status);
     forth_actors(f, 0);
@@ -51,9 +49,9 @@ static void *run(void *arg) {
         }
         bind(f);
         forth_set_node_setup(f, bind);
-        printf("=== %s (free memory: %u)\n", suites[i].name, (unsigned)esp_get_free_heap_size());
-        if (forth_prelude(f) != 0 ||   /* (the text's last byte is the 0 the build put after it) */
-            forth_eval(f, suites[i].start, (size_t)(suites[i].end - suites[i].start - 1), suites[i].name) != 0) {
+        forth_add_root(f, FILES);
+        printf("=== %s (free memory: %u)\n", suites[i], (unsigned)esp_get_free_heap_size());
+        if (forth_prelude(f) != 0 || forth_include(f, suites[i]) != 0) {
             printf("[stopped: %s]\n", forth_last_error(f));
         }
         forth_free(f);
@@ -64,9 +62,14 @@ static void *run(void *arg) {
 
 void app_main(void) {
     esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+    esp_vfs_fat_mount_config_t mount = {.max_files = FILES_OPEN_MAX, .format_if_mount_failed = false};
+    wl_handle_t wl;
     pthread_t thread;
 
     esp_netif_init();
+    if (esp_vfs_fat_spiflash_mount_rw_wl(FILES, "files", &mount, &wl) != ESP_OK) {
+        printf("[stopped: the flash's files could not be mounted]\n");
+    }
     cfg.stack_size = STACK_BYTES;
     cfg.inherit_cfg = true;
     esp_pthread_set_cfg(&cfg);

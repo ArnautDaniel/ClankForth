@@ -97,8 +97,8 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   option the same way. No fallback copies of what a library does: a part is its library's, or left out.
 - **Defined behaviour in C**: arithmetic wraps through unsigned casts (no signed overflow); every address the
   scripts reach goes through `addr_n`.
-- **An ESP32's build** (`esp-idf/components/clankforth`, CI's `esp-idf` job: an ESP-IDF component - no devices or
-  as-nodes; net's loop there is poll's, which `CLANKFORTH_NET_POLL=ON` builds on Linux - CI's `poll` job;
+- **An ESP32's build** (`esp-idf/components/clankforth`, CI's `esp-idf` job: an ESP-IDF component - no as-nodes, terminal or
+  programs; a serial port is a UART (`port.c`); net's loop there is poll's, which `CLANKFORTH_NET_POLL=ON` builds on Linux - CI's `poll` job;
   `esp-idf/qemu/run.sh` runs suites on an emulated ESP32): what ESP-IDF's C library lacks is answered in the component's `port.c`, not by `#ifdef`s through
   `src/`. Every task of a chip carries what is `_Thread_local` on its stack: a pointer or a few bytes, never a buffer.
   Its malloc aligns to 4 bytes: no check that malloc'd memory is on a cell's boundary.

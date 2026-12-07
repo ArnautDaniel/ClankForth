@@ -2,12 +2,17 @@
  * port adds to them (esp-idf/components/clankforth/CMakeLists.txt). Three kinds:
  *   - C library functions ESP-IDF's has none of (it declares them, and links none);
  *   - a pool of processes (src/supervisor.c: as-nodes) - a chip has one program, so there is never a pool;
- *   - devices (src/devices.c: a serial port, the terminal, another program), not yet written for a chip's. */
+ *   - devices (src/devices.c's part): a serial port is a UART of the chip's; no terminal, no other programs. */
 #include "forth_internal.h"
 
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
+
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/file.h>
 #include <time.h>
 #include <unistd.h>
@@ -105,24 +110,58 @@ int forth_pool_listen(long port, const char *host) {   /* (asked only of a pool'
 }
 void forth_pool_unlisten(long port) { (void)port; }
 
-/* ---- no devices yet (src/devices.c): a serial port is the UART driver's to be written; the console is the
- * tool's, not a terminal to open; a chip starts no programs ---- */
+/* ---- devices (src/devices.c's part): a serial port is one of the chip's UARTs, read and written through
+ * ESP-IDF's driver as a file the net loop polls. The console is the tool's, not a terminal to open; a chip starts no
+ * programs. ---- */
 
-#define NOT_HERE "not on this chip yet"
+#define SERIAL_RX_BYTES 4096   /* the driver's buffer: what came and the loop hasn't read yet */
+#define SERIAL_PATH_BYTES 24
 
+/* serial-open's path: "uart1" (its pins as the board's program set them - uart_set_pin - or the chip's own for it),
+ * or "uart1:4,5" - its TX pin and its RX pin, by their GPIO numbers. 8 data bits, no parity, 1 stop bit, no flow
+ * control - as a desktop's serial-open. */
 intptr_t forth_serial_open(const char *path, long baud, int *plain, char *why) {
-    (void)path;
-    (void)baud;
-    (void)plain;
-    snprintf(why, FORTH_DEVICE_WHY, NOT_HERE);
-    return -1;
+    uart_config_t config = {.baud_rate = (int)baud,
+                            .data_bits = UART_DATA_8_BITS,
+                            .parity = UART_PARITY_DISABLE,
+                            .stop_bits = UART_STOP_BITS_1,
+                            .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+                            .source_clk = UART_SCLK_DEFAULT};
+    int port = -1, tx = UART_PIN_NO_CHANGE, rx = UART_PIN_NO_CHANGE, named = 0, pinned = 0, fd;
+    char device[SERIAL_PATH_BYTES];
+
+    if (sscanf(path, "uart%d%n", &port, &named) != 1 || port < 0 || port >= UART_NUM_MAX ||
+        (path[named] != 0 && (sscanf(path + named, ":%d,%d%n", &tx, &rx, &pinned) != 2 || path[named + pinned] != 0))) {
+        snprintf(why, FORTH_DEVICE_WHY, "a chip's port is uart<n> (0 to %d), or uart<n>:<tx pin>,<rx pin>",
+                 UART_NUM_MAX - 1);
+        return -1;
+    }
+    if (!uart_is_driver_installed(port) && uart_driver_install(port, SERIAL_RX_BYTES, 0, 0, NULL, 0) != ESP_OK) {
+        snprintf(why, FORTH_DEVICE_WHY, "no driver for it");
+        return -1;
+    }
+    if (uart_param_config(port, &config) != ESP_OK ||
+        uart_set_pin(port, tx, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK) {
+        snprintf(why, FORTH_DEVICE_WHY, "the chip won't have that speed or those pins");
+        return -1;
+    }
+    uart_vfs_dev_use_driver(port);
+    uart_vfs_dev_port_set_rx_line_endings(port, ESP_LINE_ENDINGS_LF);   /* (its bytes as they are: no line ending */
+    uart_vfs_dev_port_set_tx_line_endings(port, ESP_LINE_ENDINGS_LF);   /*  made another) */
+    snprintf(device, sizeof(device), "/dev/uart/%d", port);
+    if ((fd = open(device, O_RDWR | O_NONBLOCK)) < 0) {
+        snprintf(why, FORTH_DEVICE_WHY, "%s", strerror(errno));
+        return -1;
+    }
+    *plain = 1;
+    return fd;
 }
 int forth_terminal_present(void) { return 0; }
 intptr_t forth_terminal_open(int *plain, void (*wake)(void *ctx), void *ctx, char *why) {
     (void)plain;
     (void)wake;
     (void)ctx;
-    snprintf(why, FORTH_DEVICE_WHY, NOT_HERE);
+    snprintf(why, FORTH_DEVICE_WHY, "a chip has no terminal to open: its console is the prompt's");
     return -1;
 }
 void forth_terminal_closed(void) {}
