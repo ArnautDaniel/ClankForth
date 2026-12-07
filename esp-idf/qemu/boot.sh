@@ -16,7 +16,7 @@ idf.py -C "$example" -B "$build" -D SDKCONFIG="$build/sdkconfig" -D IDF_TARGET=e
 # (typed once the prompt is there: the lines a board's first minutes would see)
 {
     sleep "${CLANKFORTH_BOOT_WAIT:-30}"
-    printf '1 2 +\n'; sleep 2
+    printf '1 2 +x\010\n'; sleep 2      # (a key too many, taken back: backspace)
     printf '.s drop\n'; sleep 2
     printf 'USING: system ;  s" /files/main.fs" file-exists? .\n'; sleep 2
     printf 'message ping ( -- )  behaviour b  on ping ( -- ) ." pinged" cr ;  end-behaviour\n'; sleep 2
@@ -26,8 +26,9 @@ idf.py -C "$example" -B "$build" -D SDKCONFIG="$build/sdkconfig" -D IDF_TARGET=e
 } | timeout "$seconds" qemu-system-xtensa -nographic -machine esp32 -m 4M -no-reboot -monitor none -serial stdio \
     -drive "file=$build/flash.bin,if=mtd,format=raw" > "$build/run.log" 2>&1 || true
 sed -n '/ClankForth /,$p' "$build/run.log"
-# main.fs ran, the prompt answered with its actor and its stack, a file of the flash was found, an actor was spawned,
+# what was typed was shown as it came (the console's own echo), the key taken back with it; main.fs ran, the prompt answered with its actor and its stack, a file of the flash was found, an actor was spawned,
 # attached to and messaged
-grep -q 'on the chip - /files/main.fs' "$build/run.log" && grep -q ' ok root#[0-9]* <1> 3' "$build/run.log" \
-    && grep -q '^-1 *$\|-1  ok' "$build/run.log" && grep -q 'pinged' "$build/run.log" \
-    && grep -q ' ok room#[0-9]* <0>' "$build/run.log"
+grep -aq 'on the chip - /files/main.fs' "$build/run.log" && grep -aq '^1 2 +x' "$build/run.log" \
+    && grep -aq '^detach' "$build/run.log" && grep -aq ' ok root#[0-9]* <1> 3' "$build/run.log" \
+    && grep -aq '^-1 *$\|-1  ok' "$build/run.log" && grep -aq 'pinged' "$build/run.log" \
+    && grep -aq ' ok room#[0-9]* <0>' "$build/run.log"

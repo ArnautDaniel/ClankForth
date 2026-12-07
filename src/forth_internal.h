@@ -516,6 +516,10 @@ void forth_frames_words(Forth *f, const ForthPrim *prims, size_t n);   /* words 
 #define FORTH_DEVICE_WHY 256
 typedef struct ForthProgram ForthProgram;
 intptr_t forth_serial_open(const char *path, long baud, int *plain, char *why);
+/* a line typed at the console, for the tool's prompt: in line (n bytes: its newline and its 0 too); 0 at the
+ * console's end. A desktop's terminal shows and edits what is typed: fgets (devices.c). A chip's console is a UART
+ * that does neither: port.c's shows each key as it comes and takes the last back */
+int forth_console_line(char *line, size_t n);
 int forth_terminal_present(void);
 intptr_t forth_terminal_open(int *plain, void (*wake)(void *ctx), void *ctx, char *why);
 void forth_terminal_closed(void);     /* (its connection let go: the terminal as it was) */

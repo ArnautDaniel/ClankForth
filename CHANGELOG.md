@@ -9,6 +9,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- On ESP-IDF the prompt shows what is typed: a chip's console is a UART, where nothing echoed a key or took one
+  back. Each key is shown as it comes; backspace (or delete) takes the last character back, `^U` the line, `^C`
+  lets the line go. A desktop's prompt is its terminal's, as before.
 - The prompt is an actor: `root`, made as a prompt begins (the tool's, a repl session's) and what its lines run as
   till it attaches to another - `detach` is back to it. `self` there is its id, what the prompt sends comes from it,
   and what it is sent is kept in its mail (the latest 256): `await answer` at the prompt takes one - the rounds run

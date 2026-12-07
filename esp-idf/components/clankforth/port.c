@@ -190,3 +190,78 @@ void forth_program_kill(ForthProgram *p) { (void)p; }
 void forth_program_let_go(ForthProgram *p) { (void)p; }
 void forth_program_keep(ForthProgram *p) { (void)p; }
 void forth_program_drop(ForthProgram *p) { (void)p; }
+
+/* ---- the console's lines, for the tool's prompt. A chip's console is a UART: nothing shows what is typed, nothing
+ * takes a key back - a terminal program on the other end sends each key as it is pressed. So here: each key shown
+ * as it comes, backspace (or delete) taking the last character back, ^U the whole line, ^C letting the line go;
+ * the keys that move a cursor (their escape sequences) are passed over - there is no editing in the middle. ---- */
+#define KEY_BACKSPACE 0x08
+#define KEY_DELETE 0x7f
+#define KEY_ESCAPE 0x1b
+#define KEY_LINE_BACK 0x15   /* ^U */
+#define KEY_LET_GO 0x03      /* ^C */
+#define UTF8_MORE(c) (((c) & 0xc0) == 0x80)   /* a byte of a character after its first */
+
+static void console_say(const char *s) {
+    fputs(s, stdout);
+    fflush(stdout);
+}
+static size_t console_back(char *line, size_t len) {   /* the last character taken back, off the screen too */
+    if (len == 0) {
+        return 0;
+    }
+    while (len > 1 && UTF8_MORE((unsigned char)line[len - 1])) {
+        len--;
+    }
+    console_say("\b \b");
+    return len - 1;
+}
+int forth_console_line(char *line, size_t n) {
+    static int after_cr;   /* (the last line ended with a CR: an LF right after it is the same line's end) */
+    size_t len = 0;
+    int c, escaped = 0;
+
+    if (n < 2) {
+        return 0;
+    }
+    for (;;) {
+        if ((c = fgetc(stdin)) == EOF) {
+            if (len == 0) {
+                return 0;
+            }
+            break;
+        }
+        if (c == '\n' && after_cr) {
+            after_cr = 0;
+            continue;
+        }
+        after_cr = 0;
+        if (escaped) {   /* (ESC [ ... a letter: a cursor key's - or ESC and one key) */
+            escaped = escaped == 1 && c == '[' ? 2 : escaped == 2 && (c < 0x40 || c > 0x7e) ? 2 : 0;
+        } else if (c == '\r' || c == '\n') {
+            after_cr = c == '\r';
+            break;
+        } else if (c == KEY_BACKSPACE || c == KEY_DELETE) {
+            len = console_back(line, len);
+        } else if (c == KEY_LINE_BACK) {
+            while (len > 0) {
+                len = console_back(line, len);
+            }
+        } else if (c == KEY_LET_GO) {
+            console_say("^C");
+            len = 0;
+            break;
+        } else if (c == KEY_ESCAPE) {
+            escaped = 1;
+        } else if ((c >= ' ' || c == '\t') && len < n - 2) {
+            char shown[2] = {(char)c, 0};
+
+            line[len++] = (char)c;
+            console_say(shown);
+        }
+    }
+    console_say("\n");
+    line[len++] = '\n';
+    line[len] = 0;
+    return 1;
+}
