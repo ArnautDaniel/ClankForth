@@ -1042,11 +1042,18 @@ static int flow_walk(Flow *fl, FlowState s) {
 /* the effect of the code at start (d0 cells already pushed: a DOES> word's body address) */
 static int infer_code(Forth *f, Word *self, Cell *start, int d0, ForthEffect *out, int nested, Flow *found,
                       const Cell *given) {
-    Flow flow, *fl = &flow;
+    Flow *fl = calloc(1, sizeof(*fl));   /* (2 KB, and a word's code followed into the words it calls is this again
+                                          * at each: malloc'd - the C stack of a chip's thread is a few tens of KB) */
     FlowState s;
     int r = FLOW_OK;
 
-    memset(fl, 0, sizeof(*fl));
+    if (fl == NULL) {
+        memset(out, 0, sizeof(*out));   /* (no memory: nothing known of it, nothing found) */
+        if (found != NULL) {
+            memset(found, 0, sizeof(*found));
+        }
+        return FLOW_UNKNOWN;
+    }
     fl->f = f;
     fl->self = self;
     fl->nested = nested;
@@ -1098,6 +1105,7 @@ static int infer_code(Forth *f, Word *self, Cell *start, int d0, ForthEffect *ou
         found->ntaken = fl->ntaken;
         memcpy(found->taken, fl->taken, sizeof(fl->taken));
     }
+    free(fl);
     return r;
 }
 

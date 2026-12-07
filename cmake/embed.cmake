@@ -3,6 +3,9 @@
 #   basis/<a>/<a>.fs               a library: vocabulary a
 #   basis/<a>/<b>/<b>.fs           one within it: vocabulary a.b (and so on down)
 # Run at configure time; the sources are configure dependencies, so a change to one (or a new one) reconfigures.
+# Names after basis_dir: the libraries built in (basis/'s top folders, each with those within it) - none said, all of
+# them. A small system's build says the few it uses (an ESP32's: esp-idf/components/clankforth); the rest are not
+# vocabularies there.
 function(clankforth_embed out core_dir basis_dir)
     set(body "/* made by cmake/embed.cmake from core/ and basis/ - not to be edited */\n#include <stddef.h>\n\n")
     set(table "")
@@ -17,6 +20,10 @@ function(clankforth_embed out core_dir basis_dir)
         list(APPEND entries "${name}|${src}")
     endforeach()
     foreach(rel ${basis_files})
+        string(REGEX REPLACE "/.*" "" library "${rel}")
+        if(ARGN AND NOT library IN_LIST ARGN)
+            continue()
+        endif()
         get_filename_component(dir "${rel}" DIRECTORY)
         get_filename_component(file "${rel}" NAME_WE)
         get_filename_component(last "${dir}" NAME)

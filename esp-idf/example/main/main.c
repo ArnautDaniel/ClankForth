@@ -16,11 +16,14 @@
 #include <stdlib.h>
 
 /* The C stack of every thread ClankForth runs on: the interpreter's, a node's (start-node), a worker's (files and
- * other work that blocks). ESP-IDF's own default is 3 KB - a FreeRTOS task's, far under what an interpreter needs
- * (a node's suite ran in 40 KB and not in 32; a desktop gives each megabytes). They are of the chip's own RAM, not
- * the PSRAM: a thread that writes to the flash can't have its stack there. */
-#define FORTH_STACK_BYTES (64 * 1024)
-#define DICTIONARY_MB "4"       /* the dictionary (the tool's CLANKFORTH_DICTIONARY_MB): of the board's 32 MB */
+ * other work that blocks). ESP-IDF's own default is 3 KB - a FreeRTOS task's, under what an interpreter needs: the
+ * suites' deepest on an emulated ESP32 was 6.6 KB (the prelude compiled), and six nodes ran there in 16 KB each.
+ * 32 leaves room for what they didn't do - JSON written from lists a hundred deep is some 20 KB more. They are of
+ * the chip's own RAM, not the PSRAM: a thread that writes to the flash can't have its stack there. */
+#define FORTH_STACK_BYTES (32 * 1024)
+/* the dictionary (the tool's CLANKFORTH_DICTIONARY_KB; a node has as much again): the language's own words take 70 KB
+ * of it, the rest is the program's */
+#define DICTIONARY_KB "512"
 #define FILES "/files"           /* where the flash's files are (the partition `files`: partitions.csv) */
 #define FILES_OPEN_MAX 8
 #define CONSOLE_RX_BYTES 1024   /* the console's driver: what is typed, kept till it is read */
@@ -64,7 +67,7 @@ void app_main(void) {
         printf("clankforth: the flash's files (" FILES ") could not be mounted: no files\n");
     }
     setvbuf(stdin, NULL, _IONBF, 0);
-    setenv("CLANKFORTH_DICTIONARY_MB", DICTIONARY_MB, 0);
+    setenv("CLANKFORTH_DICTIONARY_KB", DICTIONARY_KB, 0);
     cfg.stack_size = FORTH_STACK_BYTES;
     cfg.inherit_cfg = true;   /* (the threads ClankForth starts from this one have the same) */
     cfg.thread_name = "clankforth";

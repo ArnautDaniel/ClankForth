@@ -14,7 +14,7 @@ file(REMOVE_RECURSE "${files}")
 file(MAKE_DIRECTORY "${files}/vocabs")
 set(suites "${tests}/test_strings.fs" "${tests}/test_net.fs" "${tests}/test_actors.fs" "${tests}/test_nodes.fs"
            "${CMAKE_CURRENT_LIST_DIR}/test_chip.fs")
-file(GLOB vocabs "${tests}/vocabs/node*.fs")
+file(GLOB vocabs "${tests}/vocabs/*.fs")   # (the nodes' suite's: its nodes' programs, the messages they share)
 file(COPY ${suites} DESTINATION "${files}")
 file(COPY ${vocabs} DESTINATION "${files}/vocabs")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${suites} ${vocabs})   # (one changed: copied again)

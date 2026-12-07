@@ -151,6 +151,9 @@ if(CLANKFORTH_TESTS)
         add_test(NAME ${name}_stubs_only COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.fs")
         set_tests_properties(${name}_stubs_only PROPERTIES ENVIRONMENT "CLANKFORTH_STUBS_ONLY=1")
     endforeach()
+    # the dictionary in kilobytes (a microcontroller's: CLANKFORTH_DICTIONARY_KB), where megabytes are too coarse
+    add_test(NAME dictionary_kb COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/dictionary_kb.fs")
+    set_tests_properties(dictionary_kb PROPERTIES ENVIRONMENT "CLANKFORTH_DICTIONARY_KB=256")
     # a program's nodes as processes (as-nodes): the tool run as a program runs it, by a test told where it is
     add_test(NAME pool_of_nodes COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool_driver.fs" --
              "$<TARGET_FILE:clankforth-tool>" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pool/pool.fs")
