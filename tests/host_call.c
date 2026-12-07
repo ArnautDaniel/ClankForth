@@ -36,6 +36,30 @@ static int check(int ok, const char *what) {
     return !ok;
 }
 
+/* forth_printf's text is printed whole however long (it was cut at 511 bytes: `.handler-times` past its fifth
+ * handler, a failure's long chain of words) */
+#define LONG_TEXT_BYTES 3000
+static size_t sHeard;
+static char sLast;
+static void heard(void *ctx, const char *s, size_t n) {
+    (void)ctx;
+    sHeard += n;
+    sLast = n > 0 ? s[n - 1] : sLast;
+}
+static int the_long_text(Forth *f) {
+    static char text[LONG_TEXT_BYTES + 1];
+    OutputFn out;
+    void *ctx;
+
+    memset(text, 'x', LONG_TEXT_BYTES);
+    forth_get_output(f, &out, &ctx);
+    forth_set_output(f, heard, NULL);
+    sHeard = 0;
+    forth_printf(f, "[%s]", text);
+    forth_set_output(f, out, ctx);
+    return check(sHeard == LONG_TEXT_BYTES + 2 && sLast == ']', "forth_printf: a long text printed whole");
+}
+
 static Cell went(Forth *f) { return eval(f, "went @") == 0 ? forth_pop(f) : -1; }
 
 /* Who drives decides when a handler that yielded goes on. A host whose loop is a frame at a time: at its next frame
@@ -280,6 +304,7 @@ int main(void) {
     failed += the_system(f);
     failed += the_prompt(f);
     failed += the_attached(f);
+    failed += the_long_text(f);
     forth_free(f);
     printf("host_call: %s\n", failed ? "FAILED" : "ok");
     return failed != 0;

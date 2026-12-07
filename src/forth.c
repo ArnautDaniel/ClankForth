@@ -27,17 +27,26 @@ void forth_type(Forth *f, const char *s, size_t n) {
     f->out(f->out_ctx, s, n);
 }
 
+#define PRINTF_SHORT_BYTES 512   /* text this long is written where it is; longer, in a block malloc'd for it */
 void forth_printf(Forth *f, const char *fmt, ...) {
-    char buf[512];
-    va_list ap;
+    char buf[PRINTF_SHORT_BYTES], *whole;
+    va_list ap, again;
     int n;
 
     va_start(ap, fmt);
+    va_copy(again, ap);
     n = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    if (n > 0) {
-        forth_type(f, buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
+    if (n > 0 && (size_t)n < sizeof(buf)) {
+        forth_type(f, buf, (size_t)n);
+    } else if (n > 0 && (whole = malloc((size_t)n + 1)) != NULL) {   /* (a failure's chain of words, a long name) */
+        vsnprintf(whole, (size_t)n + 1, fmt, again);
+        forth_type(f, whole, (size_t)n);
+        free(whole);
+    } else if (n > 0) {   /* (no memory for the whole of it: what fits) */
+        forth_type(f, buf, sizeof(buf) - 1);
     }
+    va_end(again);
 }
 
 static void stdout_output(void *ctx, const char *s, size_t n) {

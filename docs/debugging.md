@@ -15,13 +15,13 @@ serve                     \ (a host's own loop: forth_net_poll, as for any socke
 
 ```
 $ nc 127.0.0.1 7000
-clankforth 0.3.0 repl: each line runs as at the prompt; `id attach` runs them as that actor, `detach`; ...
-ok root <0>
+clankforth 0.3.0 repl: each line runs as at the prompt, as its own actor (root); `id attach` ...
+ok root#3 <0>
 2 3 + .
 5
-ok root <0>
+ok root#3 <0>
 7 8
-ok root <2> 7 8
+ok root#3 <2> 7 8
 ```
 
 The repl has no password: anyone who can connect to 127.0.0.1 runs code as the program - so not on a machine others
@@ -34,15 +34,15 @@ Each line runs as one typed at the prompt does, between the rounds - never insid
 
 | last line | meaning |
 |---|---|
-| `ok root <2> 7 8` | done. After `ok`: the actor the session's lines run as - `root`, the prompt itself, till it attaches to one - and its stack as `.s` prints it (`<2> 7 8`; ` F: 1.5` after it, its floats; of a deep one the topmost sixteen after `...`) |
+| `ok root#3 <2> 7 8` | done. After `ok`: the actor the session's lines run as - `root`, the prompt's own (below), till it attaches to another - and its stack as `.s` prints it (`<2> 7 8`; ` F: 1.5` after it, its floats; of a deep one the topmost sixteen after `...`) |
 | `ok room#42 <0>` | done, the session attached to that actor: its name and id |
-| `ok root` | ... with `false loud-repl !` said: the actor alone, no stack (`loud-repl` is a variable, true at first; the tool's prompt reads it too) |
+| `ok root#3` | ... with `false loud-repl !` said: the actor alone, no stack (`loud-repl` is a variable, true at first; the tool's prompt reads it too) |
 | `compiling` | a definition not finished: the next line goes on with it (the line is run again with it then) |
-| `error` | an error (said above it, with the words that were running); the session's stack emptied |
+| `error root#3 <0>` | an error (said above it, with the words that were running); the session's stack emptied |
 | `bye` | `bye` ended the session (not the system) |
 
-Each session has a stack of its own, kept between its lines. A line can't wait (`await`, `sleep-ms` in a handler's sense: an error, or
-done where it is): use `deliver` to move the world on.
+Each session has a stack of its own, kept between its lines. A line can't wait (`sleep-ms` in a handler's sense: an error, or
+done where it is): use `deliver` to move the world on. `await` is the prompt's own actor's (Being an actor, below).
 
 ## Looking
 
@@ -128,11 +128,27 @@ last failure: 12, at 150240 ms, in `on ws-text`: not a list: 94236
 
 ## Being an actor
 
+**The prompt is one**: `root`, made as a prompt begins - the tool's, a repl session's (they share it) - and what
+its lines run as until they attach to another. ` ok root#3 <0>` says so. `self` is its id; what the prompt sends
+comes from it, so an actor that answers its `sender` answers the prompt, and the answer is kept in root's mail:
+
+```forth
+oracle send question      \ (its handler: 42 sender send reply)
+await reply .             \ 42 - the rounds were run for it, as `deliver` runs them
+self .mail                \ what else has come for the prompt
+```
+
+`await` at the prompt doesn't wait: it takes the message if it has come, runs the rounds once if it hasn't, and is
+an error if it still hasn't (`50 await-within-ms reply` gives false instead) - an answer that takes a timer or
+another node comes later, is kept (the latest 256 are), and `await` again takes it. Root has no handlers and no
+state; `self kill` or `actors-reset` and the next line has another. A program's files and a host's `forth_eval`
+run as nobody (`self` -1), as ever: root is a prompt's.
+
 `42 busy? .` says whether a handler of its is under way - waiting for an answer or a file, or its slice spent: its
 state is then half way through a change, to be read, not run through (jsondb's words from the prompt wait it out).
 
 `42 attach` makes the session's lines run **as** actor 42 - its fields (`members @`), `self`, a `send` from it -
-until `detach`. (The tool's prompt says ` ok room#42 <0>` while attached, ` ok root <0>` otherwise: the prompt is the root actor - in all but a mailbox: its `self` is -1, what it sends comes from nobody.) `enter` / `leave-actor` do the same for one
+until `detach`. (The tool's prompt says ` ok room#42 <0>` while attached.) `enter` / `leave-actor` do the same for one
 line. Messages can be sent to it and the world moved on to see what it does:
 
 ```forth

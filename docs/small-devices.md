@@ -80,6 +80,10 @@ has run is the same component on two chips QEMU does emulate:
   emulator's 4 MB have no room for; the actors' runs until a test
   of long chains of objects has no memory left. The deepest any of them takes the C stack is 6.6 KB.
 
+`esp-idf/qemu/boot.sh` builds `esp-idf/example` itself for that emulated ESP32 and starts it as a board would: the
+flash's files mounted, `/files/main.fs` run, then the prompt - lines typed to it, an actor spawned, attached to and
+messaged. It starts and answers. (The console doesn't echo what is typed: a terminal program's local echo shows it.)
+
 An ESP32 without PSRAM is too small.
 
 What is in the component: the language, objects, the stack checker, actors, nodes (`start-node`: a thread each),
@@ -110,6 +114,7 @@ PSRAM's. What the component and the example set, and what each is for:
 | the libraries built in | `idf.py -D CLANKFORTH_BASIS=...` | by default the small ones (`json`, `base64`, `checksums`, `calendar`, `logging`, `supervisor`, `sharing`, `protobuf`, `urls`, `money`, `xml`, `tester`): the web stack, jsondb and sql are half a megabyte of flash. `all`: every one; or a list of `basis/`'s folders |
 | the messages kept for `.recent` | the component: `FORTH_RECENT_MAX=32`, `FORTH_SAID_SLOTS_LOG2=6` | 256 and 1024 senders on a desktop: 49 KB a node there, 6 here |
 | tasks kept between handlers | the component: `FORTH_TASKS_KEPT=4` | a task is its stacks, 11 KB: a desktop keeps 64 for the next handlers |
+| how deep JSON is written | the component: `FORTH_JSON_WRITE_DEPTH_MAX=64` | each list or map inside another is a call on the thread's C stack, some 200 bytes: a desktop's 512 would run a chip's 32 KB over, where 64 is an error said |
 
 A Forth with actors and `net`, its prelude loaded and its first object made, is some 160 KB and its dictionary (a node: as much again); an
 actor is 600 bytes and what its state takes, 11 KB more while a handler of its waits (`await`, `sleep-ms`: the

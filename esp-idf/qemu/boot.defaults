@@ -1,0 +1,6 @@
+# esp-idf/example built for the ESP32 QEMU emulates (boot.sh): after the example's own sdkconfig.defaults, what
+# differs from its ESP32-P4
+CONFIG_IDF_TARGET="esp32"
+# (an emulated clock: no watchdog's bite for a slow host)
+CONFIG_ESP_TASK_WDT_EN=n
+CONFIG_ESP_INT_WDT=n
