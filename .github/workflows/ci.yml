@@ -98,9 +98,10 @@ jobs:
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"
-          bytes=$(riscv32-esp-elf-readelf -lW esp-idf/example/build/clankforth-example.elf | awk '$1=="TLS"{print strtonum($6)}')
-          echo "thread-local: ${bytes:-0} bytes"
-          test "${bytes:-0}" -le 256
+          bytes=$(riscv32-esp-elf-readelf -lW esp-idf/example/build/clankforth-example.elf | awk '$1=="TLS"{print $6}')
+          bytes=$((${bytes:-0}))   # (readelf's is hexadecimal: 0x00034)
+          echo "thread-local: $bytes bytes"
+          test "$bytes" -le 256
 
   # ARM64 Linux (a 64-bit Raspberry Pi's machine): no native backend there - every word threaded - the tests all the
   # same
