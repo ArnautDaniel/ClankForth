@@ -68,7 +68,8 @@ typedef struct Node {
 } Node;
 
 static Node sNodes[NODES_MAX];
-static struct { char name[FORTH_ACTOR_NAME_MAX + 1]; Cell address; } sNames[NODE_NAMES_MAX];
+static struct NodeName { char name[FORTH_ACTOR_NAME_MAX + 1]; Cell address; } *sNames;   /* (NODE_NAMES_MAX of them, made
+                                                                                         * at the first name registered) */
 /* (the tables: taken, then a node's own lock - never the other way round) */
 static pthread_mutex_t sTable = PTHREAD_MUTEX_INITIALIZER;
 /* start-node's threads still running - each the number of the node that started it - the table's lock guarding them: a
@@ -408,7 +409,7 @@ void forth_node_leave(Forth *f) {
     }
     pthread_mutex_lock(&sTable);
     node = &sNodes[place_of(f->node)];
-    for (i = 0; i < NODE_NAMES_MAX; i++) {
+    for (i = 0; sNames != NULL && i < NODE_NAMES_MAX; i++) {
         if (sNames[i].name[0] && (int)(sNames[i].address >> FORTH_NODE_SHIFT) == f->node) {
             sNames[i].name[0] = 0;
         }
@@ -665,7 +666,10 @@ static void p_register_name(Forth *f, Word *w) {   /* register-name ( addr len i
         forth_error(f, "register-name: a name of 1 to %d characters", FORTH_ACTOR_NAME_MAX);
     }
     pthread_mutex_lock(&sTable);
-    for (i = 0; i < NODE_NAMES_MAX; i++) {
+    if (sNames == NULL) {
+        sNames = calloc(NODE_NAMES_MAX, sizeof(*sNames));
+    }
+    for (i = 0; sNames != NULL && i < NODE_NAMES_MAX; i++) {
         if (sNames[i].name[0] == 0) {
             free_at = free_at < 0 ? i : free_at;
         } else if (strlen(sNames[i].name) == len && memcmp(sNames[i].name, name, len) == 0) {
@@ -691,7 +695,7 @@ static void p_whereis(Forth *f, Word *w) {   /* whereis ( addr len -- addr | nob
     int i;
 
     pthread_mutex_lock(&sTable);
-    for (i = 0; i < NODE_NAMES_MAX; i++) {
+    for (i = 0; sNames != NULL && i < NODE_NAMES_MAX; i++) {
         if (sNames[i].name[0] && strlen(sNames[i].name) == len && memcmp(sNames[i].name, name, len) == 0) {
             found = sNames[i].address;
         }

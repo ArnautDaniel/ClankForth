@@ -43,12 +43,18 @@ static void repl(Forth *f) {
 
 #define DICTIONARY_MB_DEFAULT 16   /* the dictionary's megabytes (what a program's words and data take) */
 #define DICTIONARY_MB_MAX 4096
+#define DICTIONARY_KB_MIN 128       /* (the prelude's own words and data take about 70 KB) */
+#define DICTIONARY_KB_MAX ((long)DICTIONARY_MB_MAX << 10)
 /* CLANKFORTH_DICTIONARY_MB, if it is set to a number of megabytes (a small board's 2, a big program's 256): else 16.
- * Only what is used is touched - but a board with little memory says less. A node it starts has as much. */
+ * Only what is used is touched - but a board with little memory says less: CLANKFORTH_DICTIONARY_KB, in kilobytes
+ * (a microcontroller's 512; it counts before the megabytes). A node it starts has as much. */
 static size_t dictionary_bytes(void) {
-    const char *s = getenv("CLANKFORTH_DICTIONARY_MB");
-    long mb = s != NULL ? strtol(s, NULL, 10) : 0;
+    const char *s = getenv("CLANKFORTH_DICTIONARY_MB"), *k = getenv("CLANKFORTH_DICTIONARY_KB");
+    long mb = s != NULL ? strtol(s, NULL, 10) : 0, kb = k != NULL ? strtol(k, NULL, 10) : 0;
 
+    if (kb >= DICTIONARY_KB_MIN && kb <= DICTIONARY_KB_MAX) {
+        return (size_t)kb << 10;
+    }
     if (mb < 1 || mb > DICTIONARY_MB_MAX) {
         mb = DICTIONARY_MB_DEFAULT;
     }

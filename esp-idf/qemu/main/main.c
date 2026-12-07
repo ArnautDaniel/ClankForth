@@ -7,15 +7,16 @@
 #include "esp_pthread.h"
 #include "esp_system.h"
 #include "esp_vfs_fat.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
 /* (in the chip's own RAM, not the PSRAM: a thread that writes to the flash can't have its stack there - ESP-IDF
- * stops with "stack is sane cache disabled". An ESP32 has some 300 KB of its own: stacks of 40 KB (32 is too few for a node) for the suites'
- * few nodes and workers) */
-#define STACK_BYTES (40 * 1024)
+ * stops with "stack is sane cache disabled". The suites' deepest is 6.6 KB - said after each, below) */
+#define STACK_BYTES (16 * 1024)
 #define DICTIONARY_BYTES ((size_t)384 << 10)   /* (of the emulator's 4 MB: each node a suite starts has as much) */
 #define FILES "/files"
 #define FILES_OPEN_MAX 8
@@ -55,6 +56,9 @@ static void *run(void *arg) {
             printf("[stopped: %s]\n", forth_last_error(f));
         }
         forth_free(f);
+        /* (the most of this thread's C stack ever used: what says how small a board's threads' may be) */
+        printf("[C stack: %u of %u bytes used at the most]\n",
+               (unsigned)(STACK_BYTES - uxTaskGetStackHighWaterMark(NULL)), (unsigned)STACK_BYTES);
     }
     printf("=== done\n");
     return NULL;

@@ -7,7 +7,16 @@
 # serial-open is a UART of the chip's (port.c). What a chip has none of: as-nodes (processes), terminal-open,
 # program-open - port.c answers for them.
 # OpenSSL, zlib, SQLite, the c vocabulary and mimalloc are left out, as by their options =OFF.
+#
+# The libraries built in (basis/'s): CLANKFORTH_BASIS, the small ones by default - the web stack, jsondb and sql are
+# half a megabyte of text a board's program doesn't load (and crypto, zip, sqlite, azure need what is left out).
+# `idf.py -D CLANKFORTH_BASIS=all` builds every one in; a list (-D "CLANKFORTH_BASIS=json;http;html;...") those.
+#
+# What a chip's memory sets (docs/small-devices.md): the messages kept for `.recent` (32, their senders 64), the
+# tasks kept between handlers (4: a task's stacks are 11 KB).
 set(clankforth_root "${CMAKE_CURRENT_LIST_DIR}/../../..")
+set(CLANKFORTH_BASIS "tester;base64;checksums;json;calendar;logging;supervisor;sharing;protobuf;urls;money;xml"
+    CACHE STRING "the libraries built in (basis/'s top folders); all: every one")
 set(clankforth_sources_c "${CMAKE_CURRENT_BINARY_DIR}/forth_sources.c")
 
 idf_component_register(
@@ -20,7 +29,12 @@ idf_component_register(
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)   # (the first pass only asks what the component requires: nothing is written)
     include("${clankforth_root}/cmake/embed.cmake")
-    clankforth_embed("${clankforth_sources_c}" "${clankforth_root}/core" "${clankforth_root}/basis")
+    if(CLANKFORTH_BASIS STREQUAL "all")
+        clankforth_embed("${clankforth_sources_c}" "${clankforth_root}/core" "${clankforth_root}/basis")
+    else()
+        clankforth_embed("${clankforth_sources_c}" "${clankforth_root}/core" "${clankforth_root}/basis" ${CLANKFORTH_BASIS})
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FORTH_RECENT_MAX=32 FORTH_SAID_SLOTS_LOG2=6 FORTH_TASKS_KEPT=4)
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter)
     if(CLANKFORTH_WERROR)   # (this repo's CI: idf.py -D CLANKFORTH_WERROR=ON)
         target_compile_options(${COMPONENT_LIB} PRIVATE -Werror)

@@ -28,6 +28,9 @@ behaviour answering
   on pong ( n -- )  1000 + note ;
 end-behaviour
 
+testing no failure yet (their records are made at the first): a number names none, .failures says nothing
+T{ 12 failure-error nip  12 failure-chain nip  12 failure-actor  [: .failures ;] with-output string nip -> 0 0 -1 0 }T
+
 testing spawning and sending
 actors-reset
 counting counter-state s" a" spawn constant a
@@ -618,6 +621,55 @@ T{ times-said s" timed-one" said-in?  times-said s" tick-tock" said-in? -> true 
 : timed-said ( -- s )  [: ['] makes-one timed ;] with-output ;
 T{ timed-said s" ms, +1 objects" said-in? -> true }T
 timed-a kill
+
+testing .handler-times keeps as many handlers as have run (its table grows): twenty of one behaviour, each said
+message tt00 ( -- )
+message tt01 ( -- )
+message tt02 ( -- )
+message tt03 ( -- )
+message tt04 ( -- )
+message tt05 ( -- )
+message tt06 ( -- )
+message tt07 ( -- )
+message tt08 ( -- )
+message tt09 ( -- )
+message tt10 ( -- )
+message tt11 ( -- )
+message tt12 ( -- )
+message tt13 ( -- )
+message tt14 ( -- )
+message tt15 ( -- )
+message tt16 ( -- )
+message tt17 ( -- )
+message tt18 ( -- )
+message tt19 ( -- )
+behaviour timed-many
+  on tt00 ( -- ) ;
+  on tt01 ( -- ) ;
+  on tt02 ( -- ) ;
+  on tt03 ( -- ) ;
+  on tt04 ( -- ) ;
+  on tt05 ( -- ) ;
+  on tt06 ( -- ) ;
+  on tt07 ( -- ) ;
+  on tt08 ( -- ) ;
+  on tt09 ( -- ) ;
+  on tt10 ( -- ) ;
+  on tt11 ( -- ) ;
+  on tt12 ( -- ) ;
+  on tt13 ( -- ) ;
+  on tt14 ( -- ) ;
+  on tt15 ( -- ) ;
+  on tt16 ( -- ) ;
+  on tt17 ( -- ) ;
+  on tt18 ( -- ) ;
+  on tt19 ( -- ) ;
+end-behaviour
+handler-times-reset
+timed-many -1 s" timed-many" spawn constant timed-m
+timed-m send tt00  timed-m send tt01  timed-m send tt02  timed-m send tt03  timed-m send tt04  timed-m send tt05  timed-m send tt06  timed-m send tt07  timed-m send tt08  timed-m send tt09  timed-m send tt10  timed-m send tt11  timed-m send tt12  timed-m send tt13  timed-m send tt14  timed-m send tt15  timed-m send tt16  timed-m send tt17  timed-m send tt18  timed-m send tt19  deliver
+T{ times-said s" tt00" said-in?  times-said s" tt16" said-in?  times-said s" tt19" said-in? -> true true true }T
+timed-m kill
 
 testing sender after an await answered from the mail kept (the reply came before the await): who sent the reply
 message sw-reply ( n -- )

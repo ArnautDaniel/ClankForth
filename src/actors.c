@@ -15,10 +15,18 @@
 #define STATE_TYPES_MAX 128
 #define BEHAVIOURS_MAX 256
 #define HANDLER_TIMES_MAX 256   /* handlers .handler-times keeps (a behaviour and a kind each) */
+#define HANDLER_TIMES_FIRST 16  /* ... room for this many to begin with, doubling */
 #define MARK ((Cell)0x6B636142)   /* `behaviour` ... `end-behaviour`: what `on` left above it */
-#define RECENT_MAX 256          /* the messages last delivered, kept for `.recent` (bug reports) */
+/* (these two a small system's build may say less of - an ESP32's does: docs/small-devices.md) */
+#ifndef FORTH_RECENT_MAX
+#define FORTH_RECENT_MAX 256    /* the messages last delivered, kept for `.recent` (bug reports) */
+#endif
+#define RECENT_MAX FORTH_RECENT_MAX
 #define FAILURES_KEPT 32        /* the latest failures, for the errors actor to read (a record's number names it) */
-#define SAID_SLOTS_LOG2 10      /* 2^10 senders' last messages remembered at once, for `.recent` */
+#ifndef FORTH_SAID_SLOTS_LOG2
+#define FORTH_SAID_SLOTS_LOG2 10   /* 2^10 senders' last messages remembered at once, for `.recent` */
+#endif
+#define SAID_SLOTS_LOG2 FORTH_SAID_SLOTS_LOG2
 #define SAID_SLOTS (1 << SAID_SLOTS_LOG2)
 #define FIELD_SPAN 0x10000      /* a field's cell: its state type's number times this, plus its offset - so a state is
                                  * under this many bytes */
@@ -137,7 +145,10 @@ typedef struct Failure {
     long long ms;           /* ... and by the clock, ms since the actors began (failure-ms) */
 } Failure;
 
-#define TASKS_KEPT 64   /* tasks kept for the next handlers (more than that let go at once: freed) */
+#ifndef FORTH_TASKS_KEPT   /* (a small system's build may say fewer: each kept is a task's stacks, 11 KB) */
+#define FORTH_TASKS_KEPT 64
+#endif
+#define TASKS_KEPT FORTH_TASKS_KEPT   /* tasks kept for the next handlers (more than that let go at once: freed) */
 #define SLOTS_FIRST 16  /* a set of slots (Slots) begins with room for this many, doubling */
 
 /* some of the actors' slots, kept in order: the few a walk is for, found without looking at every actor */
@@ -148,11 +159,11 @@ typedef struct Slots {
 
 struct ForthActors {
     size_t body_bytes;
-    Kind kinds[FORTH_KINDS_MAX];
+    Kind *kinds[FORTH_KINDS_MAX];       /* (each made as it is declared: kind_new) */
     int nkinds;
     Behaviour *behaviours[BEHAVIOURS_MAX];
     int nbehaviours;
-    StateType types[STATE_TYPES_MAX];
+    StateType *types[STATE_TYPES_MAX];  /* (each made as it is defined: state:) */
     int ntypes;
     Actor **actors;         /* by slot: each made as it is first needed, kept till the actors are reset */
     int nslots, slots_cap;
@@ -173,8 +184,8 @@ struct ForthActors {
     int delivering, trace;
     long slow_ms;           /* slow-handler-ms!: a handler's turn longer than this said (it held its node); 0 never */
     long long busy_us, load_at;   /* handlers' time since load_at (us), when the node's load was last worked out */
-    struct HandlerTime { const Behaviour *beh; int kind; long runs; long long total_us, max_us; } times[HANDLER_TIMES_MAX];
-    int ntimes;                   /* .handler-times: each behaviour's handler of a kind - its runs, time, longest */
+    struct HandlerTime { const Behaviour *beh; int kind; long runs; long long total_us, max_us; } *times;
+    int ntimes, times_cap;                   /* .handler-times: each behaviour's handler of a kind - its runs, time, longest */
     int k_times;                  /* node-handler-times ( -- ): another node's handler times come (a->times_text) */
     int load;                     /* the node's: thousandths of its time its handlers ran (smoothed) */
     int handlers;           /* handlers running now (an actor's last words too): no frame, delivery or reset inside */
@@ -186,7 +197,7 @@ struct ForthActors {
     long long began_ms;
     long nrecent;
     Said last_said[SAID_SLOTS];
-    Failure failures[FAILURES_KEPT];
+    Failure *failures;      /* (made at the first failure: failure_kept; NULL none yet) */
     long failures_told;
     int errors_actor;
     Behaviour *defining;    /* behaviour ... end-behaviour */
@@ -328,17 +339,17 @@ static int kind_new(Forth *f, const char *name, size_t len, int nargs) {
     int k;
 
     for (k = 0; k < K->nkinds; k++) {
-        if (strlen(K->kinds[k].name) == len && strncmp(K->kinds[k].name, name, len) == 0) {
-            K->kinds[k].nargs = nargs;   /* (declared again: a script reloaded) */
+        if (strlen(K->kinds[k]->name) == len && strncmp(K->kinds[k]->name, name, len) == 0) {
+            K->kinds[k]->nargs = nargs;   /* (declared again: a script reloaded) */
             return k;
         }
     }
-    if (K->nkinds == FORTH_KINDS_MAX) {
+    if (K->nkinds == FORTH_KINDS_MAX || (K->kinds[K->nkinds] = calloc(1, sizeof(Kind))) == NULL) {
         return -1;
     }
-    snprintf(K->kinds[K->nkinds].name, sizeof(K->kinds[0].name), "%.*s", (int)len, name);
-    K->kinds[K->nkinds].nargs = nargs;
-    K->kinds[K->nkinds].quiet = 0;
+    snprintf(K->kinds[K->nkinds]->name, sizeof(K->kinds[0]->name), "%.*s", (int)len, name);
+    K->kinds[K->nkinds]->nargs = nargs;
+    K->kinds[K->nkinds]->quiet = 0;
     return K->nkinds++;
 }
 
@@ -346,7 +357,7 @@ static int kind_find(Forth *f, const char *name, size_t len) {
     int k;
 
     for (k = 0; k < K->nkinds; k++) {
-        if (strlen(K->kinds[k].name) == len && strncmp(K->kinds[k].name, name, len) == 0) {
+        if (strlen(K->kinds[k]->name) == len && strncmp(K->kinds[k]->name, name, len) == 0) {
             return k;
         }
     }
@@ -509,12 +520,34 @@ static void mail_keep(Forth *f, Actor *a, const Message *m) {
 /* ---- failures: a handler's error or a task's, told to the errors actor (`errors-to`) ---- */
 
 /* recorded (its number given), and the errors actor told (actor-failed) - not of its own: those are only said */
-static Cell report_failure(Forth *f, int actor, const char *who, const char *what) {
-    Failure *r;
-    Cell number = ++K->failures_told;
+/* a number's record, as it is or was (an empty one: none kept by that number) */
+static const Failure *failure_of(Forth *f, Cell number) {
+    static const Failure gone = {.actor = -1};
+    const Failure *r = K->failures != NULL && number > 0 ? &K->failures[number % FAILURES_KEPT] : &gone;
 
-    r = &K->failures[number % FAILURES_KEPT];
-    r->number = number;
+    return r->number == number ? r : &gone;
+}
+
+/* the next failure's record, to be written (the table made at the first); NULL: no memory for the table */
+static Failure *failure_kept(Forth *f) {
+    Failure *r;
+
+    if (K->failures == NULL && (K->failures = calloc(FAILURES_KEPT, sizeof(Failure))) == NULL) {
+        return NULL;
+    }
+    r = &K->failures[++K->failures_told % FAILURES_KEPT];
+    r->number = K->failures_told;
+    return r;
+}
+
+static Cell report_failure(Forth *f, int actor, const char *who, const char *what) {
+    Failure *r = failure_kept(f);
+    Cell number;
+
+    if (r == NULL) {   /* (not kept: as one killed) */
+        return 0;
+    }
+    number = r->number;
     r->actor = actor;
     snprintf(r->who, sizeof(r->who), "%s", who);
     snprintf(r->what, sizeof(r->what), "%s", what);
@@ -536,11 +569,7 @@ static void task_failed(Forth *f, Task *t) {
 }
 
 static const Failure *failure_arg(Forth *f) {   /* ( number -- ) the record (an empty one once it is gone) */
-    static const Failure gone = {.actor = -1};
-    Cell number = POP();
-    const Failure *r = &K->failures[(number > 0 ? number : 0) % FAILURES_KEPT];
-
-    return number > 0 && r->number == number ? r : &gone;
+    return failure_of(f, POP());
 }
 
 /* ---- delivery ---- */
@@ -579,7 +608,7 @@ static void trace(Forth *f, const Message *m) {
     int i;
 
     forth_printf(f, "%lld  %s -> %s  %s", wall_ms() - K->began_ms, actor_name(f, m->from), actor_name(f, m->to),
-                 K->kinds[m->kind].name);   /* (when: ms since the kernel began) */
+                 K->kinds[m->kind]->name);   /* (when: ms since the kernel began) */
     for (i = 0; i < m->n; i++) {
         forth_printf(f, " %ld", (long)m->a[i]);
     }
@@ -663,7 +692,7 @@ static void set_busy(Forth *f, Actor *a, int busy) {
  * to it, those monitoring it told why). The errors actor's own failure is only said. */
 static void handler_failed(Forth *f, int id, int kind) {
     Actor *a = slot_actor(f, id);
-    Cell number = report_failure(f, id, a->name, K->kinds[kind].name);
+    Cell number = report_failure(f, id, a->name, K->kinds[kind]->name);
 
     if (actor_at(f, K->errors_actor) != NULL || a->dying) {
         return;
@@ -722,7 +751,7 @@ static void slow_turn(Forth *f, const Actor *a, long long ms) {
     }
     forth_printf(f, "slow: %s's `on %s` held its node %lld ms (the node's other actors waited: split it, or do it on "
                  "a node of its own - slow-handler-ms! says when this is said)\n",
-                 a->name, K->kinds[a->kind].name, ms);
+                 a->name, K->kinds[a->kind]->name, ms);
 }
 /* a handler done: its time on the node (its turns together) to its behaviour's and kind's line */
 static void handler_timed(Forth *f, Actor *a) {
@@ -734,7 +763,16 @@ static void handler_timed(Forth *f, Actor *a) {
             h = &K->times[i];
         }
     }
-    if (h == NULL && K->ntimes < HANDLER_TIMES_MAX) {
+    if (h == NULL && K->ntimes == K->times_cap && K->times_cap < HANDLER_TIMES_MAX) {
+        int cap = K->times_cap > 0 ? K->times_cap * 2 : HANDLER_TIMES_FIRST;
+        struct HandlerTime *more = realloc(K->times, (size_t)cap * sizeof(*more));
+
+        if (more != NULL) {   /* (none: this handler's time is not kept) */
+            K->times = more;
+            K->times_cap = cap;
+        }
+    }
+    if (h == NULL && K->ntimes < K->times_cap) {
         h = &K->times[K->ntimes++];
         *h = (struct HandlerTime){a->beh, a->kind, 0, 0, 0};
     }
@@ -792,14 +830,14 @@ static void handler_turn(Forth *f, int id) {
         a->handled++;
         if (r == FORTH_TURN_FAILED) {
             if (!f->quiet) {   /* (a repeat: nor where it was) */
-                forth_printf(f, "  (in %s's `on %s`, behaviour %s)\n", a->name, K->kinds[a->kind].name, a->beh->name);
+                forth_printf(f, "  (in %s's `on %s`, behaviour %s)\n", a->name, K->kinds[a->kind]->name, a->beh->name);
             }
             handler_failed(f, id, a->kind);
             if (!a->used || a->id != id) {   /* (it died of it) */
                 return;
             }
         } else if (a->task->sp != 0 || a->task->fp != 0) {
-            forth_printf(f, "%s's `on %s` left %d cells and %d floats on the stacks\n", a->name, K->kinds[a->kind].name,
+            forth_printf(f, "%s's `on %s` left %d cells and %d floats on the stacks\n", a->name, K->kinds[a->kind]->name,
                          a->task->sp, a->task->fp);
         }
     }
@@ -826,7 +864,7 @@ static void handler_stopped(Forth *f, int id) {
 
     f->error_chain[0] = 0;
     f->errors++;
-    forth_printf(f, "\nerror: %s\n  (in %s's `on %s`, behaviour %s)\n", f->error, a->name, K->kinds[a->kind].name,
+    forth_printf(f, "\nerror: %s\n  (in %s's `on %s`, behaviour %s)\n", f->error, a->name, K->kinds[a->kind]->name,
                  a->beh->name);
     a->task->state = TASK_DONE;
     forth_regions_unwind(f, a->task, 0);
@@ -877,7 +915,7 @@ static void handler_nested(Forth *f, int id, Word *h, const Message *m) {
 
     if (t == NULL) {
         forth_objects_drop(f, m->a, m->n);
-        forth_printf(f, "%s's `on %s` not run: out of memory for its task\n", a->name, K->kinds[m->kind].name);
+        forth_printf(f, "%s's `on %s` not run: out of memory for its task\n", a->name, K->kinds[m->kind]->name);
         return;
     }
     if (lent) {
@@ -910,10 +948,10 @@ static void handler_nested(Forth *f, int id, Word *h, const Message *m) {
     a->running--;
     if (failed) {
         if (!f->quiet) {
-            forth_printf(f, "  (in %s's `on %s`, behaviour %s)\n", a->name, K->kinds[m->kind].name, a->beh->name);
+            forth_printf(f, "  (in %s's `on %s`, behaviour %s)\n", a->name, K->kinds[m->kind]->name, a->beh->name);
         }
     } else if (t->sp != sp0 || t->fp != fp0) {
-        forth_printf(f, "%s's `on %s` left %d cells and %d floats on the stacks\n", a->name, K->kinds[m->kind].name,
+        forth_printf(f, "%s's `on %s` left %d cells and %d floats on the stacks\n", a->name, K->kinds[m->kind]->name,
                      t->sp - sp0, t->fp - fp0);
     }
     forth_regions_unwind(f, t, a->region);
@@ -997,11 +1035,11 @@ static void dispatch(Forth *f, const Message *m, int from_mail) {
     if (h == NULL) {
         Behaviour *b = a->beh;
 
-        if (b != NULL && m->kind >= FORTH_KERNEL_KINDS && !K->kinds[m->kind].quiet) {   /* (the kernel's own, a quiet one: ignored if unwanted) */
+        if (b != NULL && m->kind >= FORTH_KERNEL_KINDS && !K->kinds[m->kind]->quiet) {   /* (the kernel's own, a quiet one: ignored if unwanted) */
             b->unhandled++;
             if (!(b->reported[m->kind / 8] & (1 << (m->kind % 8)))) {
                 b->reported[m->kind / 8] |= (uint8_t)(1 << (m->kind % 8));
-                forth_printf(f, "%s (%s) doesn't handle %s\n", a->name, b->name, K->kinds[m->kind].name);
+                forth_printf(f, "%s (%s) doesn't handle %s\n", a->name, b->name, K->kinds[m->kind]->name);
             }
         }
         forth_objects_drop(f, m->a, m->n);
@@ -1013,7 +1051,7 @@ static void dispatch(Forth *f, const Message *m, int from_mail) {
     }
     if (!task_take(f, a)) {
         forth_objects_drop(f, m->a, m->n);
-        forth_printf(f, "%s's `on %s` not run: out of memory for its task\n", a->name, K->kinds[m->kind].name);
+        forth_printf(f, "%s's `on %s` not run: out of memory for its task\n", a->name, K->kinds[m->kind]->name);
         return;
     }
     forth_task_start(f, a->task, h);
@@ -1117,7 +1155,7 @@ int forth_actor_stopped_mid_work(Forth *f, int id) {
 /* the actor's region looked through, if it has grown: what its state no longer names let go (objects.c: region_collect) */
 static void actor_tidy(Forth *f, const Actor *a, int breathing) {
     if (a->region > 0 && a->state != NULL && forth_region_due(f, a->region)) {
-        size_t size = a->type >= 0 && K->types[a->type].size > 0 ? (size_t)K->types[a->type].size : sizeof(Cell);
+        size_t size = a->type >= 0 && K->types[a->type]->size > 0 ? (size_t)K->types[a->type]->size : sizeof(Cell);
 
         (void)forth_region_collect(f, a->region, (const uint8_t *)a->state, size, breathing);
     }
@@ -1439,7 +1477,9 @@ void forth_actors_reset(Forth *f) {
     memset(K->subscribers, 0, sizeof(K->subscribers));
     K->nrecent = 0;   /* (what they said, and their failures: of actors gone - their ids another's now) */
     memset(K->last_said, 0, sizeof(K->last_said));
-    memset(K->failures, 0, sizeof(K->failures));
+    if (K->failures != NULL) {
+        memset(K->failures, 0, FAILURES_KEPT * sizeof(Failure));
+    }
     for (slot = 0; slot < K->queue_n; slot++) {   /* (what the queue carried: nobody's now) */
         forth_objects_drop(f, K->queue[slot].a, K->queue[slot].n);
     }
@@ -1485,7 +1525,7 @@ static Behaviour *behaviour_arg(Forth *f, Cell x, const char *what) {
 /* message name ( a b -- ): the stack comment's inputs are its arguments */
 /* quiet-message ( "name" -- ) the message kind dropped without a word by an actor that doesn't handle it - an answer
  * that may come after its asker stopped waiting for it */
-PRIM(p_quiet_message) { K->kinds[parse_kind(f, "quiet-message")].quiet = 1; }
+PRIM(p_quiet_message) { K->kinds[parse_kind(f, "quiet-message")]->quiet = 1; }
 PRIM(p_message) {
     size_t len, tl;
     const char *name = forth_parse_name(f, &len), *t;
@@ -1519,11 +1559,11 @@ PRIM(p_message) {
         forth_error(f, "message %.*s: at most %d arguments", (int)len, name, FORTH_MSG_ARGS);
     }
     k = kind_find(f, name, len);
-    if (k >= 0 && K->kinds[k].nargs != nargs) {   /* (one name is one message, whichever vocabulary declares it: the
+    if (k >= 0 && K->kinds[k]->nargs != nargs) {   /* (one name is one message, whichever vocabulary declares it: the
                                                    * sends compiled already take the new number of arguments) */
         forth_warn(f, "message %.*s ( %d arguments ) was declared with %d: one name is one message, in every "
                    "vocabulary - the sends and handlers there are now take the new number",
-                   (int)len, name, nargs, K->kinds[k].nargs);
+                   (int)len, name, nargs, K->kinds[k]->nargs);
     }
     k = kind_new(f, name, len, nargs);
     if (k < 0) {
@@ -1535,7 +1575,7 @@ PRIM(p_message) {
 
 /* send/broadcast: the arguments go now (a copy) */
 static int pop_args(Forth *f, int kind, Cell *args) {
-    int n = K->kinds[kind].nargs, i;
+    int n = K->kinds[kind]->nargs, i;
 
     for (i = n - 1; i >= 0; i--) {
         args[i] = POP();
@@ -1553,7 +1593,7 @@ PRIM(p_send_rt) {   /* (send) ( args to kind -- ) */
     }
     to = here(f, to);
     if (remote(to)) {   /* an actor on another node: copied there (its node ended, a dead letter) */
-        if (!forth_node_send(f, forth_node_address(f, K->self), to, K->kinds[kind].name, args, n)) {
+        if (!forth_node_send(f, forth_node_address(f, K->self), to, K->kinds[kind]->name, args, n)) {
             K->dead_letters++;
         }
         return;
@@ -1681,7 +1721,7 @@ PRIM(p_await_within_ms) { parsing(f, "await-within-ms", "actors:(await-within-ms
 /* the effect of a word laid down after a message's kind (send, await ...): as that message has it */
 static ForthEffect literal_effect(Forth *f, Word *w, Cell kind) {
     ForthEffect e;
-    int n = kind >= 0 && kind < K->nkinds ? K->kinds[kind].nargs : -1;
+    int n = kind >= 0 && kind < K->nkinds ? K->kinds[kind]->nargs : -1;
 
     memset(&e, 0, sizeof(e));
     e.kind = n < 0 ? EFFECT_UNKNOWN : EFFECT_FIXED;
@@ -1775,15 +1815,15 @@ PRIM(p_on) {
     PUSH(k);
     forth_execute(f, forth_in_vocab(f->core, ":noname", 7));
     /* its name, for the call chain (its length kept 0: no word is found by it) */
-    snprintf(name, sizeof(name), "%s:on %s", K->defining->name, K->kinds[k].name);
+    snprintf(name, sizeof(name), "%s:on %s", K->defining->name, K->kinds[k]->name);
     memcpy(f->latest->name, name, WORD_NAME_MAX);   /* (a long one cut short) */
     f->latest->name[WORD_NAME_MAX] = 0;
     n = snprintf(effect, sizeof(effect), "(");
-    for (i = 0; i < K->kinds[k].nargs; i++) {
+    for (i = 0; i < K->kinds[k]->nargs; i++) {
         n += snprintf(effect + n, sizeof(effect) - (size_t)n, " x");
     }
     snprintf(effect + n, sizeof(effect) - (size_t)n, " -- )");
-    snprintf(name, sizeof(name), "its message carries %d", K->kinds[k].nargs);
+    snprintf(name, sizeof(name), "its message carries %d", K->kinds[k]->nargs);
     forth_declare_effect(f, effect, name);
 }
 PRIM(p_end_behaviour) {
@@ -1822,12 +1862,12 @@ static void dofield(Forth *f, Word *w) {
         forth_error(f, "%s: a field, but no actor is being run", w->name);
     }
     if (a->type != type) {
-        forth_error(f, "%s: a field of %s, but %s's state is %s", w->name, K->types[type].name, a->name,
-                    a->type >= 0 ? K->types[a->type].name : "nothing");
+        forth_error(f, "%s: a field of %s, but %s's state is %s", w->name, K->types[type]->name, a->name,
+                    a->type >= 0 ? K->types[a->type]->name : "nothing");
     }
-    if ((size_t)(off + size) > K->types[type].size) {   /* (compiled before its state was defined again without it) */
+    if ((size_t)(off + size) > K->types[type]->size) {   /* (compiled before its state was defined again without it) */
         forth_error(f, "%s: a field of %s past its state's %zu bytes (the state defined again since)", w->name,
-                    K->types[type].name, K->types[type].size);
+                    K->types[type]->name, K->types[type]->size);
     }
     PUSH_PTR(a->state + off);
 }
@@ -1841,16 +1881,19 @@ PRIM(p_state) {
         forth_error(f, "state: a name expected");
     }
     snprintf(cname, sizeof(cname), "%.*s", (int)len, name);
-    for (t = 0; t < K->ntypes && (strcmp(K->types[t].name, cname) != 0 || K->types[t].vocab != forth_current(f)); t++) {
+    for (t = 0; t < K->ntypes && (strcmp(K->types[t]->name, cname) != 0 || K->types[t]->vocab != forth_current(f)); t++) {
     }
     if (t == K->ntypes) {   /* (a new one; or another vocabulary's of that name: its own) */
         if (K->ntypes == STATE_TYPES_MAX) {
             forth_error(f, "state: too many types");
         }
-        K->types[K->ntypes].vocab = forth_current(f);
-        snprintf(K->types[K->ntypes++].name, sizeof(K->types[0].name), "%s", cname);
+        if ((K->types[K->ntypes] = calloc(1, sizeof(StateType))) == NULL) {
+            forth_error(f, "state: out of memory");
+        }
+        K->types[K->ntypes]->vocab = forth_current(f);
+        snprintf(K->types[K->ntypes++]->name, sizeof(K->types[0]->name), "%s", cname);
     } else {   /* (defined again - a reload: its fields anew, the old kept for moving its actors' states over) */
-        StateType *st = &K->types[t];
+        StateType *st = K->types[t];
 
         free(st->was);
         st->was = st->fields;
@@ -1890,7 +1933,7 @@ PRIM(p_field) {
     fw = forth_constant(f, cname, (type * FIELD_SPAN + off) * FIELD_SPAN + size);
     fw->code = dofield;
     forth_set_effect(f, fw, "( -- addr )");
-    t = &K->types[type];
+    t = K->types[type];
     for (i = 0; i < t->nfields && strcmp(t->fields[i].name, cname) != 0; i++) {
     }
     if (i == t->nfields) {   /* (not one again: a script reloaded) */
@@ -1926,7 +1969,7 @@ static int same_fields(const StateType *t) {   /* defined again as it was? */
 /* a state type defined again: each live actor's state made anew, each field's bytes moved to where the field is now
  * (by its name: as many as both have room for), a field new to it zeroed, one gone let go */
 static void move_states(Forth *f, int type) {
-    StateType *t = &K->types[type];
+    StateType *t = K->types[type];
     int slot, i, k;
 
     for (slot = 0; slot < K->nslots; slot++) {
@@ -1960,7 +2003,7 @@ PRIM(p_end_state) {
     if (type < 0 || type >= K->ntypes || size < 0 || size > FIELD_SPAN) {
         forth_error(f, "end-state without state:");
     }
-    t = &K->types[type];
+    t = K->types[type];
     t->size = (size_t)size;
     if (t->again) {   /* (defined again: its live actors' states moved over, if it changed) */
         if (!same_fields(t)) {
@@ -2046,7 +2089,7 @@ static int spawn_actor(Forth *f, Behaviour *b, int type, const char *name, size_
     a->times_text = NULL;
     a->handler_us = 0;   /* (a slot one killed mid-handler held: none of its time is this one's) */
     a->region = forth_region_lasting(f);
-    a->state = calloc(1, type >= 0 && K->types[type].size > 0 ? K->types[type].size : 8);
+    a->state = calloc(1, type >= 0 && K->types[type]->size > 0 ? K->types[type]->size : 8);
     a->body = calloc(1, K->body_bytes > 0 ? K->body_bytes : 8);
     if (a->state == NULL || a->body == NULL) {
         forget(f, a);
@@ -2097,8 +2140,8 @@ static int type_named(Forth *f, const char *vocab, const char *name) {   /* (-1:
         return -1;
     }
     for (i = 0; i < K->ntypes; i++) {
-        if (strcmp(K->types[i].name, name) == 0 && K->types[i].vocab != NULL &&
-            strcmp(K->types[i].vocab->name, vocab) == 0) {
+        if (strcmp(K->types[i]->name, name) == 0 && K->types[i]->vocab != NULL &&
+            strcmp(K->types[i]->vocab->name, vocab) == 0) {
             return i;
         }
     }
@@ -2108,7 +2151,7 @@ static int type_named(Forth *f, const char *vocab, const char *name) {   /* (-1:
 /* what another node needs to make it: the behaviour's vocabulary and name, the state type's, the actor's name -
  * each ended by a 0 */
 static size_t place_text(Forth *f, char *out, const Behaviour *b, int type, const char *name, size_t name_len) {
-    const char *tv = type >= 0 ? K->types[type].vocab->name : "", *tn = type >= 0 ? K->types[type].name : "";
+    const char *tv = type >= 0 ? K->types[type]->vocab->name : "", *tn = type >= 0 ? K->types[type]->name : "";
     int n = snprintf(out, PLACE_TEXT_MAX, "%s%c%s%c%s%c%s%c%.*s", b->vocab->name, 0, b->name, 0, tv, 0, tn, 0,
                      (int)(name_len < FORTH_ACTOR_NAME_MAX ? name_len : FORTH_ACTOR_NAME_MAX), name);
 
@@ -2252,7 +2295,7 @@ PRIM(p_spawn_anywhere) {
 }
 /* a failure's record as another node has it: the record carried to it (FORTH_NODE_DIED, FORTH_NODE_EXIT) */
 static void carry_reason(Forth *f, Cell reason, const void **extra, size_t *n) {
-    const Failure *r = &K->failures[(reason > 0 ? reason : 0) % FAILURES_KEPT];
+    const Failure *r = failure_of(f, reason);
 
     *extra = reason > 0 && r->number == reason ? r : NULL;
     *n = *extra != NULL ? sizeof(Failure) : 0;
@@ -2470,7 +2513,7 @@ static void print_addresses(Forth *f, const char *key, const Addresses *s) {
 static void print_message(Forth *f, const Message *m) {   /* kind args <- sender */
     int k;
 
-    forth_printf(f, "%s", K->kinds[m->kind].name);
+    forth_printf(f, "%s", K->kinds[m->kind]->name);
     for (k = 0; k < m->n; k++) {
         print_cell(f, m->a[k]);
     }
@@ -2481,7 +2524,7 @@ static const Failure *last_failure(Forth *f, int id) {   /* its latest failure k
     const Failure *best = NULL;
     int i;
 
-    for (i = 0; i < FAILURES_KEPT; i++) {
+    for (i = 0; K->failures != NULL && i < FAILURES_KEPT; i++) {
         const Failure *r = &K->failures[i];
 
         if (r->number > 0 && r->actor == id && (best == NULL || r->number > best->number)) {
@@ -2510,14 +2553,14 @@ PRIM(p_dot_actor) {
     forth_printf(f, "\nhandles:");
     for (k = 0; k < K->nkinds; k++) {
         if (handler_of(a, k) != NULL) {
-            forth_printf(f, " %s", K->kinds[k].name);
+            forth_printf(f, " %s", K->kinds[k]->name);
         }
     }
-    forth_printf(f, "\nstate: %s\n", a->type >= 0 ? K->types[a->type].name : "-");
+    forth_printf(f, "\nstate: %s\n", a->type >= 0 ? K->types[a->type]->name : "-");
     forth_printf(f, "handled: %ld\n", a->handled);
     if (a->busy) {
-        forth_printf(f, "busy: in `on %s`%s%s\n", K->kinds[a->kind].name, a->awaiting >= 0 ? ", awaiting " : "",
-                     a->awaiting >= 0 ? K->kinds[a->awaiting].name : "");
+        forth_printf(f, "busy: in `on %s`%s%s\n", K->kinds[a->kind]->name, a->awaiting >= 0 ? ", awaiting " : "",
+                     a->awaiting >= 0 ? K->kinds[a->awaiting]->name : "");
     } else {
         forth_printf(f, "busy: no\n");
     }
@@ -2529,7 +2572,7 @@ PRIM(p_dot_actor) {
     forth_printf(f, "subscribes:");
     for (k = 0; k < K->nkinds; k++) {
         if (bit(a->subs, k)) {
-            forth_printf(f, " %s", K->kinds[k].name);
+            forth_printf(f, " %s", K->kinds[k]->name);
         }
     }
     forth_printf(f, "\nlast failure:");
@@ -2561,7 +2604,7 @@ PRIM(p_dot_failures) {   /* .failures ( -- ) the failures kept (the latest 32), 
     long n;
 
     for (n = K->failures_told - FAILURES_KEPT + 1; n <= K->failures_told; n++) {
-        const Failure *r = &K->failures[(n > 0 ? n : 0) % FAILURES_KEPT];
+        const Failure *r = failure_of(f, n);
 
         if (n <= 0 || r->number != n) {
             continue;
@@ -2590,7 +2633,7 @@ PRIM(p_dot_behaviour) {   /* .behaviour ( behaviour -- ) what it handles, and wh
         for (b = beh; b != NULL && b->on[k] == NULL; b = b->parent) {
         }
         if (b != NULL) {
-            forth_printf(f, "on %s ( %d )%s%s\n", K->kinds[k].name, K->kinds[k].nargs, b != beh ? "  from " : "",
+            forth_printf(f, "on %s ( %d )%s%s\n", K->kinds[k]->name, K->kinds[k]->nargs, b != beh ? "  from " : "",
                          b != beh ? b->name : "");
         }
     }
@@ -2605,7 +2648,7 @@ PRIM(p_see_handler) {
     for (b = beh; b != NULL && b->on[kind] == NULL; b = b->parent) {
     }
     if (b == NULL) {
-        forth_printf(f, "%s doesn't handle %s\n", beh->name, K->kinds[kind].name);
+        forth_printf(f, "%s doesn't handle %s\n", beh->name, K->kinds[kind]->name);
         return;
     }
     forth_see(f, b->on[kind]);
@@ -2645,8 +2688,8 @@ PRIM(p_kind_name) {
     if (k < 0 || k >= K->nkinds) {
         forth_error(f, "kind-name: no message kind %ld", (long)k);
     }
-    PUSH_PTR(K->kinds[k].name);
-    PUSH(strlen(K->kinds[k].name));
+    PUSH_PTR(K->kinds[k]->name);
+    PUSH(strlen(K->kinds[k]->name));
 }
 /* actor-type ( id -- type ) the state type it was spawned with (-1 none; nobody's, or one gone: -2) - what its fields
  * are, before a word reads one of a type's */
@@ -2788,7 +2831,7 @@ static char *handler_times_text(Forth *f) {
         }
         done[best] = 1;
         k = snprintf(text + at, cap - at, "%-24.24s %-20.20s %8ld %10.1f %9.3f %9.1f\n", K->times[best].beh->name,
-                     K->kinds[K->times[best].kind].name, K->times[best].runs, K->times[best].total_us / 1e3,
+                     K->kinds[K->times[best].kind]->name, K->times[best].runs, K->times[best].total_us / 1e3,
                      K->times[best].total_us / 1e3 / (double)K->times[best].runs, K->times[best].max_us / 1e3);
         at += k > 0 ? (size_t)k : 0;
     }
@@ -2800,7 +2843,7 @@ PRIM(p_dot_handler_times) {
     if (text == NULL) {
         forth_error(f, ".handler-times: out of memory");
     }
-    forth_printf(f, "%s", text);
+    forth_type(f, text, strlen(text));   /* (not forth_printf: a line's length is all it prints) */
     free(text);
 }
 /* .handler-times-on ( node -- ) another node's .handler-times, printed here - its drones' handlers, say, where this
@@ -2839,7 +2882,8 @@ answered:
     a->times_node = 0;
     flag = POP();
     if (flag && a->times_text != NULL) {
-        forth_printf(f, "node %ld:\n%s", (long)node, a->times_text);
+        forth_printf(f, "node %ld:\n", (long)node);
+        forth_type(f, a->times_text, strlen(a->times_text));
     } else {
         forth_printf(f, "node %ld: no answer in %d ms\n", (long)node, TIMES_WAIT_MS);
     }
@@ -2897,11 +2941,11 @@ PRIM(p_dot_actors) {
             continue;
         }
         forth_printf(f, "%3d %-20s %-16s %-16s %ld handled, %d queued, %ld objects (%lu KB)", a->id, a->name,
-                     a->beh ? a->beh->name : "-", a->type >= 0 ? K->types[a->type].name : "-", a->handled, queued[slot],
+                     a->beh ? a->beh->name : "-", a->type >= 0 ? K->types[a->type]->name : "-", a->handled, queued[slot],
                      in ? objects[a->region] : 0, (unsigned long)(((in ? bytes[a->region] : 0) + 1023) / 1024));
         if (a->busy) {
-            forth_printf(f, ", busy in `on %s`%s%s, %d kept", K->kinds[a->kind].name, a->awaiting >= 0 ? " awaiting " : "",
-                         a->awaiting >= 0 ? K->kinds[a->awaiting].name : "", a->mail_n);
+            forth_printf(f, ", busy in `on %s`%s%s, %d kept", K->kinds[a->kind]->name, a->awaiting >= 0 ? " awaiting " : "",
+                         a->awaiting >= 0 ? K->kinds[a->awaiting]->name : "", a->mail_n);
         }
         forth_printf(f, "\n");
     }
@@ -2919,7 +2963,7 @@ PRIM(p_dot_state) {   /* ( id -- ) every field of its state, by name */
         forth_printf(f, "  (no state)\n");
         return;
     }
-    t = &K->types[a->type];
+    t = K->types[a->type];
     for (i = 0; i < t->nfields; i++) {
         const Field *fd = &t->fields[i];
         int cells = fd->size / (int)sizeof(Cell);
@@ -2971,7 +3015,7 @@ PRIM(p_dot_recent) {   /* ( n -- ) the last n messages delivered (up to 256: not
         int k;
 
         forth_printf(f, "%lld  %s -> %s  %s", K->recent[i % RECENT_MAX].ms, actor_name(f, m->from),
-                     actor_name(f, m->to), K->kinds[m->kind].name);
+                     actor_name(f, m->to), K->kinds[m->kind]->name);
         for (k = 0; k < m->n; k++) {
             print_cell(f, m->a[k]);
         }
@@ -3136,7 +3180,7 @@ void forth_actors(Forth *f, size_t body_bytes) {
             kind_new(f, kernel_kinds[i], strlen(kernel_kinds[i]), kernel_nargs[i]);
         }
         K->k_times = kind_new(f, "node-handler-times", 18, 0);
-        K->kinds[K->k_times].quiet = 1;   /* (one come after its asker stopped waiting: dropped, said nothing of) */
+        K->kinds[K->k_times]->quiet = 1;   /* (one come after its asker stopped waiting: dropped, said nothing of) */
     }
     K->body_bytes = body_bytes;
     forth_set_current(f, v);   /* scripts say USING: actors ; */
@@ -3182,7 +3226,7 @@ size_t forth_actors_body_bytes(Forth *f) { return K != NULL ? K->body_bytes : 0;
 int forth_actors_accepts(Forth *f, int to, const char *kind, int n) {
     int k = K != NULL ? kind_find(f, kind, strlen(kind)) : -1;
 
-    return k >= 0 && K->kinds[k].nargs == n && actor_at(f, to) != NULL ? k : -1;
+    return k >= 0 && K->kinds[k]->nargs == n && actor_at(f, to) != NULL ? k : -1;
 }
 
 void forth_actors_arrive(Forth *f, Cell from, int to, int kind, const Cell *args, int n) {
@@ -3204,8 +3248,10 @@ static Cell keep_failure(Forth *f, Cell from, const void *extra, size_t n) {
     if (extra == NULL || n != sizeof(Failure)) {
         return FORTH_NO_ACTOR;
     }
-    number = ++K->failures_told;
-    r = &K->failures[number % FAILURES_KEPT];
+    if ((r = failure_kept(f)) == NULL) {
+        return FORTH_NO_ACTOR;
+    }
+    number = r->number;
     memcpy(r, extra, sizeof(Failure));
     r->number = number;
     r->actor = from;
@@ -3357,9 +3403,15 @@ void forth_actors_free(Forth *f) {
         free(K->behaviours[i]);
     }
     for (i = 0; i < K->ntypes; i++) {
-        free(K->types[i].fields);
-        free(K->types[i].was);
+        free(K->types[i]->fields);
+        free(K->types[i]->was);
+        free(K->types[i]);
     }
+    for (i = 0; i < K->nkinds; i++) {
+        free(K->kinds[i]);
+    }
+    free(K->failures);
+    free(K->times);
     free(K->queue);
     free(K);
     K = NULL;

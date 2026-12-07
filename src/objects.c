@@ -152,7 +152,7 @@ static int pool_class(size_t bytes) {
 }
 
 struct ForthObjects {
-    SlotChunk **chunks; /* the slots, by their number's upper bits (one given back: no_slots, all free for good) */
+    SlotChunk **chunks; /* the slots, by their number's upper bits (one given back: sNoSlots, all free for good) */
     uint32_t *gen_base; /* ... each chunk's first generation (one given back and made again goes on from its last) */
     int nchunks, chunks_cap, chunks_held;   /* the entries used, their room; the chunks that are there */
     int roomy;          /* the first chunk with a free slot (-1 none) */
@@ -215,7 +215,25 @@ static inline Cell cell_given(Cell x) { return x; }
  * another slot, and that one's generation is no likelier the same than any (begun alike, the slot next door's often
  * was - and a sum on a reference was another object, quietly) */
 static inline uint32_t gen_salt(uint32_t number) { return (number * 2654435761u) >> 8 & REF_GEN_MAX; }
-static SlotChunk no_slots;   /* (a chunk given back: every slot free, none ever taken - a reference there names nothing) */
+/* a chunk given back: every slot free, none ever taken - a reference there names nothing. One for the process, made
+ * when a chunk is first given back (a burst of objects' end: a small system may never see one); NULL till then, and
+ * no chunk is that */
+static SlotChunk *sNoSlots;
+static inline const SlotChunk *no_slots(void) { return __atomic_load_n(&sNoSlots, __ATOMIC_ACQUIRE); }
+static SlotChunk *no_slots_made(void) {
+    SlotChunk *k = __atomic_load_n(&sNoSlots, __ATOMIC_ACQUIRE);
+
+    if (k == NULL) {
+        SlotChunk *made = calloc(1, sizeof(*made));
+
+        if (made != NULL && !__atomic_compare_exchange_n(&sNoSlots, &k, made, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            free(made);   /* (another node's thread made it first: k is its) */
+        } else {
+            k = made;
+        }
+    }
+    return k;
+}
 
 static inline ObjectSlot *slot_numbered(const struct ForthObjects *o, uint32_t number) {
     return &o->chunks[number >> CHUNK_SHIFT]->slots[number & (CHUNK_SLOTS - 1)];
@@ -247,7 +265,7 @@ static int chunk_new(struct ForthObjects *o) {
     SlotChunk *k;
     int c, i;
 
-    for (c = 0; c < o->nchunks && o->chunks[c] != &no_slots; c++) {
+    for (c = 0; c < o->nchunks && o->chunks[c] != no_slots(); c++) {
     }
     if (c == o->chunks_cap) {
         int cap = o->chunks_cap ? o->chunks_cap * 2 : CHUNKS_KEPT;
@@ -304,10 +322,13 @@ static inline ObjectSlot *slot_take(struct ForthObjects *o, uint32_t *number) {
 }
 /* a chunk whose slots are all free, given back: its generations kept by the highest of them */
 static void chunk_given_back(struct ForthObjects *o, int c) {
-    SlotChunk *k = o->chunks[c];
+    SlotChunk *k = o->chunks[c], *none = no_slots_made();
     uint32_t last = 0;
     int i;
 
+    if (none == NULL) {
+        return;   /* (no memory for what stands in its place: kept, all free) */
+    }
     for (i = 0; i < CHUNK_SLOTS; i++) {
         if (k->slots[i].gen > last) {
             last = k->slots[i].gen;
@@ -315,7 +336,7 @@ static void chunk_given_back(struct ForthObjects *o, int c) {
     }
     o->gen_base[c] = last;
     chunk_unlink(o, c);
-    o->chunks[c] = &no_slots;
+    o->chunks[c] = none;
     o->chunks_held--;
     free(k);
 }
@@ -406,7 +427,7 @@ static ObjectSlot *slot_after(const struct ForthObjects *o, ObjectSlot *sl, int 
             if (++*chunk >= o->nchunks) {
                 return NULL;
             }
-        } while (o->chunks[*chunk] == &no_slots);
+        } while (o->chunks[*chunk] == no_slots());
         return o->chunks[*chunk]->slots;
     }
 }
@@ -885,13 +906,13 @@ static void objects_free_all(Forth *f) {
         int k;
 
         for (k = 0; k < CHUNK_SLOTS; k++) {   /* (a chunk given back as its last is let go: no more of it then) */
-            if (o->chunks[i] != &no_slots && o->chunks[i]->slots[k].tag != 0) {
+            if (o->chunks[i] != no_slots() && o->chunks[i]->slots[k].tag != 0) {
                 object_free(f, &o->chunks[i]->slots[k]);
             }
         }
     }
     for (i = 0; i < o->nchunks; i++) {   /* (after every object: a slot let go links its chunk among the others) */
-        if (o->chunks[i] != &no_slots) {
+        if (o->chunks[i] != no_slots()) {
             free(o->chunks[i]);
         }
     }
@@ -6356,7 +6377,7 @@ void forth_objects_cells(Forth *f, void (*see)(Cell x, void *ctx), void *ctx) {
         return;
     }
     for (i = 0; i < o->nchunks; i++) {
-        if (o->chunks[i] == &no_slots) {
+        if (o->chunks[i] == no_slots()) {
             continue;
         }
         for (k = 0; k < CHUNK_SLOTS; k++) {

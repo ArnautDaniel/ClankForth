@@ -9,6 +9,23 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- A Forth takes less memory before a program asks for any - some 150 KB less on a 32-bit system with actors,
+  190 KB on a 64-bit one: the actor kernel's records of failures are made at the first failure, its handler
+  times as handlers run, its kinds and state types as they are defined (its tables 140 KB before, 59 now); the
+  views put aside by an include begin at two, not sixteen (29 KB less); the object table's stand-in for a chunk
+  given back and the nodes' registered names are made when first needed (46 KB that were the program's from its
+  start - on a chip, of the chip's own RAM). The C stack the stack checker and an include take is halved (a prelude compiled: 6 KB where
+  it was 13 on a 32-bit system) - their working memory is malloc'd. Nothing a program sees changes.
+- `.handler-times` prints its whole table: past its fifth handler or so the rest was cut off (and
+  `.handler-times-on`'s the same).
+- `CLANKFORTH_DICTIONARY_KB` sets the tool's dictionary in kilobytes (128 at least), where megabytes are too coarse
+  - a microcontroller's.
+- On ESP-IDF: the example's image is 830 KB where it was 1.3 MB - the component builds in the small libraries only
+  (`-D CLANKFORTH_BASIS=all` for every one, or a list); its dictionary is 512 KB, its threads' stacks 32 KB (the
+  suites' deepest on the emulated ESP32: 6.6 KB), and every block malloc gives is the PSRAM's
+  (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0`): small blocks in the chip's own RAM left none for a second node's
+  thread - the emulated ESP32 runs six nodes at once now. A chip's build keeps 32 messages for `.recent` and 4
+  tasks between handlers (`FORTH_RECENT_MAX`, `FORTH_TASKS_KEPT`: docs/small-devices.md, Memory).
 - On ESP-IDF, `serial-open` opens one of the chip's UARTs (`s" uart1" 115200 serial-open`, or `uart1:4,5` with its
   TX and RX pins), its bytes an actor's as any serial port's. `esp-idf/example` mounts the flash's files at `/files`,
   runs `/files/main.fs` as the board starts, then its prompt. `esp-idf/qemu/run.sh` runs its suites from the

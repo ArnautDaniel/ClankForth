@@ -744,14 +744,13 @@ void forth_add_root(Forth *f, const char *dir) {
 }
 
 /* a source's starting view: only the core; definitions into `scratch` until IN: */
-static Manifest fresh_manifest(Forth *f, int listener) {
-    Manifest m;
-
-    memset(&m, 0, sizeof(m));
-    m.current = forth_vocab(f, "scratch");
-    m.order[m.norder++] = m.current;
-    m.listener = listener;
-    return m;
+/* (written where it is to be: a Manifest is 2 KB, 4 on a 64-bit system - not a thing for the C stack, which an include
+ * within an include would have one of at each depth) */
+static void fresh_manifest(Forth *f, int listener, Manifest *m) {
+    memset(m, 0, sizeof(*m));
+    m->current = forth_vocab(f, "scratch");
+    m->order[m->norder++] = m->current;
+    m->listener = listener;
 }
 
 /* (h: the name's hash - a lookup through many vocabularies works it out once) */
@@ -2834,9 +2833,10 @@ static char *read_file(Forth *f, const char *path, size_t *len) {
 /* ---- views: a source's manifest in force, the one it hid set aside until it ends (or a catch point unwinds to
  * where it was) - so a catch point keeps a depth, not a copy of the view ---- */
 
-static void enter_view(Forth *f, const Manifest *m) {
+#define VIEWS_FIRST 2   /* views put aside, to begin with (doubling): an include within an include */
+static void view_aside(Forth *f) {   /* the view in force put aside: another to be in its place */
     if (f->nviews == f->views_cap) {
-        int cap = f->views_cap ? f->views_cap * 2 : SOURCE_DEPTH;
+        int cap = f->views_cap ? f->views_cap * 2 : VIEWS_FIRST;
         Manifest *views = realloc(f->views, (size_t)cap * sizeof(Manifest));
 
         if (views == NULL) {
@@ -2846,7 +2846,19 @@ static void enter_view(Forth *f, const Manifest *m) {
         f->views_cap = cap;
     }
     f->views[f->nviews++] = f->m;
+}
+static void enter_view(Forth *f, const Manifest *m) {
+    view_aside(f);
     f->m = *m;
+}
+/* ... a fresh one, a file's own (v: the vocabulary it defines in, if not NULL) */
+static void enter_fresh_view(Forth *f, Vocab *v) {
+    view_aside(f);
+    fresh_manifest(f, 0, &f->m);
+    if (v != NULL) {
+        f->m.current = v;
+        f->m.order[0] = v;
+    }
 }
 
 static void leave_view(Forth *f) { f->m = f->views[--f->nviews]; }
@@ -2872,7 +2884,6 @@ static void include_file_in(Forth *f, const char *path, size_t plen, Vocab *v) {
     struct FileName *kept = malloc(sizeof(struct FileName) + plen + 1);
     char *name, *text;
     size_t len;
-    Manifest fresh;
 
     if (kept == NULL) {
         forth_error(f, "include: out of memory");
@@ -2889,12 +2900,7 @@ static void include_file_in(Forth *f, const char *path, size_t plen, Vocab *v) {
     if (f->program_mark == NULL && strncmp(name, BUILTIN_DIR "/", strlen(BUILTIN_DIR "/")) != 0) {
         f->program_mark = f->here;   /* (what is defined from here on, out of the library's files, is the program's) */
     }
-    fresh = fresh_manifest(f, 0);
-    if (v != NULL) {
-        fresh.current = v;
-        fresh.order[0] = v;
-    }
-    enter_view(f, &fresh);
+    enter_fresh_view(f, v);
     evaluate(f, text, len, name, text);
     leave_view(f);   /* (on an error the catch point puts its own view back) */
 }
@@ -6230,7 +6236,7 @@ Forth *forth_new(size_t dict_bytes) {
     random_seed(f, (uint64_t)time(NULL) ^ (uint64_t)(uintptr_t)f);   /* (a run unlike the last: seed-random for alike) */
     forth_native_init(f);
     define_core(f);
-    f->listener = fresh_manifest(f, 1);
+    fresh_manifest(f, 1, &f->listener);
     return f;
 }
 

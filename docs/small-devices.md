@@ -21,6 +21,7 @@ cd build && ctest                            # the tests: a minute or two on a P
 |---|---|---|
 | built for size | `-DCMAKE_BUILD_TYPE=MinSizeRel` | a smaller binary |
 | a smaller dictionary | `CLANKFORTH_DICTIONARY_MB=4 ./clankforth app.fs` | the space reserved for words and data (16 MB at first; the whole web stack, jsondb and sql take about half a megabyte) |
+| ... in kilobytes | `CLANKFORTH_DICTIONARY_KB=512 ./clankforth app.fs` | the same, for a board that counts them (128 at least: the language's own words take 70 KB) |
 | one node | don't `start-node` | a thread and a Forth each: a node per core is for a server's load, not a sensor's |
 
 It is the one build everywhere: OpenSSL, zlib and mimalloc are always there.
@@ -64,7 +65,7 @@ idf.py build flash monitor                 # (sdkconfig.defaults: an ESP32-P4, 3
 A project of your own names the component's folder (`set(EXTRA_COMPONENT_DIRS .../ClankForth/esp-idf/components)`)
 and its `main` `REQUIRES clankforth`; `esp-idf/example/main/main.c` is the whole of a host.
 
-**Where this stands.** The image builds for the ESP32-P4 (RISC-V, 32-bit pointers, 64-bit cells: about 1 MB of
+**Where this stands.** The image builds for the ESP32-P4 (RISC-V, 32-bit pointers, 64-bit cells: 830 KB of
 flash) and CI builds it for every change. It has **not run on a board yet**. There is no emulator of the P4; what
 has run is the same component on two chips QEMU does emulate:
 
@@ -74,9 +75,10 @@ has run is the same component on two chips QEMU does emulate:
   `esp-idf/qemu/run.sh` runs five suites there, from the flash's files. The chip's own (`esp-idf/qemu/test_chip.fs`:
   files written and read on the flash, the clock, a UART written to and read from) and the strings' pass whole. The
   net's - listeners, connections over lwIP's loopback, timers - passes but for the test that makes 200 connections
-  at once (lwIP has 16 sockets there). The nodes' starts a node on a thread of its own and messages it both ways,
-  and stops where a second node's thread has no stack left in that chip's 300 KB; the actors' runs until a test
-  that spawns 5000 at once has no memory left.
+  at once (lwIP has 16 sockets there). The nodes' has six nodes running at once, each on a thread of its
+  own, messaged both ways, stopped, a node's failure told to another - and stops two thirds through, at a node the
+  emulator's 4 MB have no room for; the actors' runs until a test
+  of long chains of objects has no memory left. The deepest any of them takes the C stack is 6.6 KB.
 
 An ESP32 without PSRAM is too small.
 
@@ -98,12 +100,28 @@ What is not:
 - **`shell`** (no shell: it fails), **`on-shutdown`'s signal** (nothing sends one),
   **`file-lock`** (always got: one program on the chip).
 
+**Memory.** A chip's own RAM is its threads' stacks and the system's; everything ClankForth allocates is the
+PSRAM's. What the component and the example set, and what each is for:
+
+| what | where | |
+|---|---|---|
+| every block from the PSRAM | `sdkconfig.defaults`: `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0` | ESP-IDF keeps small blocks in the chip's own RAM unless told: actors, messages and strings are thousands of small blocks, and they left no room there for a second node's thread |
+| the dictionary | `main.c`: `CLANKFORTH_DICTIONARY_KB` 512 | a node has as much again: megabytes of it were megabytes a node |
+| the libraries built in | `idf.py -D CLANKFORTH_BASIS=...` | by default the small ones (`json`, `base64`, `checksums`, `calendar`, `logging`, `supervisor`, `sharing`, `protobuf`, `urls`, `money`, `xml`, `tester`): the web stack, jsondb and sql are half a megabyte of flash. `all`: every one; or a list of `basis/`'s folders |
+| the messages kept for `.recent` | the component: `FORTH_RECENT_MAX=32`, `FORTH_SAID_SLOTS_LOG2=6` | 256 and 1024 senders on a desktop: 49 KB a node there, 6 here |
+| tasks kept between handlers | the component: `FORTH_TASKS_KEPT=4` | a task is its stacks, 11 KB: a desktop keeps 64 for the next handlers |
+
+A Forth with actors and `net`, its prelude loaded and its first object made, is some 160 KB and its dictionary (a node: as much again); an
+actor is 600 bytes and what its state takes, 11 KB more while a handler of its waits (`await`, `sleep-ms`: the
+task it waits in).
+
 What a host on a chip must do, which a desktop does for it (`main.c` does each):
 
 - **Stacks.** ESP-IDF's threads have 3 KB of stack unless told: `esp_pthread_set_cfg` with `inherit_cfg`, before
-  the thread ClankForth runs on is made, gives it and the threads it starts (nodes, workers) enough - 64 KB there
-  (a node's suite ran in 40 and not in 32). They come from the chip's own RAM, some 500 KB free on a P4: the main
-  thread, two workers and a node or two - not dozens of nodes. Not from the PSRAM: on the emulated ESP32 a thread
+  the thread ClankForth runs on is made, gives it and the threads it starts (nodes, workers) enough - 32 KB there
+  (the suites on the emulated ESP32 used 6.6 KB at the most, six nodes in 16 KB each; JSON written from lists
+  nested hundreds deep takes more - a few hundred bytes a level). They come from the chip's own RAM, some 500 KB
+  free on a P4. Not from the PSRAM: on the emulated ESP32 a thread
   whose stack is there stops the system the first time it writes to the flash; whether a P4 allows it is for a board
   to say.
 - **Files.** A filesystem mounted before the program runs (`main.c`: a FAT partition, `/files`); paths are whole

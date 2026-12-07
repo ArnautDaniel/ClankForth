@@ -101,7 +101,10 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   programs; a serial port is a UART (`port.c`); net's loop there is poll's, which `CLANKFORTH_NET_POLL=ON` builds on Linux - CI's `poll` job;
   `esp-idf/qemu/run.sh` runs suites on an emulated ESP32): what ESP-IDF's C library lacks is answered in the component's `port.c`, not by `#ifdef`s through
   `src/`. Every task of a chip carries what is `_Thread_local` on its stack: a pointer or a few bytes, never a buffer.
-  Its malloc aligns to 4 bytes: no check that malloc'd memory is on a cell's boundary.
+  Its malloc aligns to 4 bytes: no check that malloc'd memory is on a cell's boundary. A thread's C stack there is
+  tens of KB and of the chip's own RAM, as is what is `static`: no array of KBs on the stack or in a file's statics
+  (malloc'd, when first needed); a table sized for a server gets its size as a `#ifndef FORTH_..._MAX` the
+  component's CMakeLists.txt says less of (docs/small-devices.md, Memory).
 - **A cell is 64 bits, a pointer may be 32** (CI's `m32` job; an ESP32): a pointer into a cell is
   `(Cell)(uintptr_t)p` (`PUSH_PTR(p)`), out of one `(T *)(uintptr_t)x`; a cell's limits are `INT64_MAX`, never
   `INTPTR_MAX`; memory the scripts read as cells is laid out in `Cell`s, never in pointers (`Word **` over code).
