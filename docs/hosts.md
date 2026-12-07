@@ -405,6 +405,13 @@ other nodes' messages - then runs its round (`forth_round`, which says how long 
 `net` has TLS too (`tls-listen`, `tls-connect`, `tls-ca!`: docs/net.md); the library links OpenSSL (`OpenSSL::SSL`,
 public: a host's link gets it). A TLS context made ignores `SIGPIPE` for the process.
 
+A host that has no use for a part - or no library for it - leaves it out, before `add_subdirectory`:
+`set(CLANKFORTH_OPENSSL OFF CACHE BOOL "")` (no `crypto`, no TLS, no `as-nodes`), `CLANKFORTH_ZLIB` (no `compression`,
+nor `zip` and `http`, which use it; `jsondb` stays), `CLANKFORTH_SQLITE` (no `sqlite`), `CLANKFORTH_FOREIGN` (no `c` vocabulary:
+`forth_c` is there still, and gives nothing). The library then neither looks for that library nor links it, and a
+script that asks for the part is told `USING: crypto is not in this build (CLANKFORTH_OPENSSL=OFF)`. Each is ON
+unless said: a host that sets none builds as before.
+
 With `net` and `system`, the built-in `http` vocabulary and its parts (docs/http.md) work: a web server of actors.
 The library's Forth is laid out as Factor's - `core/prelude.fs`, and `basis/<name>/` a library each
 (docs/libraries.md); a host's scripts may lay their own vocabularies out so too (`a.b` in `a/b/b.fs`, as well as

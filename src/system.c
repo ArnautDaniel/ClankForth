@@ -1052,6 +1052,29 @@ static void p_sleep_ms(Forth *f, Word *w) {
     }
 }
 
+#ifndef CLANKFORTH_OPENSSL
+/* The system's secure random bytes, in a build without OpenSSL (with it: crypto.c's, OpenSSL's) - the maps' hashes'
+ * key is made of them, crypto or no. The kernel's own source: /dev/urandom (Linux), SystemFunction036 (Windows). */
+#ifdef _WIN32
+BOOLEAN NTAPI SystemFunction036(PVOID buf, ULONG n);   /* (RtlGenRandom, advapi32's: declared in no header of MinGW's) */
+#endif
+void forth_secure_random(Forth *f, uint8_t *buf, size_t n) {
+#ifdef _WIN32
+    int ok = n <= ULONG_MAX && SystemFunction036(buf, (ULONG)n);
+#else
+    FILE *in = fopen("/dev/urandom", "rb");
+    int ok = in != NULL && fread(buf, 1, n, in) == n;
+
+    if (in != NULL) {
+        fclose(in);
+    }
+#endif
+    if (!ok) {
+        forth_error(f, "random-bytes: the secure random source failed");
+    }
+}
+#endif
+
 void forth_system(Forth *f) {
     static const ForthPrim prims[] = {
         {"read-file", p_read_file, "( path n -- s len )"}, {"read-bytes", p_read_bytes, "( path n -- b )"},

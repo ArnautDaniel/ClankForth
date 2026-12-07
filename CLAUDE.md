@@ -89,9 +89,12 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   a completion port on Windows; TLS with OpenSSL), `src/devices.c` (a serial port, the terminal, another program -
   opened as streams net.c's loop watches). What one file has of another is declared in `forth_internal.h` and
   named `forth_...`; the rest is `static`.
-- **One build**: Linux (x86-64, ARM64) and Windows (MinGW); OpenSSL, zlib and - the `clankforth` program's, on Linux -
-  mimalloc are required; SQLite is built in (`third_party/sqlite`, its amalgamation as released). No build options
-  that leave a part out, and no fallback copies of what a library does: a new dependency is required, or not taken.
+- **The build**: Linux (x86-64, ARM64) and Windows (MinGW). By default everything is in: OpenSSL, zlib, the `c`
+  vocabulary and - the `clankforth` program's, on Linux - mimalloc; SQLite is built in (`third_party/sqlite`, its
+  amalgamation as released). A part may be left out by its option (`CLANKFORTH_OPENSSL`, `_ZLIB`, `_SQLITE`,
+  `_FOREIGN`, `_MIMALLOC` =OFF - a small system's build): its file isn't compiled, its vocabulary says "is not in this
+  build" (forth.c's `left_out`), and ctest skips the suites that need it. A new part that needs a library gets an
+  option the same way. No fallback copies of what a library does: a part is its library's, or left out.
 - **Defined behaviour in C**: arithmetic wraps through unsigned casts (no signed overflow); every address the
   scripts reach goes through `addr_n`.
 - **The library's Forth is built in** (cmake/embed.cmake): `core/prelude.fs`, and `basis/<a>/<a>.fs` the vocabulary

@@ -1681,6 +1681,9 @@ static void p_as_nodes(Forth *f, Word *w) {
     Cell n = forth_pop(f);
 
     (void)w;
+#ifndef CLANKFORTH_OPENSSL   /* (a node proves it is its pool's by a MAC: forth_hmac_sha256) */
+    forth_error(f, "as-nodes is not in this build (CLANKFORTH_OPENSSL=OFF)");
+#endif
     me();
     if (n < 1 || n > FORTH_NODES_MAX) {
         forth_error(f, "as-nodes: %ld nodes - 1 to %d", (long)n, FORTH_NODES_MAX);
