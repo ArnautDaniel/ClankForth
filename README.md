@@ -74,7 +74,7 @@ actors, [docs/net.md](docs/net.md)) load where the host gives them - the `clankf
 - **C libraries**: `LIBRARY: zlib libz.so.1` and `zlib FUNCTION: crc32 ( crc bytes n -- uint )` - a library loaded
   as the program runs, its functions words ([docs/c.md](docs/c.md)).
 - **The rest**: `crypto` (SHA-256, HMAC, PBKDF2, secure random bytes, RSA signatures, JWTs), `compression` (DEFLATE,
-  gzip - zlib's work), `json`, `base64`, `protobuf` ([docs/protobuf.md](docs/protobuf.md)), `checksums`, `calendar`, `money`, `logging`, `urls.encoding`, `tester`.
+  gzip - zlib's work), `json`, `base64`, `protobuf` ([docs/protobuf.md](docs/protobuf.md)), `mesh` (a flock's radio mesh: [docs/mesh.md](docs/mesh.md)), `checksums`, `calendar`, `money`, `logging`, `urls.encoding`, `tester`.
 
 ## Downloading
 
