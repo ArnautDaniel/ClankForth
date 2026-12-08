@@ -132,4 +132,45 @@ testing uuid4's version and variant: its 15th character 4, its 20th one of 8 9 a
 : well-formed ( -- flag )  true  100 0 do  uuid4 2dup uuid-shaped? rot dispose nip and  loop ;
 T{ well-formed -> true }T
 
+testing AES-128-CCM: RFC 3610's packet vector 1 (a tag of 8); a tag of 4; the header checked, not encrypted
+: kccm ( -- s len )  s" c0c1c2c3c4c5c6c7c8c9cacbcccdcecf" unhex ;
+: nccm ( -- s len )  s" 00000003020100a0a1a2a3a4a5" unhex ;
+: hccm ( -- s len )  s" 0001020304050607" unhex ;
+: pccm ( -- s len )  s" 08090a0b0c0d0e0f101112131415161718191a1b1c1d1e" unhex ;
+T{ kccm nccm hccm pccm 8 aes-ccm-seal
+   s" 588c979a61c663d2f066d0c2c0f989806d5f6b61dac38417e8d12cfdf926e0" hex= -> true }T
+: sealed4 ( -- s len )  kccm nccm hccm pccm 4 aes-ccm-seal ;
+T{ sealed4 nip -> 27 }T
+T{ kccm nccm hccm sealed4 4 aes-ccm-open  >r  pccm s=  r> -> true true }T
+T{ kccm nccm s" another header" sealed4 4 aes-ccm-open -> false }T                  \ (the header changed)
+: bent ( -- s len )  s" 598c979a61c663d2f066d0c2c0f989806d5f6b61dac38417e8d12cfdf926e0" unhex ;   \ (its first bit)
+T{ kccm nccm hccm bent 8 aes-ccm-open -> false }T                                    \ (the text changed)
+T{ zeros32 16 nccm hccm sealed4 4 aes-ccm-open -> false }T                           \ (another key)
+T{ kccm nccm hccm s" abc" 4 aes-ccm-open -> false }T                                 \ (shorter than its tag)
+T{ kccm nccm s" " s" " 4 aes-ccm-seal nip -> 4 }T                                    \ (nothing sealed: its tag alone)
+T{ kccm nccm s" " kccm nccm s" " s" " 4 aes-ccm-seal 4 aes-ccm-open  >r nip r> -> 0 true }T
+T{ zeros32 32 nccm hccm pccm 4 ' aes-ccm-seal catch nip nip nip nip nip nip nip nip nip -> -1 }T   \ (a key not 16 bytes)
+T{ kccm nccm hccm pccm 3 ' aes-ccm-seal catch nip nip nip nip nip nip nip nip nip -> -1 }T         \ (a tag of 3)
+
+testing ECDSA P-256: RFC 6979's key and its signature of "sample" checked; a key's own signature; what isn't its
+: d256 ( -- s len )  s" c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721" unhex ;
+: q256 ( -- s len )
+    s" 60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299" unhex ;
+: sig256 ( -- s len )
+    s" efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8" unhex ;
+T{ d256 ecdsa-p256-public  q256 s= -> true }T
+T{ s" sample" sig256 q256 ecdsa-p256-verify -> true }T
+T{ s" simple" sig256 q256 ecdsa-p256-verify -> false }T
+: signed? ( a n -- flag )  {: a n :}  a n d256 q256 ecdsa-p256-sign {: s sn :}  sn 64 =  a n s sn q256 ecdsa-p256-verify and ;
+T{ s" drone 7 is down" signed? -> true }T
+: fresh-key-signs? ( -- flag )
+    ecdsa-p256-keypair {: d dn q qn :}  s" an order" d dn q qn ecdsa-p256-sign {: s sn :}
+    dn 32 =  qn 64 = and  s" an order" s sn q qn ecdsa-p256-verify and  s" an order" s sn q256 ecdsa-p256-verify 0= and ;
+T{ fresh-key-signs? -> true }T
+T{ s" sample" sig256 zeros32 32 ecdsa-p256-verify -> false }T        \ (a key of the wrong length)
+T{ s" sample" zeros32 32 q256 ecdsa-p256-verify -> false }T          \ (a signature of the wrong length)
+: off-curve ( -- s len )   \ (q256, its first bit changed)
+    s" 61fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299" unhex ;
+T{ s" sample" sig256 off-curve ecdsa-p256-verify -> false }T         \ (a key that is no point of the curve)
+
 test-summary
