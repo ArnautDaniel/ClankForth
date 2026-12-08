@@ -9,6 +9,16 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- A mesh for a flock: `mesh` carries events between up to 255 drones and a ground station over slow radios (LoRa
+  in mind) - flooded hop by hop (a packet heard is said again unless a neighbour was heard first), every packet
+  sealed with the flock's one key: 6 bytes of header and a 4-byte tag, so an event with a place is 19 bytes on the
+  air. A drone down - by its own word, or the ground station's signed order - is shut out with nothing said of keys:
+  each drone works out the next key from what it was flashed with (`mesh.keys`), and neighbours who differ pass the
+  proof on. An event may be sure (said again until its receiver says it has it). `mesh.air` is an air made up, for
+  tests. Not yet on an ESP32 (its build has no `crypto`), and no radio's actor yet. docs/mesh.md.
+- `crypto` has AES-128-CCM (`aes-ccm-seal`, `aes-ccm-open`: a tag of 4 to 16 bytes, a header checked but not
+  encrypted) and ECDSA P-256 (`ecdsa-p256-sign`, `-verify`, `-keypair`, `-public`: keys and signatures as plain
+  bytes).
 - On ESP-IDF the prompt shows what is typed: a chip's console is a UART, where nothing echoed a key or took one
   back. Each key is shown as it comes; backspace (or delete) takes the last character back, `^U` the line, `^C`
   lets the line go. A desktop's prompt is its terminal's, as before.

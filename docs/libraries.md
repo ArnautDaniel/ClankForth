@@ -9,6 +9,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `json` | JSON read and written; a value's fields of the kind wanted | below |
 | `html`, `html.templates` | HTML written as Forth, or as templates compiled into words; escaping | docs/html.md |
 | `base64` | base64 both ways | below |
+| `mesh`, `mesh.keys`, `mesh.air` | a flock's mesh over slow radios: events flooded hop by hop, sealed with one key, a drone down shut out; kits of keys; an air made up for tests | docs/mesh.md |
 | `protobuf` | Protocol Buffers' wire format without a schema: a message's fields as a map, fields written onto bytes | docs/protobuf.md |
 | `checksums`, `checksums.sha1`, `checksums.crc32` | hex, SHA-1, CRC-32 | below |
 | `compression` (built in, C; zlib's work) | DEFLATE both ways, gzip - what HTTP's pages and WebSockets' messages go in | below |
@@ -115,6 +116,15 @@ for an RSA signature); the other two are Forth on it.
 - `rsa-sha256-verify ( msg n sig n modulus n exponent n -- flag )`: an RS256 signature (RSA, PKCS#1 v1.5, SHA-256)
   is the key's - the key's n and e big-endian bytes (a JWK's, base64url-decoded); 512 to 4096 bits.
   `rsa-sha256-sign ( msg n modulus n d n -- sig len )` with a private key (its n and d).
+- `aes-ccm-seal ( key n nonce n header n plain n tag-bytes -- sealed n )`: AES-128-CCM (RFC 3610) - a 16-byte key,
+  a 13-byte nonce never used twice with it; the text encrypted with its tag after it, one new string. The tag is 4
+  to 16 bytes, an even number: CCM's may be short (a radio's packets: 4), where GCM's may not. The header (it may be
+  empty) is checked with the text but is not in what is made. `aes-ccm-open ( key n nonce n header n sealed n
+  tag-bytes -- plain n true | false )`: the text back, false if the tag isn't the text's and the header's.
+- `ecdsa-p256-sign ( msg n private n public n -- signature n )`, `ecdsa-p256-verify ( msg n signature n public n --
+  flag )`: ECDSA over P-256 with SHA-256 - one signer, many who check. Keys and signatures are plain bytes: a
+  private key 32, a public key 64 (x then y), a signature 64 (r then s). `ecdsa-p256-keypair ( -- private n public
+  n )` makes a key, `ecdsa-p256-public ( private n -- public n )` gives a private key's public one.
 - `crypto.jwt`: JSON Web Tokens, RS256 only. `jwt-verify ( token n keys -- claims )` - keys a JWKS (`json>` of what a
   provider's `jwks_uri` gives): the token's kid's key, its signature, `exp` and `nbf` (`jwt-skew-s`, 300 s, allowed) -
   its claims, or an error saying why not ("none" and HS256 refused whatever they say). `jwt-check ( claims iss n aud

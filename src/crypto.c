@@ -11,8 +11,11 @@
 #include <string.h>
 
 #include <openssl/bn.h>
+#include <openssl/core_names.h>
+#include <openssl/ec.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
+#include <openssl/param_build.h>
 #include <openssl/rand.h>
 
 #define SHA256_DIGEST 32       /* bytes a digest */
@@ -23,6 +26,16 @@
 #define AES256_KEY 32          /* AES-256-GCM: a key's bytes ... */
 #define GCM_IV 12              /* ... its IV's (NIST SP 800-38D's: 96 bits) ... */
 #define GCM_TAG 16             /* ... and its tag's, whole */
+#define AES128_KEY 16          /* AES-128-CCM: a key's bytes ... */
+#define CCM_NONCE 13           /* ... its nonce's (a length field of 2 bytes: texts to 64 KB - a radio's packets) ... */
+#define CCM_TAG_MIN 4          /* ... and its tag's: 4 to 16, even (RFC 3610) */
+#define CCM_TAG_MAX 16
+#define CCM_TEXT_MAX 65535
+#define P256_NUMBER 32         /* ECDSA P-256: a private key's bytes, each of a point's two, each of a signature's two */
+#define P256_PUBLIC (2 * P256_NUMBER)      /* a public key: x then y */
+#define P256_SIGNATURE (2 * P256_NUMBER)   /* a signature: r then s */
+#define P256_POINT (1 + P256_PUBLIC)       /* (as OpenSSL has a point: 4, then x and y) */
+#define POINT_UNCOMPRESSED 4
 
 static const uint8_t *bytes_arg(Forth *f, size_t *n, const char *word) {   /* ( a n -- ) */
     Cell len = forth_pop(f), a = forth_pop(f);
@@ -360,6 +373,244 @@ static void p_rsa_sign(Forth *f, Word *w) {
     push_bytes(f, sig, mn);
 }
 
+/* ---- AES-128-CCM (RFC 3610; NIST SP 800-38C): a radio's packets - a 16-byte key, a 13-byte nonce never used
+ * twice with it, a tag as short as 4 bytes (GCM's may not be cut that short: its short tags are forged far sooner
+ * than their length says), and bytes that are checked with the text but not encrypted (a packet's header) ---- */
+
+static void ccm_args(Forth *f, size_t kn, size_t nn, size_t n, Cell tag, const char *word) {
+    if (kn != AES128_KEY || nn != CCM_NONCE) {
+        forth_error(f, "%s: a key of %d bytes and a nonce of %d (given %zu and %zu)", word, AES128_KEY, CCM_NONCE, kn,
+                    nn);
+    }
+    if (tag < CCM_TAG_MIN || tag > CCM_TAG_MAX || tag % 2 != 0) {
+        forth_error(f, "%s: a tag of %d to %d bytes, an even number (given %ld)", word, CCM_TAG_MIN, CCM_TAG_MAX,
+                    (long)tag);
+    }
+    if (n > CCM_TEXT_MAX) {
+        forth_error(f, "%s: a text of %d bytes at most", word, CCM_TEXT_MAX);
+    }
+    forth_worked(f, n, WORK_HASHED);
+}
+/* the text run through AES-128-CCM, into out (n bytes); tag made (encrypting) or checked (decrypting) - 1, or 0 if
+ * OpenSSL failed or the tag isn't the text's and the header's */
+static int ccm_run(int encrypt, const uint8_t *key, const uint8_t *nonce, const uint8_t *aad, size_t aadn,
+                   const uint8_t *in, size_t n, uint8_t *out, uint8_t *tag, int tagn) {
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    int len = 0, ok;
+
+    ok = ctx != NULL && EVP_CipherInit_ex(ctx, EVP_aes_128_ccm(), NULL, NULL, NULL, encrypt) == 1 &&
+         EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, CCM_NONCE, NULL) == 1 &&
+         EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, tagn, encrypt ? NULL : tag) == 1 &&
+         EVP_CipherInit_ex(ctx, NULL, NULL, key, nonce, encrypt) == 1 &&
+         EVP_CipherUpdate(ctx, NULL, &len, NULL, (int)n) == 1 &&   /* (CCM is told the text's length first) */
+         (aadn == 0 || EVP_CipherUpdate(ctx, NULL, &len, aad, (int)aadn) == 1) &&
+         EVP_CipherUpdate(ctx, out, &len, in, (int)n) == 1;   /* (decrypting: this is where the tag is checked) */
+    if (ok && encrypt) {
+        ok = EVP_CipherFinal_ex(ctx, out + len, &len) == 1 &&
+             EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, tagn, tag) == 1;
+    }
+    EVP_CIPHER_CTX_free(ctx);
+    return ok;
+}
+/* aes-ccm-seal ( key n nonce n header n plain n tag-bytes -- sealed n ) the text encrypted and its tag after it, one
+ * new string: tag-bytes longer than the text. The header (it may be empty) is not in it: checked with it */
+static void p_aes_ccm_seal(Forth *f, Word *w) {
+    Cell tagn = forth_pop(f);
+    size_t n, an, nn, kn;
+    const uint8_t *plain = bytes_arg(f, &n, "aes-ccm-seal"), *aad = bytes_arg(f, &an, "aes-ccm-seal");
+    const uint8_t *nonce = bytes_arg(f, &nn, "aes-ccm-seal"), *key = bytes_arg(f, &kn, "aes-ccm-seal");
+    uint8_t *out;
+    int ok;
+
+    (void)w;
+    ccm_args(f, kn, nn, n, tagn, "aes-ccm-seal");
+    if (an > CCM_TEXT_MAX || (out = malloc(n + CCM_TAG_MAX)) == NULL) {
+        forth_error(f, "aes-ccm-seal: %s", an > CCM_TEXT_MAX ? "a header too long" : "out of memory");
+    }
+    ok = ccm_run(1, key, nonce, aad, an, plain, n, out, out + n, (int)tagn);
+    if (ok) {
+        push_bytes(f, out, n + (size_t)tagn);
+    }
+    free(out);
+    if (!ok) {
+        forth_error(f, "aes-ccm-seal: OpenSSL failed (no memory?)");
+    }
+}
+/* aes-ccm-open ( key n nonce n header n sealed n tag-bytes -- plain n true | false ) what aes-ccm-seal made, opened:
+ * false if its tag isn't the text's and the header's under this key and nonce - changed, or another's */
+static void p_aes_ccm_open(Forth *f, Word *w) {
+    Cell tagn = forth_pop(f);
+    size_t n, an, nn, kn;
+    const uint8_t *sealed = bytes_arg(f, &n, "aes-ccm-open"), *aad = bytes_arg(f, &an, "aes-ccm-open");
+    const uint8_t *nonce = bytes_arg(f, &nn, "aes-ccm-open"), *key = bytes_arg(f, &kn, "aes-ccm-open");
+    uint8_t tag[CCM_TAG_MAX], *out;
+    int ok;
+
+    (void)w;
+    ccm_args(f, kn, nn, n, tagn, "aes-ccm-open");
+    if (n < (size_t)tagn || an > CCM_TEXT_MAX) {   /* (shorter than its tag: nobody's) */
+        forth_push(f, 0);
+        return;
+    }
+    n -= (size_t)tagn;
+    if ((out = malloc(n + 1)) == NULL) {
+        forth_error(f, "aes-ccm-open: out of memory");
+    }
+    memcpy(tag, sealed + n, (size_t)tagn);
+    ok = ccm_run(0, key, nonce, aad, an, sealed, n, out, tag, (int)tagn);
+    if (ok) {
+        push_bytes(f, out, n);
+    } else {
+        OPENSSL_cleanse(out, n);
+    }
+    free(out);
+    forth_push(f, ok ? -1 : 0);
+}
+
+/* ---- ECDSA over P-256 with SHA-256 (FIPS 186-4): one signer many check - a ground station's orders to a flock.
+ * Keys and signatures as bytes, no wrapping: a private key 32, a public key 64 (x then y), a signature 64 (r then
+ * s) ---- */
+
+/* a key from its bytes (priv: NULL for a public key alone); NULL: not a key (a point not on the curve), no memory */
+static EVP_PKEY *p256_key(const uint8_t *pub, const uint8_t *priv) {
+    OSSL_PARAM_BLD *b = OSSL_PARAM_BLD_new();
+    OSSL_PARAM *params = NULL;
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);
+    EVP_PKEY *key = NULL;
+    BIGNUM *d = priv != NULL ? BN_bin2bn(priv, P256_NUMBER, NULL) : NULL;
+    uint8_t point[P256_POINT];
+    int ok;
+
+    point[0] = POINT_UNCOMPRESSED;
+    memcpy(point + 1, pub, P256_PUBLIC);
+    ok = b != NULL && ctx != NULL && (priv == NULL || d != NULL) &&
+         OSSL_PARAM_BLD_push_utf8_string(b, OSSL_PKEY_PARAM_GROUP_NAME, "prime256v1", 0) == 1 &&
+         OSSL_PARAM_BLD_push_octet_string(b, OSSL_PKEY_PARAM_PUB_KEY, point, sizeof(point)) == 1 &&
+         (priv == NULL || OSSL_PARAM_BLD_push_BN(b, OSSL_PKEY_PARAM_PRIV_KEY, d) == 1) &&
+         (params = OSSL_PARAM_BLD_to_param(b)) != NULL && EVP_PKEY_fromdata_init(ctx) == 1 &&
+         EVP_PKEY_fromdata(ctx, &key, priv != NULL ? EVP_PKEY_KEYPAIR : EVP_PKEY_PUBLIC_KEY, params) == 1;
+    if (!ok) {
+        EVP_PKEY_free(key);
+        key = NULL;
+    }
+    OSSL_PARAM_free(params);
+    OSSL_PARAM_BLD_free(b);
+    EVP_PKEY_CTX_free(ctx);
+    BN_clear_free(d);
+    return key;
+}
+/* ecdsa-p256-keypair ( -- private n public n ) a new key: new strings (the private one a secret) */
+static void p_p256_keypair(Forth *f, Word *w) {
+    EVP_PKEY *key = EVP_EC_gen("prime256v1");
+    BIGNUM *d = NULL;
+    uint8_t priv[P256_NUMBER], point[P256_POINT];
+    size_t pn = 0;
+    int ok;
+
+    (void)w;
+    ok = key != NULL && EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_PRIV_KEY, &d) == 1 &&
+         BN_bn2binpad(d, priv, P256_NUMBER) == P256_NUMBER &&
+         EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, point, sizeof(point), &pn) == 1 &&
+         pn == P256_POINT && point[0] == POINT_UNCOMPRESSED;
+    BN_clear_free(d);
+    EVP_PKEY_free(key);
+    if (!ok) {
+        OPENSSL_cleanse(priv, sizeof(priv));
+        forth_error(f, "ecdsa-p256-keypair: OpenSSL failed (no memory?)");
+    }
+    push_bytes(f, priv, P256_NUMBER);
+    OPENSSL_cleanse(priv, sizeof(priv));
+    push_bytes(f, point + 1, P256_PUBLIC);
+}
+/* ecdsa-p256-public ( private n -- public n ) a private key's public one */
+static void p_p256_public(Forth *f, Word *w) {
+    size_t n;
+    const uint8_t *priv = bytes_arg(f, &n, "ecdsa-p256-public");
+    EC_GROUP *g = EC_GROUP_new_by_curve_name(NID_X9_62_prime256v1);
+    EC_POINT *q = g != NULL ? EC_POINT_new(g) : NULL;
+    BIGNUM *d = n == P256_NUMBER ? BN_bin2bn(priv, P256_NUMBER, NULL) : NULL;
+    uint8_t point[P256_POINT];
+    int ok;
+
+    (void)w;
+    ok = q != NULL && d != NULL && !BN_is_zero(d) && EC_POINT_mul(g, q, d, NULL, NULL, NULL) == 1 &&
+         EC_POINT_point2oct(g, q, POINT_CONVERSION_UNCOMPRESSED, point, sizeof(point), NULL) == sizeof(point);
+    BN_clear_free(d);
+    EC_POINT_free(q);
+    EC_GROUP_free(g);
+    if (!ok) {
+        forth_error(f, "ecdsa-p256-public: a private key of %d bytes, not 0 (given %zu)", P256_NUMBER, n);
+    }
+    push_bytes(f, point + 1, P256_PUBLIC);
+}
+/* ecdsa-p256-sign ( msg n private n public n -- signature n ) the message's signature (of its SHA-256): a new
+ * string of 64 bytes */
+static void p_p256_sign(Forth *f, Word *w) {
+    size_t pn, dn, n, der_n = 0;
+    const uint8_t *pub = bytes_arg(f, &pn, "ecdsa-p256-sign"), *priv = bytes_arg(f, &dn, "ecdsa-p256-sign");
+    const uint8_t *msg = bytes_arg(f, &n, "ecdsa-p256-sign"), *at;
+    EVP_PKEY *key;
+    EVP_MD_CTX *md = EVP_MD_CTX_new();
+    ECDSA_SIG *sig = NULL;
+    uint8_t der[P256_SIGNATURE + 16], raw[P256_SIGNATURE];
+    int ok;
+
+    (void)w;
+    if (pn != P256_PUBLIC || dn != P256_NUMBER || (key = p256_key(pub, priv)) == NULL) {
+        EVP_MD_CTX_free(md);
+        forth_error(f, "ecdsa-p256-sign: a private key of %d bytes and its public one of %d", P256_NUMBER,
+                    P256_PUBLIC);
+    }
+    forth_worked(f, n, WORK_HASHED);
+    der_n = sizeof(der);
+    ok = md != NULL && EVP_DigestSignInit(md, NULL, EVP_sha256(), NULL, key) == 1 &&
+         EVP_DigestSign(md, der, &der_n, msg, n) == 1;
+    at = der;
+    ok = ok && (sig = d2i_ECDSA_SIG(NULL, &at, (long)der_n)) != NULL &&
+         BN_bn2binpad(ECDSA_SIG_get0_r(sig), raw, P256_NUMBER) == P256_NUMBER &&
+         BN_bn2binpad(ECDSA_SIG_get0_s(sig), raw + P256_NUMBER, P256_NUMBER) == P256_NUMBER;
+    ECDSA_SIG_free(sig);
+    EVP_MD_CTX_free(md);
+    EVP_PKEY_free(key);
+    if (!ok) {
+        forth_error(f, "ecdsa-p256-sign: OpenSSL failed (the keys not each other's?)");
+    }
+    push_bytes(f, raw, P256_SIGNATURE);
+}
+/* ecdsa-p256-verify ( msg n signature n public n -- flag ) the signature is this key's of this message? (false too
+ * for a signature or key not the right length, a key not a point of the curve) */
+static void p_p256_verify(Forth *f, Word *w) {
+    size_t pn, sn, n;
+    const uint8_t *pub = bytes_arg(f, &pn, "ecdsa-p256-verify"), *raw = bytes_arg(f, &sn, "ecdsa-p256-verify");
+    const uint8_t *msg = bytes_arg(f, &n, "ecdsa-p256-verify");
+    EVP_PKEY *key = pn == P256_PUBLIC && sn == P256_SIGNATURE ? p256_key(pub, NULL) : NULL;
+    EVP_MD_CTX *md = EVP_MD_CTX_new();
+    ECDSA_SIG *sig = ECDSA_SIG_new();
+    BIGNUM *r = NULL, *s = NULL;
+    uint8_t *der = NULL;
+    int der_n = 0, ok;
+
+    (void)w;
+    forth_worked(f, n, WORK_HASHED);
+    ok = key != NULL && md != NULL && sig != NULL && (r = BN_bin2bn(raw, P256_NUMBER, NULL)) != NULL &&
+         (s = BN_bin2bn(raw + P256_NUMBER, P256_NUMBER, NULL)) != NULL;
+    if (ok && ECDSA_SIG_set0(sig, r, s) == 1) {
+        r = s = NULL;   /* (the signature's now) */
+        der_n = i2d_ECDSA_SIG(sig, &der);
+        ok = der_n > 0 && EVP_DigestVerifyInit(md, NULL, EVP_sha256(), NULL, key) == 1 &&
+             EVP_DigestVerify(md, der, (size_t)der_n, msg, n) == 1;
+    } else {
+        ok = 0;
+    }
+    BN_free(r);
+    BN_free(s);
+    OPENSSL_free(der);
+    ECDSA_SIG_free(sig);
+    EVP_MD_CTX_free(md);
+    EVP_PKEY_free(key);
+    forth_push(f, ok ? -1 : 0);
+}
+
 void forth_crypto_words(Forth *f) {
     static const ForthPrim prims[] = {
         {"sha256", p_sha256, "( a n -- s len )"},
@@ -374,6 +625,12 @@ void forth_crypto_words(Forth *f) {
         {"rsa-sha256-sign", p_rsa_sign, "( msg n modulus n d n -- sig len )"},
         {"aes-gcm-encrypt", p_aes_gcm_encrypt, "( key n iv n plain n -- cipher n tag n )"},
         {"aes-gcm-decrypt", p_aes_gcm_decrypt, "( key n iv n cipher n tag n -- plain n true | false )"},
+        {"aes-ccm-seal", p_aes_ccm_seal, "( key n nonce n header n plain n tag-bytes -- sealed n )"},
+        {"aes-ccm-open", p_aes_ccm_open, "( key n nonce n header n sealed n tag-bytes -- plain n true | false )"},
+        {"ecdsa-p256-keypair", p_p256_keypair, "( -- private n public n )"},
+        {"ecdsa-p256-public", p_p256_public, "( private n -- public n )"},
+        {"ecdsa-p256-sign", p_p256_sign, "( msg n private n public n -- signature n )"},
+        {"ecdsa-p256-verify", p_p256_verify, "( msg n signature n public n -- flag )"},
     };
     Vocab *was = forth_current(f), *v = forth_vocab(f, "crypto");
 
