@@ -9,12 +9,19 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- docs/firebeetle-p4.md: a FireBeetle 2 ESP32-P4 from the box to ClankForth's prompt, step by step - ESP-IDF, which
+  socket, the chip's revision, the factory flash kept, build and flash, a terminal, what goes wrong - and notes for an
+  AI assistant doing it with someone. An in-tree build of the example leaves nothing for git (its sdkconfig ignored).
+- `esp-idf/console.py`: a terminal on a board's prompt - keys sent as pressed, Ctrl-] quits, `bye` disconnects (the
+  board's EOT), and if the board goes (reset, unplugged) it says so and ends cleanly. pyserial's miniterm crashes
+  there on a Linux kernel that forbids TIOCSTI.
 - The prompt: each line is answered on a line of its own - `ok`, `error` or `compiling` - then the prompt,
   `root#0 <2> 1 2`, with what is typed going on after it (it was ` ok root#0 <2> 1 2` after the line's output). `bye`
   is answered `bye` and ends there. An error's message begins with a newline only when a line is open (the core
   notes it as it writes: `forth_fresh_line`), not a blank line after every line typed. A repl session's protocol
-  (`ok root#3 <0>` its last line) is as it was. On the ESP-IDF example `bye` puts the chip to sleep: its USB port
-  goes, and a terminal on it with it; the reset button starts it again.
+  (`ok root#3 <0>` its last line) is as it was. At a chip's prompt `bye` ends the session, not the program (as a repl
+  session's does): answered `bye`, then EOT (`\x04`) - a terminal's cue to let go - and the prompt waits for the
+  next line, the program going on (`forth_console_session`: port.c's 1, a desktop's 0).
 - ESP32-P4: run on a board for the first time - a FireBeetle 2 ESP32-P4 (chip revision 1.3, 32 MB of PSRAM) starts,
   and its prompt, actors and nodes work over USB. The example's defaults are that board's now: built for chips before
   revision 3.0, the console on the chip's USB serial/JTAG port (its driver installed by `main.c`, as the UART's is,

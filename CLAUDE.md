@@ -99,7 +99,8 @@ then `docs/forth.md` (the language), `docs/actors.md` (actors), `docs/debugging.
   scripts reach goes through `addr_n`.
 - **An ESP32's build** (`esp-idf/components/clankforth`, CI's `esp-idf` job: an ESP-IDF component - no as-nodes, terminal or
   programs; a serial port is a UART (`port.c`); net's loop there is poll's, which `CLANKFORTH_NET_POLL=ON` builds on Linux - CI's `poll` job;
-  `esp-idf/qemu/run.sh` runs suites on an emulated ESP32): what ESP-IDF's C library lacks is answered in the component's `port.c`, not by `#ifdef`s through
+  `esp-idf/qemu/run.sh` runs suites on an emulated ESP32; a real board - a FireBeetle 2 ESP32-P4 - flashed and talked to:
+  docs/firebeetle-p4.md): what ESP-IDF's C library lacks is answered in the component's `port.c`, not by `#ifdef`s through
   `src/`. Every task of a chip carries what is `_Thread_local` on its stack: a pointer or a few bytes, never a buffer.
   Its malloc aligns to 4 bytes: no check that malloc'd memory is on a cell's boundary. A thread's C stack there is
   tens of KB and of the chip's own RAM, as is what is `static`: no array of KBs on the stack or in a file's statics

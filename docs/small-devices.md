@@ -69,6 +69,9 @@ serial/JTAG: `/dev/ttyACM0`, the board's JTAG socket). A board whose console is 
 0x1000000 factory.bin` keeps what it came with (16 MB: some three minutes), and `write_flash 0 factory.bin` puts
 it back.
 
+A FireBeetle 2 ESP32-P4 from the box to the prompt, step by step (the factory flash kept, the socket, the chip's
+revision, a terminal): [firebeetle-p4.md](firebeetle-p4.md).
+
 A project of your own names the component's folder (`set(EXTRA_COMPONENT_DIRS .../ClankForth/esp-idf/components)`)
 and its `main` `REQUIRES clankforth`; `esp-idf/example/main/main.c` is the whole of a host.
 
@@ -142,12 +145,15 @@ task it waits in).
 terminal does. The prompt there does it itself (`port.c`'s `forth_console_line`): each key shown as it comes,
 backspace or delete taking the last character back, `^U` the whole line, `^C` letting the line go. Cursor keys are
 passed over - no editing in a line's middle. A terminal program's own local echo is to be off, or every key shows
-twice (`python -m serial.tools.miniterm --eol CRLF /dev/ttyACM0 115200`, from ESP-IDF's Python: its `--eol CR`
-shows each line's end twice).
+twice. `python esp-idf/console.py [port]` is a terminal that is right for it (ESP-IDF's Python has its pyserial):
+keys sent as pressed, Ctrl-] to quit, and it disconnects at `bye`. pyserial's miniterm needs `--eol CRLF`, stays
+connected at `bye`, and on a newer Linux ends with a traceback if the board goes (reset, unplugged).
 
-**`bye`** ends the program, as on a desktop: the example's `main.c` lets what was printed last reach the host, then
-puts the chip in deep sleep with nothing set to wake it. Asleep, its USB serial/JTAG port is off - the host sees the
-device go, and a terminal on it is let go. The reset button (or unplugging it) starts the program again.
+**`bye`** at a chip's prompt ends the session, not the program - as a repl session's `bye` does (docs/debugging.md):
+there is nothing for a chip's program to end into. The prompt answers `bye`, sends EOT (`\x04`: `forth_internal.h`'s
+`FORTH_CONSOLE_END`, `port.c`'s `forth_console_session`), and waits for the next line; `console.py` takes the EOT as
+its cue to let go of the port. The board goes on as it was - its actors, its words, the prompt's stack. On a desktop
+`bye` ends the program, its console being its own.
 
 What a host on a chip must do, which a desktop does for it (`main.c` does each):
 
