@@ -1,4 +1,6 @@
 build*/
+esp-idf/example/sdkconfig
+esp-idf/example/sdkconfig.old
 tests/vocabs/generated/
 jsondb-test-data/
 jsondb-node-data/

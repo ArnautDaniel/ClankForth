@@ -69,6 +69,9 @@ serial/JTAG: `/dev/ttyACM0`, the board's JTAG socket). A board whose console is 
 0x1000000 factory.bin` keeps what it came with (16 MB: some three minutes), and `write_flash 0 factory.bin` puts
 it back.
 
+A FireBeetle 2 ESP32-P4 from the box to the prompt, step by step (the factory flash kept, the socket, the chip's
+revision, a terminal): [firebeetle-p4.md](firebeetle-p4.md).
+
 A project of your own names the component's folder (`set(EXTRA_COMPONENT_DIRS .../ClankForth/esp-idf/components)`)
 and its `main` `REQUIRES clankforth`; `esp-idf/example/main/main.c` is the whole of a host.
 

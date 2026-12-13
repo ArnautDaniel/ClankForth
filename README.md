@@ -119,7 +119,8 @@ cd build && ctest                 # the language's tests
 ```
 
 On a Raspberry Pi (64-bit Raspberry Pi OS) or another small board: [docs/small-devices.md](docs/small-devices.md) -
-CI runs the suite on ARM64; there every word is threaded (the native backend is x86-64's).
+CI runs the suite on ARM64; there every word is threaded (the native backend is x86-64's). On an ESP32-P4 board, step
+by step from the box to the prompt: [docs/firebeetle-p4.md](docs/firebeetle-p4.md).
 
 It builds on Linux (x86-64, ARM64) and Windows (MinGW). By default it needs OpenSSL, zlib and, on Linux, mimalloc (the
 `clankforth` program's malloc) - SQLite is built in (`third_party/sqlite`) - `apt install libssl-dev zlib1g-dev libmimalloc-dev`; on Windows, MSYS2's UCRT64
