@@ -78,9 +78,10 @@ python esp-idf/console.py                    # from the checkout's top; /dev/tty
 ```
 
 `esp-idf/console.py` is a small terminal of the repository's (ESP-IDF's python has the pyserial it needs): keys go to
-the board as they are pressed, Ctrl-] quits, and when the board goes it says so and ends. pyserial's own miniterm
+the board as they are pressed, Ctrl-] quits, `bye` disconnects (below), and if the board goes it says so and ends. pyserial's own miniterm
 works too - `python -m serial.tools.miniterm --eol CRLF /dev/ttyACM0 115200` - but ends with a traceback as the board
-goes, on a Linux kernel that forbids `TIOCSTI` (6.2 and later, by default).
+goes (reset, unplugged), on a Linux kernel that forbids `TIOCSTI` (6.2 and later, by default), and doesn't take
+`bye`'s end of session (it stays connected).
 
 Press the board's reset button to see it start (the boot log, then `ClankForth 0.99.x on the chip - /files/main.fs`),
 or just press Enter. Then:
@@ -111,18 +112,21 @@ The prompt is the actor the lines run as and its stack (`root#0 <1> 5`); each li
 message above it) or `compiling` (a definition not finished). Keys are shown by the board itself - a terminal's own
 local echo is to be off. Backspace takes a key back, `^U` the line, `^C` lets the line go.
 
-**`bye`** ends the program: the board says `bye` and sleeps, its USB port goes, and the console ends ("the board has
-gone"). The reset button, or unplugging it, starts it again.
+**`bye`** ends the session, not the board's program: the board answers `bye` and sends an end-of-session byte (EOT),
+and `console.py` disconnects ("disconnected: the board goes on"). The board keeps running - its actors, its words,
+the stack as it was - and the next `python esp-idf/console.py` finds it: press Enter for the prompt. (miniterm stays
+connected: the EOT shows as nothing there - quit it with `^]`.) The reset button starts the program afresh.
 
 ## When something is off
 
 | what | why, and what to do |
 |---|---|
 | `Permission denied: '/dev/ttyACM0'` | not in `dialout` (step 1) |
-| no `/dev/ttyACM0` | the other socket (step 2); or the board is asleep after `bye` - press reset |
+| no `/dev/ttyACM0` | the other socket (step 2) |
+| connected, and nothing shown | the prompt was shown before the terminal connected: press Enter |
 | the boot log stops after `entry 0x...`, or says the image needs another chip revision | the revision setting (step 3) |
 | every line followed by a blank line | miniterm's `--eol CR`: use `--eol CRLF` (or `esp-idf/console.py`) |
-| miniterm ends with a traceback (`TIOCSTI`, `Input/output error`) after `bye` | the board went, as it should; miniterm can't stop its keyboard thread on a newer kernel - harmless, or use `esp-idf/console.py` |
+| miniterm ends with a traceback (`TIOCSTI`, `Input/output error`) | the board went (reset, unplugged); miniterm can't stop its keyboard thread on a newer kernel - harmless, or use `esp-idf/console.py` |
 | every key shown twice | the terminal's local echo: turn it off |
 | `esptool` can't connect ("No serial data received") | put the chip in its download mode by hand: hold the BOOT button, press and let go of reset, let go of BOOT; then flash again |
 | `idf.py: command not found` | `. ~/esp/esp-idf/export.sh` in this shell |
@@ -136,5 +140,6 @@ gone"). The reset button, or unplugging it, starts it again.
 - The person's terminal: `python esp-idf/console.py`. To type at the prompt from a script: ESP-IDF's python has
   pyserial; send each line ending in `\r`, and read until the next prompt (`root#` or `room#` at a line's start). A
   reset from the script: RTS high, then low.
-- After `bye` the board is gone until the person presses reset or plugs it in again - wait for `/dev/ttyACM0` to
-  come back rather than retrying.
+- `bye` ends a session, not the program: the board answers `bye`, then EOT (`\x04`), and keeps running. A script's
+  session ends the same way; the next one sends a line (Enter) to get the prompt. A reset from the script starts the
+  program afresh - say so before doing it, since what was defined at the prompt is gone.

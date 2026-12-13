@@ -527,6 +527,11 @@ intptr_t forth_espnow_open(long channel, int *plain, char *why);
  * console's end. A desktop's terminal shows and edits what is typed: fgets (devices.c). A chip's console is a UART
  * that does neither: port.c's shows each key as it comes and takes the last back */
 int forth_console_line(char *line, size_t n);
+/* the console is a session the program outlives: `bye` at the prompt ends the session - said, and FORTH_CONSOLE_END
+ * sent, which a terminal program takes as its cue to let go - and the prompt waits for the next. A chip's (port.c:
+ * there is nothing for its program to end into); a desktop's console is its program's, and bye ends that (devices.c) */
+int forth_console_session(void);
+#define FORTH_CONSOLE_END '\x04'   /* EOT (Ctrl-D): the session is over (esp-idf/console.py lets go of the port) */
 /* forth.c: a newline if what was written last ended mid-line, else nothing - what a message that must begin a line
  * of its own (an error's) begins with */
 const char *forth_fresh_line(const Forth *f);

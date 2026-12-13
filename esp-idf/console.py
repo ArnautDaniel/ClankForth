@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A terminal on a board's prompt: what is typed goes to the board key by key (it shows each key itself, and takes
-one back), what it says is shown. Ctrl-] quits. When the board goes - `bye` puts it to sleep, or it is unplugged -
-this says so and ends, the terminal as it was.
+one back), what it says is shown. Ctrl-] quits. `bye` at the board's prompt ends the session: the board answers bye
+and sends EOT, and this lets go of the port and ends - the board goes on, and the next session finds its prompt (Enter).
+If the board goes (unplugged, reset), this says so and ends. Either way the terminal is put back as it was.
 
     . ~/esp/esp-idf/export.sh                  # (its python has pyserial)
     python esp-idf/console.py [port]           # /dev/ttyACM0 by default
@@ -21,6 +22,7 @@ PORT = "/dev/ttyACM0"
 BAUD = 115200        # (a USB serial/JTAG port ignores it; a UART's console is at this)
 QUIT = b"\x1d"       # Ctrl-]
 CHUNK = 4096
+SESSION_END = b"\x04"   # EOT: the board's end of a session (src/forth_internal.h's FORTH_CONSOLE_END)
 
 
 def say(text):
@@ -48,7 +50,11 @@ def main():
                 except (serial.SerialException, OSError):
                     data = b""
                 if not data:   # (ready, and nothing: the device has gone)
-                    say("\r\n--- the board has gone (bye, or unplugged): reset it, or plug it in, to start it again ---\r\n")
+                    say("\r\n--- the board has gone (unplugged, or reset) ---\r\n")
+                    return 0
+                if SESSION_END in data:
+                    os.write(sys.stdout.fileno(), data[:data.index(SESSION_END)])
+                    say("--- disconnected: the board goes on ---\r\n")
                     return 0
                 os.write(sys.stdout.fileno(), data)
             if keys in ready:

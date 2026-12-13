@@ -39,7 +39,8 @@ static void prompt(Forth *f) {
 
 /* Each line typed is run, and answered on a line of its own - ok, error (said above it; the stack emptied), or
  * compiling (a definition open: the next line goes on with it) - then the prompt again, but in a definition.
- * `bye` is answered bye, and the prompt ends: the program with it. */
+ * `bye` is answered bye, and the prompt ends: the program with it - but where the console is a session the program
+ * outlives (a chip's), only the session: FORTH_CONSOLE_END sent, and the prompt waits for the next. */
 static void repl(Forth *f) {
     char line[LINE_MAX_BYTES];
 
@@ -50,10 +51,16 @@ static void repl(Forth *f) {
 
         f->line_open = 0;   /* (the line typed ended with its newline) */
         failed = forth_eval(f, line, strlen(line), "input") != 0;
-        if (forth_bye(f)) {   /* (the program's end: said, on a line of its own, and nothing after it) */
+        if (forth_bye(f)) {   /* (said, on a line of its own; then the program's end - or, a chip's, the session's) */
             printf("%sbye\n", forth_fresh_line(f));
-            fflush(stdout);
-            break;
+            if (!forth_console_session()) {
+                fflush(stdout);
+                break;
+            }
+            f->bye = 0;   /* (as a repl session's bye: the program goes on, the prompt waits for the next line) */
+            printf("%c", FORTH_CONSOLE_END);
+            prompt(f);
+            continue;
         }
         printf("%s%s\n", forth_fresh_line(f), failed ? "error" : forth_compiling(f) ? "compiling" : "ok");
         if (!forth_compiling(f)) {

@@ -929,3 +929,4 @@ intptr_t forth_espnow_open(long channel, int *plain, char *why) {
 
 /* ---- the console's lines, for the tool's prompt: the terminal shows and edits what is typed ---- */
 int forth_console_line(char *line, size_t n) { return fgets(line, (int)n, stdin) != NULL; }
+int forth_console_session(void) { return 0; }   /* (bye ends the program: a desktop's console is its own) */

@@ -224,6 +224,7 @@ static size_t console_back(char *line, size_t len) {   /* the last character tak
     console_say("\b \b");
     return len - 1;
 }
+int forth_console_session(void) { return 1; }   /* (bye ends the session: the program goes on, its prompt waiting) */
 int forth_console_line(char *line, size_t n) {
     static int after_cr;   /* (the last line ended with a CR: an LF right after it is the same line's end) */
     size_t len = 0;
