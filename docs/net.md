@@ -158,6 +158,13 @@ end-behaviour
   that speed: eight bits, no parity, one stop bit, no flow control; what came before it was opened let go. A speed
   the system hasn't (Linux: 1200 to 4000000, the usual ones), a path that is no serial port: an error saying so. A
   port unplugged is `net-closed`.
+- `espnow-open ( channel -- conn )`: an ESP32's ESP-NOW radio on that Wi-Fi channel (1 to 14; ESP-IDF's build, a
+  chip with Wi-Fi of its own - docs/small-devices.md; an error anywhere else). Each packet heard comes as a byte of
+  its length, then its bytes; written so (250 bytes at most), one is sent to every radio in reach. A channel that
+  would not be set (an access point's holds the radio) is an error, not a radio quietly on another one. One
+  connection at a time; the radio and its socket are the chip's and stay when the connection is let go (its actor
+  gone, `net-close`), so a later `espnow-open` opens it again - what it heard while nothing listened comes then.
+  `mesh.link` (docs/mesh.md) makes a radio's actor of it.
 - `terminal-open ( -- conn )`: the program's terminal (Linux: `/dev/tty`; Windows: the console), raw - each key's
   bytes as they come, no echo, no line kept, Ctrl-C a byte (3) like any other; an arrow's are its escape sequence
   (`ESC [ A`). What is written to it is shown, a new line written as one (`\n`: no `\r` needed); ANSI's sequences

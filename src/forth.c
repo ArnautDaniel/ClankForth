@@ -24,8 +24,12 @@ Float forth_fpop(Forth *f) { return float_pop(f); }
 /* ---- output and errors ---- */
 
 void forth_type(Forth *f, const char *s, size_t n) {
+    if (n > 0) {
+        f->line_open = s[n - 1] != '\n';
+    }
     f->out(f->out_ctx, s, n);
 }
+const char *forth_fresh_line(const Forth *f) { return f->line_open ? "\n" : ""; }
 
 #define PRINTF_SHORT_BYTES 512   /* text this long is written where it is; longer, in a block malloc'd for it */
 void forth_printf(Forth *f, const char *fmt, ...) {
@@ -260,7 +264,7 @@ _Noreturn void forth_error(Forth *f, const char *fmt, ...) {
             }
             snprintf(f->said, sizeof(f->said), "%s", f->error);
             f->repeats = 0;
-            forth_printf(f, "\n%s\n", line);
+            forth_printf(f, "%s%s\n", forth_fresh_line(f), line);
             if (f->error_chain[0]) {
                 forth_printf(f, "  in %s\n", f->error_chain);
             }
@@ -5823,7 +5827,8 @@ void forth_tasks_go_on(Forth *f) {
     }
     for (t = f->tasks; t != NULL; t = t->next) {
         if (forth_task_waits_frames(t) && !t->held && !t->running) {
-            forth_printf(f, "\nerror: wait: " FORTH_NO_FRAMES "\ntask %d (%s) stopped by the error\n", t->id, t->name);
+            forth_printf(f, "%serror: wait: " FORTH_NO_FRAMES "\ntask %d (%s) stopped by the error\n", forth_fresh_line(f),
+                         t->id, t->name);
             f->errors++;
             forth_regions_unwind(f, t, 0);
             t->state = TASK_DONE;   /* (let go with the rest that are done, below) */

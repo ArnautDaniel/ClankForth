@@ -9,7 +9,7 @@ within it - `basis/checksums/sha1/sha1.fs` is the vocabulary `checksums.sha1`. `
 | `json` | JSON read and written; a value's fields of the kind wanted | below |
 | `html`, `html.templates` | HTML written as Forth, or as templates compiled into words; escaping | docs/html.md |
 | `base64` | base64 both ways | below |
-| `mesh`, `mesh.keys`, `mesh.air` | a flock's mesh over slow radios: events flooded hop by hop, sealed with one key, a drone down shut out; kits of keys; an air made up for tests | docs/mesh.md |
+| `mesh`, `mesh.keys`, `mesh.radio`, `mesh.link`, `mesh.air` | a flock's mesh over slow radios: events flooded hop by hop, sealed with one key, a drone down shut out; kits of keys; a radio's two messages; a radio over ESP-NOW, a serial port or a socket; an air made up for tests | docs/mesh.md |
 | `protobuf` | Protocol Buffers' wire format without a schema: a message's fields as a map, fields written onto bytes | docs/protobuf.md |
 | `checksums`, `checksums.sha1`, `checksums.crc32` | hex, SHA-1, CRC-32 | below |
 | `compression` (built in, C; zlib's work) | DEFLATE both ways, gzip - what HTTP's pages and WebSockets' messages go in | below |

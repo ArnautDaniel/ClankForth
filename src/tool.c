@@ -18,7 +18,7 @@
 
 #define LINE_MAX_BYTES 1024
 #define PATH_MAX_BYTES 1024
-#define STATUS_MAX_BYTES 512   /* a prompt's line after one run: " ok root <2> 1 2" */
+#define STATUS_MAX_BYTES 512   /* the prompt: "root#0 <2> 1 2" */
 
 static int sStatus;
 
@@ -27,22 +27,39 @@ static void p_exit_status(Forth *f, Word *w) {   /* ( n -- ) the tool's exit sta
     sStatus = (int)forth_pop(f);
 }
 
+/* the prompt, what is typed going on after it: the actor the lines run as - root, or `attach`'s - and its stack,
+ * as .s has it ("root#0 <2> 1 2") */
+static void prompt(Forth *f) {
+    char status[STATUS_MAX_BYTES];
+
+    forth_prompt_status(f, forth_task(f), status, sizeof(status));
+    printf("%s ", status);
+    fflush(stdout);
+}
+
+/* Each line typed is run, and answered on a line of its own - ok, error (said above it; the stack emptied), or
+ * compiling (a definition open: the next line goes on with it) - then the prompt again, but in a definition.
+ * `bye` is answered bye, and the prompt ends: the program with it. */
 static void repl(Forth *f) {
     char line[LINE_MAX_BYTES];
 
     (void)forth_prompt_actor(f);   /* (the prompt is an actor: its own, root, till it attaches to another) */
+    prompt(f);
     while (!forth_bye(f) && forth_console_line(line, sizeof(line))) {
-        int failed = forth_eval(f, line, strlen(line), "input") != 0;
-        char status[STATUS_MAX_BYTES];   /* (the actor its lines run as - root, or `attach`'s - and its stack, as .s
-                                          * has it) */
+        int failed;
 
-        forth_prompt_status(f, forth_task(f), status, sizeof(status));
-        if (failed) {   /* (said above; its stack emptied) */
-            printf(" error %s\n", status);
-        } else if (forth_compiling(f)) {   /* (a definition open: the next line goes on with it) */
-            printf(" compiling\n");
+        f->line_open = 0;   /* (the line typed ended with its newline) */
+        failed = forth_eval(f, line, strlen(line), "input") != 0;
+        if (forth_bye(f)) {   /* (the program's end: said, on a line of its own, and nothing after it) */
+            printf("%sbye\n", forth_fresh_line(f));
+            fflush(stdout);
+            break;
+        }
+        printf("%s%s\n", forth_fresh_line(f), failed ? "error" : forth_compiling(f) ? "compiling" : "ok");
+        if (!forth_compiling(f)) {
+            prompt(f);
         } else {
-            printf(" ok %s\n", status);
+            fflush(stdout);
         }
     }
 }

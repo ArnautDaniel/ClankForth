@@ -13,8 +13,12 @@ CONFIG_SPIRAM_USE_MALLOC=y
 # need, and the emulated ESP32 stopped at its second node
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
 # ESP-IDF 5.5 builds for chip revision 3.1 and later unless told otherwise: an image for those doesn't start on an
-# earlier chip. `esptool.py chip_id` says a board's revision; for one before 3.0, uncomment:
-# CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+# earlier chip. `esptool.py chip_id` says a board's revision: the FireBeetle 2 ESP32-P4s here are v1.3, so this builds
+# for those before 3.0 (for a board of 3.0 or later, comment it out)
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+# the prompt on the chip's own USB port (USB serial/JTAG: Espressif's 303a:1001, /dev/ttyACM0) - the FireBeetle's
+# JTAG port; ESP-IDF's default puts it on UART0, the USB port then a second console that only shows what is printed
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # lwIP's sockets, 10 unless told: each Forth with the net vocabulary (the program's, and each node it starts) keeps
 # two to be woken by, the rest are the program's connections
 CONFIG_LWIP_MAX_SOCKETS=16

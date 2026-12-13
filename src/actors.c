@@ -868,7 +868,7 @@ static void handler_stopped(Forth *f, int id) {
 
     f->error_chain[0] = 0;
     f->errors++;
-    forth_printf(f, "\nerror: %s\n  (in %s's `on %s`, behaviour %s)\n", f->error, a->name, K->kinds[a->kind]->name,
+    forth_printf(f, "%serror: %s\n  (in %s's `on %s`, behaviour %s)\n", forth_fresh_line(f), f->error, a->name, K->kinds[a->kind]->name,
                  a->beh->name);
     a->task->state = TASK_DONE;
     forth_regions_unwind(f, a->task, 0);

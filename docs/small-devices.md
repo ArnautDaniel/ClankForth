@@ -62,12 +62,22 @@ cd esp-idf/example
 idf.py build flash monitor                 # (sdkconfig.defaults: an ESP32-P4, 32 MB of PSRAM, 16 MB of flash)
 ```
 
+The defaults are a FireBeetle 2 ESP32-P4's: a chip of revision 1.3 (`esptool.py chip_id` says a board's - one of
+3.0 or later wants `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` taken out), the prompt on the chip's own USB port (its USB
+serial/JTAG: `/dev/ttyACM0`, the board's JTAG socket). A board whose console is a USB-to-serial chip on UART0 takes
+`CONFIG_ESP_CONSOLE_UART_DEFAULT=y` instead. Before flashing a board for the first time, `esptool.py read_flash 0
+0x1000000 factory.bin` keeps what it came with (16 MB: some three minutes), and `write_flash 0 factory.bin` puts
+it back.
+
 A project of your own names the component's folder (`set(EXTRA_COMPONENT_DIRS .../ClankForth/esp-idf/components)`)
 and its `main` `REQUIRES clankforth`; `esp-idf/example/main/main.c` is the whole of a host.
 
-**Where this stands.** The image builds for the ESP32-P4 (RISC-V, 32-bit pointers, 64-bit cells: 830 KB of
-flash) and CI builds it for every change. It has **not run on a board yet**. There is no emulator of the P4; what
-has run is the same component on two chips QEMU does emulate:
+**Where this stands.** The image builds for the ESP32-P4 (RISC-V, 32-bit pointers, 64-bit cells: 820 KB of
+flash) and CI builds it for every change. **It runs on a board**: a FireBeetle 2 ESP32-P4 (chip revision 1.3, two
+cores at 360 MHz, 32 MB of PSRAM found and tested at 200 MHz) starts, mounts its files, and answers at the prompt
+over USB - arithmetic, definitions, an actor spawned and sent a message, a second node started (`cores`: 2), the
+objects back to none. No suite has run on it yet. There is no emulator of the P4; before the board, what ran was
+the same component on two chips QEMU does emulate:
 
 - an ESP32-C3 (RISC-V, as the P4): it starts, loads the prelude and computes - 64-bit arithmetic, the double-cell
   words, floats, definitions. Its 220 KB of memory holds no more: no objects, no actors.
@@ -93,6 +103,14 @@ the worker pool, the `system` vocabulary (files: the flash's), the `net` vocabul
 A serial port there is one of the chip's UARTs: `s" uart1" 115200 serial-open` (its pins as the board's program set
 them, or the chip's own for it), or `s" uart1:4,5" 115200 serial-open` - its TX pin and its RX pin, by their GPIO
 numbers. The rest is as on a desktop: its bytes are `net-received`, `net-write` sends (docs/net.md, Devices).
+
+**ESP-NOW** (`espnow-open ( channel -- conn )`: the chip's Wi-Fi radio, packets of 250 bytes to every chip in
+reach, each a frame on the connection - a byte of its length, then its bytes; `mesh.link` makes a radio's actor of
+it, docs/mesh.md) is in where the chip has Wi-Fi of its own (`CLANKFORTH_ESPNOW`, ON but for an ESP32-P4 or -H2). A
+P4's radio is another chip's, through Espressif's esp_hosted, which has no ESP-NOW (3.1.0): `-D
+CLANKFORTH_ESPNOW=ON` there does not link. A channel that would not be set is an error, not a radio on
+another one; the radio stays the chip's when its connection is let go, and opens again (docs/net.md). Not run
+on a chip yet: built for an ESP32-C6.
 
 What is not:
 
@@ -120,11 +138,16 @@ A Forth with actors and `net`, its prelude loaded and its first object made, is 
 actor is 600 bytes and what its state takes, 11 KB more while a handler of its waits (`await`, `sleep-ms`: the
 task it waits in).
 
-**The console.** A chip's console is a UART: nothing on it shows what is typed or takes a key back, as a desktop's
+**The console.** A chip's console is a UART, or its USB serial/JTAG port: nothing on it shows what is typed or takes a key back, as a desktop's
 terminal does. The prompt there does it itself (`port.c`'s `forth_console_line`): each key shown as it comes,
 backspace or delete taking the last character back, `^U` the whole line, `^C` letting the line go. Cursor keys are
 passed over - no editing in a line's middle. A terminal program's own local echo is to be off, or every key shows
-twice.
+twice (`python -m serial.tools.miniterm --eol CRLF /dev/ttyACM0 115200`, from ESP-IDF's Python: its `--eol CR`
+shows each line's end twice).
+
+**`bye`** ends the program, as on a desktop: the example's `main.c` lets what was printed last reach the host, then
+puts the chip in deep sleep with nothing set to wake it. Asleep, its USB serial/JTAG port is off - the host sees the
+device go, and a terminal on it is let go. The reset button (or unplugging it) starts the program again.
 
 What a host on a chip must do, which a desktop does for it (`main.c` does each):
 
@@ -142,7 +165,9 @@ What a host on a chip must do, which a desktop does for it (`main.c` does each):
   Wi-Fi itself (joining a network) is the host's to start, as in any ESP-IDF program.
 - **Memory.** `forth_new`'s dictionary, the objects and the actors come from malloc: with PSRAM, malloc's is the
   PSRAM (`CONFIG_SPIRAM_USE_MALLOC`).
-- **The console.** A read of stdin waits for a line only through the UART's driver (`uart_vfs_dev_use_driver`).
+- **The console.** A read of stdin waits for a line only through the console's driver: the UART's
+  (`uart_vfs_dev_use_driver`), or the USB serial/JTAG port's (`usb_serial_jtag_driver_install`,
+  `usb_serial_jtag_vfs_use_driver`) - `esp-idf/example/main/main.c` installs whichever the console is.
 - **Thread-local memory is on every task's stack** there - ClankForth's is under 100 bytes for that reason; a host's
   own `_Thread_local` buffers cost every task of the system their size.
 

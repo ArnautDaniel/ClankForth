@@ -348,8 +348,8 @@ a long-running world leaked whatever wasn't disposed. Now a handler runs in a sc
 
 | | |
 |---|---|
-| `forth_compiling(f)` | inside a definition? (a prompt says ` ok` only outside one) |
-| `forth_prompt_status(f, forth_task(f), buf, n)` (actors.h) | what the tool's prompt says after ` ok `: the actor its lines run as and the stack - `root <2> 1 2`, `room#42 <0>` attached. `forth_stack_text(f, t, buf, n)` is the stack's part alone, for a host without actors |
+| `forth_compiling(f)` | inside a definition? (a prompt says `ok` only outside one) |
+| `forth_prompt_status(f, forth_task(f), buf, n)` (actors.h) | the tool's prompt (what is typed goes on after it; a repl session's last line has it after `ok`): the actor its lines run as and the stack - `root <2> 1 2`, `room#42 <0>` attached. `forth_stack_text(f, t, buf, n)` is the stack's part alone, for a host without actors |
 | `forth_bye(f)` | `bye` was run: the host should stop (the text being read as it was said - a file, `forth_eval`'s - is read no further; text evaluated after it runs) |
 | `forth_task(f)` | the task running now: its stacks (`sp` items on `ds`, `fp` on `fs`) |
 | `forth_current(f)` | the vocabulary definitions go to (`forth_set_current` sets it) |

@@ -131,6 +131,8 @@ static void share_forget(int entry);
 #define MS_PER_S 1000LL
 #define PEER_BYTES 64                   /* "address:port" */
 #define HOST_BYTES 256                  /* a host's name, at most */
+#define ESPNOW_CHANNEL_FIRST 1          /* the 2.4 GHz band's Wi-Fi channels: espnow-open's */
+#define ESPNOW_CHANNEL_LAST 14
 #define V4_IN_V6_AT 12                  /* an IPv4-mapped IPv6 address: its IPv4 address from this byte */
 #define TLS_ERROR_BYTES 256             /* OpenSSL's reason, said in an error */
 #define IN_MAX_DEFAULT ((size_t)64 << 20)    /* what has come and not been taken, at most: past it, not read on */
@@ -200,6 +202,7 @@ typedef struct Conn {
     int tls_client;     /* tls-connect's: net-connected told once the handshake is done */
     size_t record_max;  /* tls-record-max!: a TLS record's bytes at most (0: OpenSSL's own, 16 KB) */
     int plain;          /* a device's descriptor, read and written - no socket (Linux's serial port, terminal) */
+    int espnow;         /* an ESP32's radio (espnow-open): its socket is the radio's own - not closed with it */
     int terminal;       /* terminal-open's: the terminal put back as it is let go */
     ForthProgram *program;   /* program-open's: ended as the connection is let go (if it hasn't) */
 } Conn;
@@ -520,6 +523,7 @@ static int conn_new(Forth *f, Sock s, int state, int owner) {
     c->tls_ready = c->tls_want_write = c->tls_client = 0;
     c->record_max = 0;
     c->plain = c->terminal = 0;
+    c->espnow = 0;
     c->program = NULL;
     return slot;
 }
@@ -570,7 +574,8 @@ static void conn_free(Forth *f, Conn *c) {
         c->terminal = 0;
         N->terminal = -1;
     }
-    if (c->sock != BAD_SOCK) {
+    if (c->sock != BAD_SOCK && !c->espnow) {   /* (an ESP-NOW radio's socket is its own: espnow.c keeps it, and
+                                                  *  hands it to the connection opened next - the radio outlasts it) */
 #ifndef _WIN32
         if (c->plain) {
             close(c->sock);
@@ -1129,6 +1134,48 @@ static void p_serial_open(Forth *f, Word *w) {
     forth_push(f, conn_handle(N, device_conn(f, h, plain, me, name)));
 }
 
+/* is the chip's radio some connection's now? (one at a time: two would share its socket, each taking the
+ * packets the other should have had) */
+static int espnow_busy(Forth *f) {
+    int i;
+
+    for (i = 0; i < N->nconns; i++) {
+        if (N->conns[i].state != CONN_FREE && N->conns[i].espnow) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* espnow-open ( channel -- conn ) an ESP32's ESP-NOW radio on that Wi-Fi channel (1 to 14), this actor's as a
+ * connection is: what it hears comes as net-received - each packet a byte of its length, then its bytes - and what
+ * is written so (net-write: a length, then as many bytes, 250 at most) is sent to every radio in reach. One
+ * connection at a time; the radio and its socket are the chip's and stay when the connection is let go (its actor
+ * gone, net-close), so a later espnow-open opens it again - what it heard while nothing listened comes then. A
+ * channel that would not be set is an error, not a radio quietly on another one. An error where there is none (a
+ * desktop; a chip's build without it) */
+static void p_espnow_open(Forth *f, Word *w) {
+    Cell channel = forth_pop(f);
+    int me = self_actor(f, "espnow-open"), plain = 0, slot;
+    char why[FORTH_DEVICE_WHY];
+    intptr_t h;
+
+    (void)w;
+    if (channel < ESPNOW_CHANNEL_FIRST || channel > ESPNOW_CHANNEL_LAST) {
+        forth_error(f, "espnow-open: a Wi-Fi channel is %d to %d (given %ld)", ESPNOW_CHANNEL_FIRST,
+                    ESPNOW_CHANNEL_LAST, (long)channel);
+    }
+    if (espnow_busy(f)) {
+        forth_error(f, "espnow-open: the radio is open already (one connection at a time)");
+    }
+    if ((h = forth_espnow_open((long)channel, &plain, why)) < 0) {
+        forth_error(f, "espnow-open: %s", why);
+    }
+    slot = device_conn(f, h, plain, me, "espnow");
+    N->conns[slot].espnow = 1;   /* (its socket is the radio's: let go with the connection, not closed) */
+    forth_push(f, conn_handle(N, slot));
+}
+
 static void wake_loop(void *ctx);   /* (wake_up, by whatever the platform's) */
 
 /* terminal-open ( -- conn ) the program's terminal, raw - each key's bytes as they come (an arrow's: ESC [ A), what
@@ -1355,7 +1402,8 @@ static void p_net_consume(Forth *f, Word *w) {   /* net-consume ( n conn -- ) th
  * till the other end closes too - closed at once with bytes unread, the system would send a reset, and the other end
  * could lose the answer before it (a 413 sent before the body, a 503 before the request) */
 static void conn_linger(Forth *f, Conn *c) {
-    if (c->state != CONN_OPEN || c->ended || c->lingering || c->sock == BAD_SOCK || c->repl != REPL_NONE || c->plain) {
+    if (c->state != CONN_OPEN || c->ended || c->lingering || c->sock == BAD_SOCK || c->repl != REPL_NONE || c->plain ||
+        c->espnow) {   /* (an ESP-NOW radio's socket is not shut: its connection is let go, the radio stays) */
         conn_free(f, c);
         return;
     }
@@ -1418,6 +1466,9 @@ static void p_net_shut(Forth *f, Word *w) {
     (void)w;
     if (c->ssl != NULL) {
         forth_error(f, "net-shut: not a TLS connection's (its sending ends as it closes: net-close)");
+    }
+    if (c->espnow) {
+        forth_error(f, "net-shut: not an ESP-NOW connection's (its socket is the radio's: net-close lets it go)");
     }
     if (c->state == CONN_LISTENER || c->ended || c->closing || c->shut_out) {
         return;
@@ -3020,7 +3071,7 @@ void forth_net(Forth *f) {
         {"tls-connect", p_tls_connect, "( host n port -- conn )"}, {"tls-ca!", p_tls_ca, "( path n -- )"},
         {"tls-connect-as", p_tls_connect_as, "( host n port name n alpn n -- conn )"},
         {"tls-record-max!", p_tls_record_max, "( n conn -- )"},
-        {"serial-open", p_serial_open, "( path n baud -- conn )"}, {"terminal-open", p_terminal_open, "( -- conn )"},
+        {"serial-open", p_serial_open, "( path n baud -- conn )"}, {"espnow-open", p_espnow_open, "( channel -- conn )"}, {"terminal-open", p_terminal_open, "( -- conn )"},
         {"terminal-size", p_terminal_size, "( -- rows cols )"}, {"terminal?", p_terminal_p, "( -- flag )"},
         {"program-open", p_program_open, "( command n -- conn )"}, {"program-kill", p_program_kill, "( conn -- )"},
     };
