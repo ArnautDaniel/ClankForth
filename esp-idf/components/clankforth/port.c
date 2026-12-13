@@ -156,6 +156,14 @@ intptr_t forth_serial_open(const char *path, long baud, int *plain, char *why) {
     *plain = 1;
     return fd;
 }
+#ifndef FORTH_ESPNOW   /* (CLANKFORTH_ESPNOW=OFF: a chip with no Wi-Fi of its own - espnow.c is the one that opens it) */
+intptr_t forth_espnow_open(long channel, int *plain, char *why) {
+    (void)channel;
+    (void)plain;
+    snprintf(why, FORTH_DEVICE_WHY, "ESP-NOW is not in this build (CLANKFORTH_ESPNOW=OFF: docs/small-devices.md)");
+    return -1;
+}
+#endif
 int forth_terminal_present(void) { return 0; }
 intptr_t forth_terminal_open(int *plain, void (*wake)(void *ctx), void *ctx, char *why) {
     (void)plain;

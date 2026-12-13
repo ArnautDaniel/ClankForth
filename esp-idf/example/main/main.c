@@ -1,12 +1,15 @@
 /* ClankForth on the board: /files/main.fs run as it starts (the flash's files: esp-idf/example/files), then its
  * prompt on the console (the tool, src/tool.c: lines read from stdin, what they print on stdout) - idf.py monitor is
- * the terminal. */
+ * the terminal. `bye` ends it: the chip sleeps till its reset button. */
 #include "actors.h"
 #include "forth.h"
 
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
 #include "esp_netif.h"
+#include "esp_sleep.h"
 #include "esp_pthread.h"
 #include "esp_vfs_fat.h"
 #include "sdkconfig.h"
@@ -27,6 +30,8 @@
 #define FILES "/files"           /* where the flash's files are (the partition `files`: partitions.csv) */
 #define FILES_OPEN_MAX 8
 #define CONSOLE_RX_BYTES 1024   /* the console's driver: what is typed, kept till it is read */
+#define CONSOLE_TX_BYTES 1024   /* ... and what is printed, kept till the host takes it (the USB port's driver) */
+#define LAST_WORDS_MS 500       /* at the end: this long at most for what was printed last to reach the host */
 
 static void bind(Forth *f) {
     forth_actors(f, 0);
@@ -57,10 +62,15 @@ void app_main(void) {
     wl_handle_t wl;
     pthread_t thread;
 
-#ifdef CONFIG_ESP_CONSOLE_UART
-    /* (a read of stdin waits for a line only through the UART's driver: without it, it returns at once) */
+    /* (a read of stdin waits for a line only through the console's driver: without it, it returns at once) */
+#if defined(CONFIG_ESP_CONSOLE_UART)
     uart_driver_install(CONFIG_ESP_CONSOLE_UART_NUM, CONSOLE_RX_BYTES, 0, 0, NULL, 0);
     uart_vfs_dev_use_driver(CONFIG_ESP_CONSOLE_UART_NUM);
+#elif defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
+    /* (the chip's own USB port, a board's only one on some - a FireBeetle 2 ESP32-P4's) */
+    usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = CONSOLE_RX_BYTES, .tx_buffer_size = CONSOLE_TX_BYTES};
+    usb_serial_jtag_driver_install(&usb);
+    usb_serial_jtag_vfs_use_driver();
 #endif
     esp_netif_init();   /* (lwIP started: forth_net's sockets are its - its own loop is woken through two of them) */
     if (esp_vfs_fat_spiflash_mount_rw_wl(FILES, "files", &mount, &wl) != ESP_OK) {
@@ -77,4 +87,14 @@ void app_main(void) {
         return;
     }
     pthread_join(thread, NULL);
+    /* The program has ended (`bye`): what it said last sent, then the chip asleep for good - nothing wakes it but its
+     * reset button, which starts the program again. Asleep, its USB port is off: the host sees it go, and a terminal
+     * on it is let go, as one on a program that has exited. */
+    fflush(stdout);
+#if defined(CONFIG_ESP_CONSOLE_UART)
+    uart_wait_tx_done(CONFIG_ESP_CONSOLE_UART_NUM, pdMS_TO_TICKS(LAST_WORDS_MS));
+#elif defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
+    usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(LAST_WORDS_MS));
+#endif
+    esp_deep_sleep_start();
 }

@@ -4,7 +4,7 @@
 \   n air send air-loss          n packets of a hundred are lost, by chance
 \ What an actor sends it by `radio-send` is heard (`radio-heard`) by each actor joined to it, but those lost.
 IN: mesh.air
-USING: actors mesh ;
+USING: actors mesh.radio ;
 
 message air-join ( a b -- )
 message air-part ( a b -- )

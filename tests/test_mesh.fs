@@ -1,6 +1,6 @@
 \ mesh (basis/mesh): a flock's packets over a made-up air - flooded, sealed, a drone down shut out
 IN: test-mesh
-USING: tester actors net system crypto mesh mesh.keys mesh.air ;
+USING: tester actors net system crypto mesh mesh.keys mesh.radio mesh.air ;
 
 10 to relay-wait-ms  40 to sure-wait-ms  200 to sure-wait-most-ms  20 to ask-wait-ms
 

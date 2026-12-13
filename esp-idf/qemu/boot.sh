@@ -26,9 +26,10 @@ idf.py -C "$example" -B "$build" -D SDKCONFIG="$build/sdkconfig" -D IDF_TARGET=e
 } | timeout "$seconds" qemu-system-xtensa -nographic -machine esp32 -m 4M -no-reboot -monitor none -serial stdio \
     -drive "file=$build/flash.bin,if=mtd,format=raw" > "$build/run.log" 2>&1 || true
 sed -n '/ClankForth /,$p' "$build/run.log"
-# what was typed was shown as it came (the console's own echo), the key taken back with it; main.fs ran, the prompt answered with its actor and its stack, a file of the flash was found, an actor was spawned,
-# attached to and messaged
-grep -aq 'on the chip - /files/main.fs' "$build/run.log" && grep -aq '^1 2 +x' "$build/run.log" \
-    && grep -aq '^detach' "$build/run.log" && grep -aq ' ok root#[0-9]* <1> 3' "$build/run.log" \
-    && grep -aq '^-1 *$\|-1  ok' "$build/run.log" && grep -aq 'pinged' "$build/run.log" \
-    && grep -aq ' ok room#[0-9]* <0>' "$build/run.log"
+# what was typed was shown as it came (the console's own echo) after the prompt, the key taken back with it; main.fs
+# ran, each line was answered ok on a line of its own, the prompt said its actor and its stack, a file of the flash
+# was found, an actor was spawned, attached to and messaged
+grep -aq 'on the chip - /files/main.fs' "$build/run.log" && grep -aq '^root#[0-9]* <0> 1 2 +x' "$build/run.log" \
+    && grep -aq '^room#[0-9]* <0> detach' "$build/run.log" && grep -aq '^ok' "$build/run.log" \
+    && grep -aq '^root#[0-9]* <1> 3' "$build/run.log" \
+    && grep -aq '^-1 ' "$build/run.log" && grep -aq 'pinged' "$build/run.log"

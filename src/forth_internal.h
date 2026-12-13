@@ -207,6 +207,8 @@ struct Forth {
 
     OutputFn out;
     void *out_ctx;
+    int line_open;          /* what was written last ended mid-line (forth_type's) - a message begins with a newline
+                             * only then; the tool's prompt clears it as a typed line ends */
     char numbuf[128];
 
     /* the definition being compiled: its stack comment(s), as `;` checks its code against them */
@@ -516,10 +518,18 @@ void forth_frames_words(Forth *f, const ForthPrim *prims, size_t n);   /* words 
 #define FORTH_DEVICE_WHY 256
 typedef struct ForthProgram ForthProgram;
 intptr_t forth_serial_open(const char *path, long baud, int *plain, char *why);
+/* ESP-NOW (an ESP32's radio: packets of 250 bytes at most, to every radio in reach on that Wi-Fi channel, no access
+ * point) as a stream: each packet heard its length in a byte, then its bytes; written so, a packet is sent. The
+ * radio and its socket stay the chip's when the connection is let go: called again, it gives the same socket (one
+ * connection at a time is net.c's to say). A chip's alone (the component's espnow.c): -1 and why, anywhere else */
+intptr_t forth_espnow_open(long channel, int *plain, char *why);
 /* a line typed at the console, for the tool's prompt: in line (n bytes: its newline and its 0 too); 0 at the
  * console's end. A desktop's terminal shows and edits what is typed: fgets (devices.c). A chip's console is a UART
  * that does neither: port.c's shows each key as it comes and takes the last back */
 int forth_console_line(char *line, size_t n);
+/* forth.c: a newline if what was written last ended mid-line, else nothing - what a message that must begin a line
+ * of its own (an error's) begins with */
+const char *forth_fresh_line(const Forth *f);
 int forth_terminal_present(void);
 intptr_t forth_terminal_open(int *plain, void (*wake)(void *ctx), void *ctx, char *why);
 void forth_terminal_closed(void);     /* (its connection let go: the terminal as it was) */

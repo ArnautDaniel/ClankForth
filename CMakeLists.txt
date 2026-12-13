@@ -167,9 +167,15 @@ if(CLANKFORTH_TESTS)
         add_test(NAME terminal_check COMMAND ${CLANKFORTH_PYTHON3} "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminal/check.py"
                  $<TARGET_FILE:clankforth-tool> "${CMAKE_CURRENT_SOURCE_DIR}/tests/terminal/terminal.fs")
     endif()
-    if(UNIX)   # the prompt's line after each of its own: the actor it is (root: none attached) and its stack
-        add_test(NAME prompt_status COMMAND sh -c "printf '1 2\\n3 +\\n' | \"$1\"" sh $<TARGET_FILE:clankforth-tool>)
-        set_tests_properties(prompt_status PROPERTIES PASS_REGULAR_EXPRESSION " ok root#0 <2> 1 5")
+    if(UNIX)   # each line answered on a line of its own (ok - after output that ended mid-line too), then the
+               # prompt: the actor it is (root: none attached) and its stack, what is typed going on after it
+        add_test(NAME prompt_status COMMAND sh -c "printf '1 2\\n3 +\\n7 .\\n' | \"$1\"" sh $<TARGET_FILE:clankforth-tool>)
+        set_tests_properties(prompt_status PROPERTIES PASS_REGULAR_EXPRESSION
+                             "root#0 <0> ok\nroot#0 <2> 1 2 ok\nroot#0 <2> 1 5 7 \nok\nroot#0 <2> 1 5 ")
+        # `bye` answered so, on its line, and the program ends there: nothing after it run, no prompt left open
+        add_test(NAME prompt_bye COMMAND sh -c "printf '1 .\\nbye\\n2 .\\n' | \"$1\"" sh $<TARGET_FILE:clankforth-tool>)
+        set_tests_properties(prompt_bye PROPERTIES PASS_REGULAR_EXPRESSION "1 \nok\nroot#0 <0> bye\n$"
+                             FAIL_REGULAR_EXPRESSION "2 ")
     endif()
     add_test(NAME bye_mid_file COMMAND clankforth-tool "${CMAKE_CURRENT_SOURCE_DIR}/tests/bye_mid_file.fs")
     set_tests_properties(bye_mid_file PROPERTIES PASS_REGULAR_EXPRESSION "bye next" FAIL_REGULAR_EXPRESSION "after bye")

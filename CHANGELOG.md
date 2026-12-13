@@ -9,6 +9,26 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- The prompt: each line is answered on a line of its own - `ok`, `error` or `compiling` - then the prompt,
+  `root#0 <2> 1 2`, with what is typed going on after it (it was ` ok root#0 <2> 1 2` after the line's output). `bye`
+  is answered `bye` and ends there. An error's message begins with a newline only when a line is open (the core
+  notes it as it writes: `forth_fresh_line`), not a blank line after every line typed. A repl session's protocol
+  (`ok root#3 <0>` its last line) is as it was. On the ESP-IDF example `bye` puts the chip to sleep: its USB port
+  goes, and a terminal on it with it; the reset button starts it again.
+- ESP32-P4: run on a board for the first time - a FireBeetle 2 ESP32-P4 (chip revision 1.3, 32 MB of PSRAM) starts,
+  and its prompt, actors and nodes work over USB. The example's defaults are that board's now: built for chips before
+  revision 3.0, the console on the chip's USB serial/JTAG port (its driver installed by `main.c`, as the UART's is,
+  so the prompt can read). docs/small-devices.md says how to keep a board's factory flash first.
+- A radio for the mesh over a connection: `mesh.link` carries each packet as a frame (a byte of its length, then
+  its bytes) over an ESP32's ESP-NOW (`espnow-link`), a serial port (`serial-link`) or a socket (`socket-link`).
+  `espnow-open ( channel -- conn )` (net, ESP-IDF's build) is the chip's ESP-NOW radio as a connection: in where the
+  chip has Wi-Fi of its own (`CLANKFORTH_ESPNOW`; built for an ESP32-C6, run on none yet), an error elsewhere. Not
+  on an ESP32-P4 by itself: its radio is another chip's through esp_hosted, which has no ESP-NOW (docs/mesh.md).
+  A channel that would not be set is an error, not a radio quietly on an access point's; one connection has the
+  radio at a time; and the radio and its socket stay the chip's when the connection is let go (its actor gone,
+  `net-close`), so a later `espnow-open` opens it again - it was refused for the rest of the program before.
+  A link's `net-closed` for a connection gone before another was opened no longer drops the newer one.
+  `radio-send` and `radio-heard` are `mesh.radio`'s now: a program that names them says `USING: mesh.radio`.
 - A mesh for a flock: `mesh` carries events between up to 255 drones and a ground station over slow radios (LoRa
   in mind) - flooded hop by hop (a packet heard is said again unless a neighbour was heard first), every packet
   sealed with the flock's one key: 6 bytes of header and a 4-byte tag, so an event with a place is 19 bytes on the

@@ -919,5 +919,13 @@ intptr_t forth_program_open(const char *command, ForthProgram **out, void (*wake
 
 #endif
 
+/* ESP-NOW is an ESP32's radio: the ESP-IDF component's espnow.c opens it */
+intptr_t forth_espnow_open(long channel, int *plain, char *why) {
+    (void)channel;
+    (void)plain;
+    snprintf(why, FORTH_DEVICE_WHY, "ESP-NOW is an ESP32's radio (ClankForth built for ESP-IDF)");
+    return -1;
+}
+
 /* ---- the console's lines, for the tool's prompt: the terminal shows and edits what is typed ---- */
 int forth_console_line(char *line, size_t n) { return fgets(line, (int)n, stdin) != NULL; }

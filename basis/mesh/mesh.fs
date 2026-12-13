@@ -15,9 +15,10 @@
 \   out by every drone that hears of it: the key changes to one the drone can't work out (mesh.keys). The proof is
 \   passed on to whoever lacks it: a beacon carries two bytes that say which drones its sender knows down, and
 \   neighbours whose differ tell each other what they have.
-\ A radio is an actor that takes `radio-send` and gives `radio-heard` (mesh.air: one made up, for tests).
+\ A radio is an actor that takes `radio-send` and gives `radio-heard` (mesh.radio's messages) - mesh.air: one made
+\ up, for tests; mesh.link: one over ESP-NOW, a serial port or a socket.
 IN: mesh
-USING: actors system net crypto accessors mesh.keys ;
+USING: actors system net crypto accessors mesh.keys mesh.radio ;
 
 message mesh-start ( kit boot app radio -- )   \ boot: a count of this drone's starts, kept by its host (0 to 255)
 message mesh-say ( body event group -- )       \ an event (16 to 255) with its body (a string) to a group
@@ -32,8 +33,6 @@ message mesh-event ( body event source -- )    \ to the program's actor: what wa
 message mesh-revoked ( id -- )                 \ ... a drone is down
 message mesh-lost ( body event id -- )         \ ... a sure event given up (too many waiting)
 message mesh-boot ( boot -- )                  \ ... the count of starts went up (the counter wrapped): keep it
-message radio-send ( packet -- )               \ to a radio: these bytes on the air
-message radio-heard ( packet -- )              \ from a radio: these were heard
 
 0 constant beacon-event        \ the events the mesh keeps to itself: a beacon ...
 1 constant got-event           \ ... a sure event had

@@ -4,8 +4,9 @@
 packet of twenty bytes is tens of milliseconds of a shared air. It is small on purpose: every packet is flooded, one
 key seals them all, and nothing is said on the air to change that key.
 
-**Status.** Written and tested on a desk, over an air made up (`mesh.air`). No radio's actor yet (a BLE or LoRa one
-gives `radio-heard` and takes `radio-send`), and not in an ESP32's build, which has no `crypto` yet. How its pieces
+**Status.** Written and tested on a desk, over an air made up (`mesh.air`). One radio's actor: `mesh.link`, over a
+connection that frames packets - an ESP32's ESP-NOW, a serial port, a socket (below; built for an ESP32-C6, run on
+no chip yet). No LoRa or BLE one. The mesh itself is not in an ESP32's build, which has no `crypto` yet. How its pieces
 are put together has not been looked over by anyone whose trade is cryptography: have it done before lives or
 aircraft depend on it.
 
@@ -90,6 +91,36 @@ What this does not stop: until it is said down, a taken drone's kit reads everyt
 two taken drones have each other's exclusion keys, and can follow the key together; anyone can make the drones ask
 each other (at `ask-wait-ms`'s pace) by sending noise. The ground station is never down. Flash encryption and secure
 boot keep a kit from being read out of a chip.
+
+## A radio
+
+A radio is an actor that takes `radio-send ( packet -- )` and tells whoever listens `radio-heard ( packet -- )`
+(`mesh.radio` declares the two). `mesh.link` is one over a connection that carries each packet as a frame - a byte
+of its length (1 to 250), then its bytes:
+
+```forth
+USING: mesh.link ;
+6 node espnow-link                      \ an ESP32's ESP-NOW radio on Wi-Fi channel 6: every chip in reach hears
+" uart1:4,5" 115200 node serial-link    \ a radio module (or another chip) on a serial port, framing so
+" 10.0.0.2" 7000 node socket-link       \ a socket: two programs on a desk
+```
+
+`node` is who is told what is heard (`node link send link-to` names another: the mesh is given its radio as it is
+made, so make the link first with any listener, then the mesh, then tell the link). Nothing is sealed, acknowledged
+or said again by a link - that is the mesh's.
+
+**ESP-NOW** (`espnow-open ( channel -- conn )`, the `net` vocabulary's, ESP-IDF's build only): connectionless,
+broadcast, 250 bytes a packet, no access point. On a chip with Wi-Fi of its own (an ESP32-C6, -C3, -S3 ...) it is
+in by default. **An ESP32-P4 has no radio of its own**, and Espressif's hosted Wi-Fi (esp_hosted 3.1.0, through
+which a P4 uses the ESP32-C6 beside it) says of ESP-NOW "not implemented in hosted" - tried: the P4's image does not
+link with it. So on a P4 board ESP-NOW wants firmware of ours on the C6 that passes frames to the P4 (a
+`serial-link` on the P4's side, if the board wires a UART between them), or a radio of another kind.
+
+A channel that would not be set (an access point's holds the radio while the chip is joined to it) is an error:
+drones on other channels hear nothing, and nothing would be said of it. The radio is the chip's and stays when the
+link is let go - its actor gone, or `net-close` - so a link made again has it: `channel node link send
+link-espnow` (one connection at a time; what it heard while nothing listened comes to the next one). A link whose
+older connection ends after a newer one was opened keeps the newer one.
 
 ## An air made up
 
