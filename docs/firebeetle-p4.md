@@ -74,8 +74,13 @@ the board starts). Each write ends "Hash of data verified".
 ## 6. The prompt
 
 ```sh
-python -m serial.tools.miniterm --eol CRLF /dev/ttyACM0 115200      # (ESP-IDF's python has pyserial)
+python esp-idf/console.py                    # from the checkout's top; /dev/ttyACM0 unless another port is given
 ```
+
+`esp-idf/console.py` is a small terminal of the repository's (ESP-IDF's python has the pyserial it needs): keys go to
+the board as they are pressed, Ctrl-] quits, and when the board goes it says so and ends. pyserial's own miniterm
+works too - `python -m serial.tools.miniterm --eol CRLF /dev/ttyACM0 115200` - but ends with a traceback as the board
+goes, on a Linux kernel that forbids `TIOCSTI` (6.2 and later, by default).
 
 Press the board's reset button to see it start (the boot log, then `ClankForth 0.99.x on the chip - /files/main.fs`),
 or just press Enter. Then:
@@ -104,10 +109,10 @@ ok
 
 The prompt is the actor the lines run as and its stack (`root#0 <1> 5`); each line is answered `ok`, `error` (the
 message above it) or `compiling` (a definition not finished). Keys are shown by the board itself - a terminal's own
-local echo is to be off. Backspace takes a key back, `^U` the line, `^C` lets the line go. miniterm quits with `^]`.
+local echo is to be off. Backspace takes a key back, `^U` the line, `^C` lets the line go.
 
-**`bye`** ends the program: the board says `bye` and sleeps, its USB port goes, and miniterm is let go. The reset
-button, or unplugging it, starts it again.
+**`bye`** ends the program: the board says `bye` and sleeps, its USB port goes, and the console ends ("the board has
+gone"). The reset button, or unplugging it, starts it again.
 
 ## When something is off
 
@@ -116,7 +121,8 @@ button, or unplugging it, starts it again.
 | `Permission denied: '/dev/ttyACM0'` | not in `dialout` (step 1) |
 | no `/dev/ttyACM0` | the other socket (step 2); or the board is asleep after `bye` - press reset |
 | the boot log stops after `entry 0x...`, or says the image needs another chip revision | the revision setting (step 3) |
-| every line followed by a blank line | miniterm's `--eol CR`: use `--eol CRLF` |
+| every line followed by a blank line | miniterm's `--eol CR`: use `--eol CRLF` (or `esp-idf/console.py`) |
+| miniterm ends with a traceback (`TIOCSTI`, `Input/output error`) after `bye` | the board went, as it should; miniterm can't stop its keyboard thread on a newer kernel - harmless, or use `esp-idf/console.py` |
 | every key shown twice | the terminal's local echo: turn it off |
 | `esptool` can't connect ("No serial data received") | put the chip in its download mode by hand: hold the BOOT button, press and let go of reset, let go of BOOT; then flash again |
 | `idf.py: command not found` | `. ~/esp/esp-idf/export.sh` in this shell |
@@ -127,7 +133,8 @@ button, or unplugging it, starts it again.
   of step 4 before it, and say where it is.
 - The port is one program's at a time: close a script's connection before the person opens miniterm, and ask them
   to quit miniterm (`^]`) before flashing or scripting.
-- To type at the prompt from a script: ESP-IDF's python has pyserial; send each line ending in `\r`, and read until
-  the next prompt (`root#` or `room#` at a line's start). A reset from the script: RTS high, then low.
+- The person's terminal: `python esp-idf/console.py`. To type at the prompt from a script: ESP-IDF's python has
+  pyserial; send each line ending in `\r`, and read until the next prompt (`root#` or `room#` at a line's start). A
+  reset from the script: RTS high, then low.
 - After `bye` the board is gone until the person presses reset or plugs it in again - wait for `/dev/ttyACM0` to
   come back rather than retrying.

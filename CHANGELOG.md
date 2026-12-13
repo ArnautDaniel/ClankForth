@@ -12,6 +12,9 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 - docs/firebeetle-p4.md: a FireBeetle 2 ESP32-P4 from the box to ClankForth's prompt, step by step - ESP-IDF, which
   socket, the chip's revision, the factory flash kept, build and flash, a terminal, what goes wrong - and notes for an
   AI assistant doing it with someone. An in-tree build of the example leaves nothing for git (its sdkconfig ignored).
+- `esp-idf/console.py`: a terminal on a board's prompt - keys sent as pressed, Ctrl-] quits, and it ends cleanly
+  when the board goes (`bye` sleeps it, or it is unplugged). pyserial's miniterm crashes there on a Linux kernel that
+  forbids TIOCSTI.
 - The prompt: each line is answered on a line of its own - `ok`, `error` or `compiling` - then the prompt,
   `root#0 <2> 1 2`, with what is typed going on after it (it was ` ok root#0 <2> 1 2` after the line's output). `bye`
   is answered `bye` and ends there. An error's message begins with a newline only when a line is open (the core

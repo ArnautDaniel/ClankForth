@@ -145,12 +145,13 @@ task it waits in).
 terminal does. The prompt there does it itself (`port.c`'s `forth_console_line`): each key shown as it comes,
 backspace or delete taking the last character back, `^U` the whole line, `^C` letting the line go. Cursor keys are
 passed over - no editing in a line's middle. A terminal program's own local echo is to be off, or every key shows
-twice (`python -m serial.tools.miniterm --eol CRLF /dev/ttyACM0 115200`, from ESP-IDF's Python: its `--eol CR`
-shows each line's end twice).
+twice. `python esp-idf/console.py [port]` is a terminal that is right for it (ESP-IDF's Python has its pyserial):
+keys sent as pressed, Ctrl-] to quit, and it ends cleanly when the board goes (`bye`). pyserial's miniterm needs
+`--eol CRLF`, and on a newer Linux ends with a traceback as the board goes.
 
 **`bye`** ends the program, as on a desktop: the example's `main.c` lets what was printed last reach the host, then
 puts the chip in deep sleep with nothing set to wake it. Asleep, its USB serial/JTAG port is off - the host sees the
-device go, and a terminal on it is let go. The reset button (or unplugging it) starts the program again.
+device go, and a terminal on it is let go (`console.py` says "the board has gone" and ends). The reset button (or unplugging it) starts the program again.
 
 What a host on a chip must do, which a desktop does for it (`main.c` does each):
 
