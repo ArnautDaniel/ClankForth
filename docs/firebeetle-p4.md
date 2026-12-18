@@ -83,7 +83,7 @@ works too - `python -m serial.tools.miniterm --eol CRLF /dev/ttyACM0 115200` - b
 goes (reset, unplugged), on a Linux kernel that forbids `TIOCSTI` (6.2 and later, by default), and doesn't take
 `bye`'s end of session (it stays connected).
 
-Press the board's reset button to see it start (the boot log, then `ClankForth 0.99.x on the chip - /files/main.fs`),
+Press the board's reset button to see it start (the boot log, then `ClankForth 1.0.x on the chip - /files/main.fs`),
 or just press Enter. Then:
 
 ```

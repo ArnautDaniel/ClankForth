@@ -25,13 +25,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* the version of this API (CHANGELOG.md): before 1.0 the minor number goes up when a host must change something to
- * build or run with it (docs/hosts.md says what), the patch number for what needs nothing of a host. A host may test
+/* the version of this API (CHANGELOG.md): the major number goes up when a host must change something to build or
+ * run with it (docs/hosts.md says what), the minor for what is added, the patch for what is fixed. A host may test
  * it at compile time: #if CLANKFORTH_VERSION_NUMBER < 200 ... (CMakeLists.txt reads the version from here) */
-#define CLANKFORTH_VERSION_MAJOR 0
-#define CLANKFORTH_VERSION_MINOR 99
-#define CLANKFORTH_VERSION_PATCH 2
-#define CLANKFORTH_VERSION "0.99.2"
+#define CLANKFORTH_VERSION_MAJOR 1
+#define CLANKFORTH_VERSION_MINOR 0
+#define CLANKFORTH_VERSION_PATCH 0
+#define CLANKFORTH_VERSION "1.0.0"
 #define CLANKFORTH_VERSION_NUMBER                                                                                     \
     (CLANKFORTH_VERSION_MAJOR * 10000 + CLANKFORTH_VERSION_MINOR * 100 + CLANKFORTH_VERSION_PATCH)
 

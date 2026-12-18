@@ -179,8 +179,8 @@ A host's own tool (its tests, with its words) is `forth_tool_main(argc, argv, bi
 Pull requests here; then each host moves its submodule forward and runs its own tests (`tools/check-hosts.sh` runs
 the hosts checked out beside this repo against this checkout). `forth.h` is the API the hosts build against: a
 change to it says so in the pull request, so the hosts can adapt. CLAUDE.md has the rules. Versions are in
-[CHANGELOG.md](CHANGELOG.md): before 1.0 the minor number goes up when a host or an app must change something.
+[CHANGELOG.md](CHANGELOG.md): the major number goes up when a host or an app must change something (before 1.0 it was the minor).
 
 ## License
 
-GPL-3.0 (LICENSE), as its hosts.
+MIT (LICENSE). SQLite, in `third_party/sqlite`, is in the public domain.

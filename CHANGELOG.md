@@ -1,14 +1,18 @@
 # Changelog
 
 The version is `forth.h`'s (`CLANKFORTH_VERSION`, `CLANKFORTH_VERSION_NUMBER` for `#if`; `clankforth --version`,
-`clankforth-version` in Forth). Before 1.0 the minor number goes up when a host must change something to build or run
-with it - its entry says so, and [docs/hosts.md](docs/hosts.md) says how - and the patch number for what needs nothing
-of a host. A release is a commit that moves the version, tagged `vX.Y.Z`.
+`clankforth-version` in Forth). The major number goes up when a program or a host must change something to build or
+run with it - its entry says so, and [docs/hosts.md](docs/hosts.md) says how - the minor number for what is added,
+the patch number for what is fixed ([docs/stability.md](docs/stability.md)). Before 1.0 a minor release could break. A release is a commit that moves the version, tagged `vX.Y.Z`.
 
 Changes not yet released are listed under **Unreleased**; a release renames that heading to its version.
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-18
+
+- 1.0: from here only a major release breaks a program or a host (docs/stability.md).
+- The license is now MIT (it was GPL-3.0): LICENSE, README.
 - docs/firebeetle-p4.md: a FireBeetle 2 ESP32-P4 from the box to ClankForth's prompt, step by step - ESP-IDF, which
   socket, the chip's revision, the factory flash kept, build and flash, a terminal, what goes wrong - and notes for an
   AI assistant doing it with someone. An in-tree build of the example leaves nothing for git (its sdkconfig ignored).

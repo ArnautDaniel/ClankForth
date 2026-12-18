@@ -33,9 +33,9 @@ don't describe are the system's own: they change without notice.
 1. **In a minor release** (before 1.0; a major one after), never a patch release.
 2. **Said in CHANGELOG** - its line begins "**... - a breaking change**" - and **in docs/hosts.md** under a heading for
    the release, saying what a program or a host changes ("check", "rebuild", "change", with the words to look for).
-3. **Renamed, not removed, where it can be**: the old word kept for one minor release, marked `deprecated" use
+3. **Renamed, not removed, where it can be**: the old word kept for one minor release (from 1.0: till the next major), marked `deprecated" use
    new-word"` - each place a program compiles it is warned of, as it loads (a warning, never an error: a program
-   loaded under `strict!` loads on while it moves). The release after removes it.
+   loaded under `strict!` loads on while it moves). The release after removes it (from 1.0: the next major).
 4. **A warning where the change can be seen as code compiles**, rather than an error found only when the code runs:
    the stack checker's effects, a word that hides another (the core's, or one seen through `USING:`), `format`'s
    holes counted against a literal template, `deprecated"`.
