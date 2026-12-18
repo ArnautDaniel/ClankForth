@@ -9,6 +9,7 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- The license is now MIT (it was GPL-3.0): LICENSE, README.
 - docs/firebeetle-p4.md: a FireBeetle 2 ESP32-P4 from the box to ClankForth's prompt, step by step - ESP-IDF, which
   socket, the chip's revision, the factory flash kept, build and flash, a terminal, what goes wrong - and notes for an
   AI assistant doing it with someone. An in-tree build of the example leaves nothing for git (its sdkconfig ignored).

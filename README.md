@@ -183,4 +183,4 @@ change to it says so in the pull request, so the hosts can adapt. CLAUDE.md has 
 
 ## License
 
-GPL-3.0 (LICENSE), as its hosts.
+MIT (LICENSE). SQLite, in `third_party/sqlite`, is in the public domain.
