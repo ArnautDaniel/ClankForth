@@ -4,9 +4,10 @@ What a host (the program that embeds ClankForth: OpenHuey, OpenMizzurna, ClankMU
 and `src/actors.h` for the actor kernel. A `Forth` is a handle there. The system's state itself is
 `src/forth_internal.h`: the system's own files', changed without notice.
 
-The API has a version (`CLANKFORTH_VERSION` in `forth.h`; `forth_version()` the library's): before 1.0 its minor
-number goes up when a host must change something, and CHANGELOG.md says what, pointing here for how. A host that
-must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if CLANKFORTH_VERSION_NUMBER >= 300`).
+The API has a version (`CLANKFORTH_VERSION` in `forth.h`; `forth_version()` the library's): its major number goes up
+when a host must change something (before 1.0, its minor), and CHANGELOG.md says what, pointing here for how. A host
+that must build against more than one version tests `CLANKFORTH_VERSION_NUMBER` (`#if CLANKFORTH_VERSION_NUMBER >=
+10100`).
 
 A program on top of ClankForth - a host, or scripts run by the tool - can carry [docs/host-notes.md](host-notes.md)
 in its repository (as its `CLAUDE.md` or `AGENTS.md`): how its Forth is meant to be written, and whether it needs a
@@ -15,7 +16,7 @@ host at all.
 Words (`Word`), vocabularies (`Vocab`) and tasks (`Task`) are structs in `forth.h`: a primitive is handed a `Word`
 and may read its `body`; a host that leaves the stacks as it found them reads `forth_task(f)->sp`.
 
-## Unreleased: the prompt is an actor, its line says which and its stack (a repl's client: check; a host's prompt: a choice)
+## 1.0.0: the prompt is an actor, its line says which and its stack (a repl's client: check; a host's prompt: a choice)
 
 - A repl session's last line is `ok root#3 <2> 1 2` - `ok`, the actor the session is (`root`, the prompt's own,
   till it attaches: `room#42`), its stack as `.s` prints it - where it was `ok` or `ok room#42`; after an error
@@ -29,7 +30,7 @@ and may read its `body`; a host that leaves the stacks as it found them reads `f
   `root#3 <2> 1 2` (`forth_stack_text(f, t, buf, n)`, forth.h: the stack's part, for a host without actors).
   Nothing changes for one that calls neither.
 
-## Unreleased: a cell is 64 bits everywhere (nothing to do; a 32-bit host: check)
+## 1.0.0: a cell is 64 bits everywhere (nothing to do; a 32-bit host: check)
 
 - `Cell` is `int64_t` and `UCell` `uint64_t` (they were `intptr_t`, `uintptr_t`): the same type on a 64-bit machine -
   a host there changes nothing. ClankForth now builds for a machine of 32-bit pointers (`-m32`; an ESP32 next), its
