@@ -110,10 +110,11 @@ numbers. The rest is as on a desktop: its bytes are `net-received`, `net-write` 
 **ESP-NOW** (`espnow-open ( channel -- conn )`: the chip's Wi-Fi radio, packets of 250 bytes to every chip in
 reach, each a frame on the connection - a byte of its length, then its bytes; `mesh.link` makes a radio's actor of
 it, docs/mesh.md) is in where the chip has Wi-Fi of its own (`CLANKFORTH_ESPNOW`, ON but for an ESP32-P4 or -H2). A
-P4's radio is another chip's, through Espressif's esp_hosted, which has no ESP-NOW (3.1.0): `-D
-CLANKFORTH_ESPNOW=ON` there does not link. A channel that would not be set is an error, not a radio on
-another one; the radio stays the chip's when its connection is let go, and opens again (docs/net.md). Not run
-on a chip yet: built for an ESP32-C6.
+P4's radio is another chip's, through Espressif's esp_hosted, which has no ESP-NOW of its own: `-D
+CLANKFORTH_ESPNOW=ON` there does not link unless the project brings one that goes through the co-processor
+(docs/mesh.md). A channel that would not be set is an error, not a radio on another one; the radio stays the
+chip's when its connection is let go, and opens again (docs/net.md). Built for an ESP32-C6; run on an ESP32-P4
+with a co-processor that carries ESP-NOW.
 
 What is not:
 

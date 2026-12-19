@@ -9,6 +9,11 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- `espnow-open`: the Forth's end of the radio's socket pair is non-blocking now. The loop reads a connection's
+  socket till it would wait (net.c's `read_all`), and a blocking socket stopped the interpreter at the first
+  packet it had heard and read - the next read waited for ever. (Its sender task's own end stays blocking: it
+  waits there for what the Forth writes.)
+
 ## 1.0.0 - 2026-12-18
 
 - 1.0: from here only a major release breaks a program or a host (docs/stability.md).
