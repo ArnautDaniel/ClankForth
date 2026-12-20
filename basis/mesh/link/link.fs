@@ -20,7 +20,7 @@ message link-to ( node -- )                    \ who is told from now on
 
 <PRIVATE
 state: link-state
-    cell field conn         \ its connection (0: none yet, or closed)
+    cell field conn         \ its connection (-1: none yet, or closed - a chip's first port is descriptor 0)
     cell field listener     \ who is told what is heard
 end-state
 
@@ -35,19 +35,20 @@ end-state
         1 n + c net-consume
     again ;
 : sent ( packet -- )
-    {: p :}  conn @ 0= if  exit  then                       \ (not open, or gone: as a radio out of reach)
+    {: p :}  conn @ 0< if  exit  then                       \ (not open, or gone: as a radio out of reach)
     p string? 0= if  exit  then  p length 1 packet-most 1+ within 0= if  exit  then
     <bytes> {: b :}  p length b b-push  p string b b-append  b b-data conn @ net-write ;
 PRIVATE>
 
 behaviour linking
+    on spawned ( -- )  -1 conn ! ;      \ (a state starts at 0, and 0 is a descriptor a chip's VFS hands out)
     on link-espnow ( channel node -- )  listener !  espnow-open conn ! ;
     on link-serial ( path baud node -- )  {: path baud node :}  node listener !  path string baud serial-open conn ! ;
     on link-socket ( host port node -- )  {: host port node :}  node listener !  host string port connect conn ! ;
     on link-to ( node -- )  listener ! ;
     on net-connected ( conn -- )  drop ;
     on net-received ( conn -- )  frames ;
-    on net-closed ( conn -- )  {: c :}  c net-close  c conn @ = if  0 conn !  then ;   \ (one gone before another was opened is not the newer one's end)
+    on net-closed ( conn -- )  {: c :}  c net-close  c conn @ = if  -1 conn !  then ;   \ (one gone before another was opened is not the newer one's end)
     on radio-send ( packet -- )  sent ;
 end-behaviour
 

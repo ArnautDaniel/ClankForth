@@ -9,6 +9,10 @@ Changes not yet released are listed under **Unreleased**; a release renames that
 
 ## Unreleased
 
+- `mesh.link`: a link with no connection is one whose `conn` is negative, not 0. A chip's UART VFS hands the first
+  port out as descriptor 0 (`serial-open` on an ESP32-P4), so `sent` read a live port as "not open" and wrote
+  nothing; `net-closed` and a fresh link now say -1.
+
 ## 1.0.0 - 2026-12-18
 
 - 1.0: from here only a major release breaks a program or a host (docs/stability.md).
