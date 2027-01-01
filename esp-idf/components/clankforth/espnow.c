@@ -8,6 +8,7 @@
  * let go, to the next (net.c does not close an ESP-NOW connection's socket). */
 #include "forth_internal.h"
 
+#include <fcntl.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -167,6 +168,10 @@ intptr_t forth_espnow_open(long channel, int *plain, char *why) {
             return -1;
         }
         sForthEnd = forth_end;
+        /* (the loop reads a connection's socket till it would wait - net.c's read_all - so it must not block:
+         * a packet heard and the socket drained, the next read waits for ever otherwise. The sender task's own
+         * end stays as it is: it waits there for what the Forth writes.) */
+        (void)fcntl(forth_end, F_SETFL, fcntl(forth_end, F_GETFL, 0) | O_NONBLOCK);
         sOpened = 1;
     }
     return sForthEnd;

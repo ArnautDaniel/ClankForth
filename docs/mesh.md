@@ -111,10 +111,13 @@ or said again by a link - that is the mesh's.
 
 **ESP-NOW** (`espnow-open ( channel -- conn )`, the `net` vocabulary's, ESP-IDF's build only): connectionless,
 broadcast, 250 bytes a packet, no access point. On a chip with Wi-Fi of its own (an ESP32-C6, -C3, -S3 ...) it is
-in by default. **An ESP32-P4 has no radio of its own**, and Espressif's hosted Wi-Fi (esp_hosted 3.1.0, through
-which a P4 uses the ESP32-C6 beside it) says of ESP-NOW "not implemented in hosted" - tried: the P4's image does not
-link with it. So on a P4 board ESP-NOW wants firmware of ours on the C6 that passes frames to the P4 (a
-`serial-link` on the P4's side, if the board wires a UART between them), or a radio of another kind.
+in by default. **An ESP32-P4 has no radio of its own**, and Espressif's hosted Wi-Fi (esp_hosted, through which a
+P4 uses the ESP32-C6 beside it) has no ESP-NOW: `esp_wifi_remote` injects `esp_now.h` with no implementation, so
+the P4's image does not link with it unless the project brings an ESP-NOW of its own - `-D CLANKFORTH_ESPNOW=ON`
+and a co-processor firmware that carries ESP-NOW over esp_hosted's CustomRpc channel, with a host component that
+answers `esp_now_*` with it. A P4 so equipped opens the radio, and sends and hears, as a chip with a radio of its
+own does. Without one, a P4 board has ESP-NOW by a `serial-link` to a radio module or another chip, or a radio of
+another kind.
 
 A channel that would not be set (an access point's holds the radio while the chip is joined to it) is an error:
 drones on other channels hear nothing, and nothing would be said of it. The radio is the chip's and stays when the
